@@ -20,7 +20,7 @@ final class BLEButtonMachineTests: XCTestCase {
 
     // MARK: Device table
 
-    func testDeviceTableHasExactlyTheB02PTTRow() {
+    func testDeviceTableHasExactlyTheB02PTTAndPrymeRows() {
         XCTAssertEqual(
             BLEButtonDevices.all,
             [
@@ -30,7 +30,14 @@ final class BLEButtonMachineTests: XCTestCase {
                     serviceUUID: "89A8591D-BB19-485B-9F59-58492BC33E24",
                     characteristicUUID: "894C8042-E841-461C-A5C9-5A73D25DB08E",
                     kind: .speakerMic, liveness: .rssi,
-                    verified: "Inrico B02PTT GATT probe, 2026-10-08")
+                    verified: "Inrico B02PTT GATT probe, 2026-10-08"),
+                BLEButtonDevice(
+                    index: 1, id: "pryme-ptt-z", displayName: "Pryme PTT-Z",
+                    namePrefix: "PTT-Z",
+                    serviceUUID: "0000FFE0-0000-1000-8000-00805F9B34FB",
+                    characteristicUUID: "0000FFE1-0000-1000-8000-00805F9B34FB",
+                    kind: .buttonOnly, liveness: .rssi,
+                    verified: "Pryme PTT-Z GATT probe, 2026-11-29"),
             ])
     }
 
@@ -47,6 +54,9 @@ final class BLEButtonMachineTests: XCTestCase {
         XCTAssertNil(BLEButtonDevices.match(advertisedName: "xB02PTT"), "prefix only")
         XCTAssertNil(BLEButtonDevices.match(advertisedName: "B02PT"))
         XCTAssertNil(BLEButtonDevices.match(advertisedName: nil), "no name never matches")
+        XCTAssertEqual(
+            BLEButtonDevices.match(advertisedName: "PTT-Z")?.id, "pryme-ptt-z")
+        XCTAssertNil(BLEButtonDevices.match(advertisedName: "ptt-z"), "case-sensitive")
     }
 
     func testAcceptsGATTOnlyWithNotifyOnTheRightUUIDs() throws {

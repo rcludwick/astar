@@ -4,45 +4,43 @@ icon: lucide/monitor
 
 # The Windows / Linux client
 
-`apps/gui` is the [Iced](https://iced.rs) client, crate name **astar-gui**. It
-is a view over the same engine the macOS app uses, with the same intended
-feature set and a native rather than web UI.
+`apps/gui` is the [Iced](https://iced.rs) desktop client (crate name
+**astar-gui**). It provides a native UI over the same Rust engine used by the
+macOS app.
 
 !!! warning "It is not finished"
 
-    This client is a work in progress. It builds, it runs, and its rendering is
-    verified from screenshots — but it has not had a sit-down-and-use-it pass
-    on real hardware, and Windows runtime behaviour is unproven. Build it if
-    you want to work on it, not if you want a radio client today.
+    This client is a work in progress. It compiles, runs, and has
+    screenshot-verified rendering on Linux, but it has not been tested end to
+    end on real radio hardware, and Windows runtime behavior is unverified.
+    Build it only for development, not as a daily-use radio client.
 
 ## Building and running
 
-Natively, on the machine you are sitting at:
+To build and run natively:
 
 ```bash
 cargo run -p astar-gui
 ```
 
-On Linux that needs the two dev packages from
-[Prerequisites](prerequisites.md#linux), plus the usual X11/Wayland runtime
-libraries your desktop already has. On Windows it needs nothing beyond the MSVC
-toolchain.
+On Linux, install the two development packages from
+[Prerequisites](prerequisites.md#linux) plus standard X11/Wayland runtime
+libraries. On Windows, only the MSVC Rust toolchain is required.
 
-Nothing here needs `just xcframework` — that is a macOS-app concern. The Iced
-client links the engine crates directly as ordinary cargo dependencies.
+`just xcframework` is not needed here; `astar-gui` links the engine crates
+directly as Cargo dependencies.
 
-## Platform state, honestly
+## Platform support { #platform-state-honestly }
 
 | Platform | State |
 |---|---|
-| **Linux** | Builds, tests and runs headless in container runs; rendering verified from screenshots. No real-hardware pass. |
-| **Windows** | Cross-compiles and links. Runtime verification on an actual Windows machine is an open backlog item. Treat it as unproven. |
+| **Linux** | Builds, passes tests, and runs headless in container checks with screenshot-verified rendering. Not yet tested on real hardware. |
+| **Windows** | Cross-compiles and links. Runtime verification on an actual Windows machine is an open backlog item; treat runtime behavior as unproven. |
 
 ## Cross-platform checks from a Mac
 
-Two recipes exist so that Linux and Windows breakage is caught without a Linux
-or Windows machine in the room. Both are development checks, not a way to
-produce something to hand to a user.
+Two recipes catch Linux and Windows build regressions from macOS. These are
+development verification checks, not release packaging steps.
 
 ### Linux, in a container
 
@@ -50,10 +48,10 @@ produce something to hand to a user.
 just gui-linux           # → apps/gui/.shots/linux-idle.png
 ```
 
-Builds, tests and headless-runs `astar-gui` inside podman: the same package set
-a Linux CI job would use, a `--shot` run under Xvfb with the software renderer,
-and a proof PNG at the end that you can look at. Named volumes keep the cargo
-registry and target directory across runs.
+Builds, tests, and runs `astar-gui` headless inside podman using the same
+package set as Linux CI, executes a `--shot` capture under Xvfb with the
+software renderer, and outputs a proof PNG. Named volumes persist the Cargo
+registry and target directory between runs.
 
 Requires a running podman machine:
 
@@ -61,8 +59,8 @@ Requires a running podman machine:
 podman machine start
 ```
 
-The repository is mounted at its real path inside the container so that path
-dependencies resolve exactly as they do on the host.
+The repository is mounted at its host path inside the container so path
+dependencies resolve identically.
 
 ### Windows, cross-compiled
 
@@ -70,36 +68,35 @@ dependencies resolve exactly as they do on the host.
 just gui-windows         # links a real astar-gui.exe
 ```
 
-Uses `cargo-xwin`, which fetches the MSVC CRT and Windows SDK and drives
-clang/lld-link. That catches unix-only code and link errors across the whole
-dependency tree — `cpal`'s WASAPI backend, `serialport`, `ring`'s C sources —
-without a Windows box.
+Uses `cargo-xwin` to fetch the MSVC CRT and Windows SDK and links with
+`clang`/`lld-link`. This catches Unix-only code and Windows link errors across
+the dependency graph (`cpal`'s WASAPI backend, `serialport`, `ring`'s C sources)
+without a Windows machine.
 
 Requires:
 
 ```bash
 cargo install cargo-xwin
-brew install llvm          # llvm-lib and llvm-rc, the MSVC-flavoured tools
+brew install llvm          # llvm-lib and llvm-rc, the MSVC-flavored tools
 ```
 
 !!! note "What the Windows check cannot prove"
 
-    It proves the code compiles and links for Windows. It does **not** prove
-    the window opens, the audio devices enumerate, or the serial port works.
-    Only running it on Windows shows that, and that is exactly the gap the
-    backlog item is about.
+    This check verifies compilation and linking only. It does **not** verify
+    that the window opens, audio devices enumerate, or serial ports work at
+    runtime on Windows.
 
 ## Screenshots
 
-The client's demo screenshots are generated, not captured by hand:
+Demo screenshots are generated programmatically:
 
 ```bash
 just gui-shots           # → apps/gui/.shots/
 ```
 
-They exist so a UI change can be reviewed by looking at the rendered result.
+Use this to review UI changes visually against rendered output.
 
 ## Next steps
 
-* [The engine](engine.md) — what this client is a view over.
-* [Verifying a build](verifying.md) — the gates.
+* [The engine](engine.md) — the underlying Rust crates.
+* [Verifying a build](verifying.md) — verification gates.

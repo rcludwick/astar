@@ -3,8 +3,9 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 //! The device table, advertised-name matching, GATT acceptance and decode.
 //!
-//! The UUID strings below are restated from the listen-only probe of the
-//! B02PTT, not read from the table, so a typo in the table fails here.
+//! The UUID strings below are restated from the listen-only probes of the
+//! B02PTT (2026-10-08) and the Pryme PTT-Z (2026-11-29), not read from the
+//! table, so a typo in the table fails here.
 
 use std::collections::HashSet;
 
@@ -20,6 +21,9 @@ const GAIA: &str = "00001100-D102-11E1-9B23-00025B00A5A5";
 const SERVICE_6666: &str = "00006666-0000-1000-8000-00805F9B34FB";
 const SERVICE_7770: &str = "00000007-7770-1000-8000-00805F9B34FB";
 const BATTERY_LEVEL: &str = "00002A19-0000-1000-8000-00805F9B34FB";
+/// The Pryme PTT-Z's only service and its one characteristic (write, notify).
+const PRYME_SERVICE: &str = "0000FFE0-0000-1000-8000-00805F9B34FB";
+const PRYME_CHARACTERISTIC: &str = "0000FFE1-0000-1000-8000-00805F9B34FB";
 
 fn uuid(s: &str) -> Uuid128 {
     Uuid128::parse(s).expect("test UUID parses")
@@ -36,9 +40,13 @@ fn b02() -> &'static BleButtonDevice {
     &DEVICES[0]
 }
 
+fn pryme() -> &'static BleButtonDevice {
+    &DEVICES[1]
+}
+
 #[test]
-fn table_has_exactly_the_b02ptt_row() {
-    assert_eq!(DEVICES.len(), 1);
+fn table_has_exactly_the_b02ptt_and_pryme_rows() {
+    assert_eq!(DEVICES.len(), 2);
     assert_eq!(
         DEVICES[0],
         BleButtonDevice {
@@ -54,6 +62,23 @@ fn table_has_exactly_the_b02ptt_row() {
             liveness: Liveness::Rssi,
             kind: DeviceKind::SpeakerMic,
             verified: "Inrico B02PTT GATT probe, 2026-10-08",
+        }
+    );
+    assert_eq!(
+        DEVICES[1],
+        BleButtonDevice {
+            id: "pryme-ptt-z",
+            display_name: "Pryme PTT-Z",
+            name_prefix: "PTT-Z",
+            service: uuid(PRYME_SERVICE),
+            characteristic: uuid(PRYME_CHARACTERISTIC),
+            decode: Decode::SingleByte {
+                press: 0x01,
+                release: 0x00
+            },
+            liveness: Liveness::Rssi,
+            kind: DeviceKind::ButtonOnly,
+            verified: "Pryme PTT-Z GATT probe, 2026-11-29",
         }
     );
 }
@@ -142,14 +167,99 @@ fn advertised_name_matches_the_case_sensitive_prefix() {
         let found = match_advertised_name(Some(good)).expect("matches");
         assert!(std::ptr::eq(found, &raw const DEVICES[0]), "{good}");
     }
+    let found = match_advertised_name(Some("PTT-Z")).expect("matches");
+    assert!(std::ptr::eq(found, &raw const DEVICES[1]));
     for bad in [
         Some("b02ptt-1"),
         Some("xB02PTT"),
         Some("B02PT"),
+        Some("ptt-z"),
+        Some("PTT-"),
+        Some("xPTT-Z"),
         Some(""),
         None,
     ] {
         assert_eq!(match_advertised_name(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn pryme_accepts_only_its_own_gatt() {
+    // From the probe: one service, FFE0, holding FFE1 with write and notify
+    // (properties 0x18). Write is allowed by the device and never used.
+    let d = pryme();
+    assert!(accepts_gatt(
+        d,
+        uuid(PRYME_SERVICE),
+        &[ch(PRYME_CHARACTERISTIC, 0x18)]
+    ));
+    // FFE1 without notify is not the button.
+    assert!(!accepts_gatt(
+        d,
+        uuid(PRYME_SERVICE),
+        &[ch(PRYME_CHARACTERISTIC, 0x08)]
+    ));
+    // A B02PTT's service is not a Pryme's, and the other way round.
+    assert!(!accepts_gatt(
+        d,
+        uuid(SERVICE),
+        &[ch(CHARACTERISTIC, NOTIFY)]
+    ));
+    assert!(!accepts_gatt(
+        b02(),
+        uuid(PRYME_SERVICE),
+        &[ch(PRYME_CHARACTERISTIC, 0x18)]
+    ));
+}
+
+#[test]
+fn short_uuids_expand_onto_the_bluetooth_base() {
+    // CoreBluetooth prints a UUID on the Bluetooth base in short form, so
+    // the Pryme's service arrives as "FFE0", not as its table string.
+    assert_eq!(Uuid128::parse("FFE0"), Some(uuid(PRYME_SERVICE)));
+    assert_eq!(Uuid128::parse("ffe1"), Some(uuid(PRYME_CHARACTERISTIC)));
+    assert_eq!(Uuid128::parse("0000FFE0"), Some(uuid(PRYME_SERVICE)));
+    assert_eq!(
+        Uuid128::parse("12345678"),
+        Some(uuid("12345678-0000-1000-8000-00805F9B34FB"))
+    );
+    for bad in ["FFE", "FFE0F", "FFG0", "0000FFE", "-FFE"] {
+        assert_eq!(Uuid128::parse(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn pryme_accepts_the_short_uuids_core_bluetooth_reports() {
+    let d = pryme();
+    let service = Uuid128::parse("FFE0").expect("short service parses");
+    let characteristic = Uuid128::parse("FFE1").expect("short characteristic parses");
+    assert!(accepts_gatt(
+        d,
+        service,
+        &[GattCharacteristic {
+            uuid: characteristic,
+            properties: 0x18
+        }]
+    ));
+}
+
+#[test]
+fn pryme_decodes_the_captured_bytes() {
+    // The probe's notifies, in order: three holds of about 2 s each.
+    let rule = pryme().decode;
+    let trace: [(&[u8], Decoded); 6] = [
+        (&[0x01], Decoded::Press),
+        (&[0x00], Decoded::Release),
+        (&[0x01], Decoded::Press),
+        (&[0x00], Decoded::Release),
+        (&[0x01], Decoded::Press),
+        (&[0x00], Decoded::Release),
+    ];
+    for (payload, want) in trace {
+        assert_eq!(decode(rule, payload), want, "{payload:?}");
+    }
+    for payload in [&[][..], &[0x02][..], &[0x01, 0x00][..], &[0xFF][..]] {
+        assert_eq!(decode(rule, payload), Decoded::Malformed, "{payload:?}");
     }
 }
 

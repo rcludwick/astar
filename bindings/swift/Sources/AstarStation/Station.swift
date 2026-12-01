@@ -602,10 +602,11 @@ public struct P25State: Equatable, Sendable {
         case idle, linking, linked, unlinking, failed
     }
 
-    /// Which vocoder is decoding. Always ``software``: P25 Phase 1 IMBE has
-    /// no dongle path.
+    /// Which vocoder is decoding: ``software`` is OP25's IMBE (P25 Phase 1
+    /// has no dongle path); ``vocals`` is the experimental vocoder.
     public enum Backend: String, Sendable {
         case software
+        case vocals
     }
 
     public let link: Link
@@ -632,6 +633,9 @@ public struct P25State: Equatable, Sendable {
     /// The vocoder decoding this link, or `nil` for a link opened without
     /// audio (or a backend this binding does not recognise).
     public let backend: Backend?
+    /// A sentence when the chosen vocoder could not be used and this link
+    /// fell back to OP25, otherwise `nil`.
+    public let vocoderNotice: String?
     /// ALWAYS `false`: P25 is receive-only and a key is refused.
     public let ptt: Bool
     /// The receive level in dBFS.
@@ -642,7 +646,7 @@ public struct P25State: Equatable, Sendable {
         link: Link, reflector: String = "", lastHeard: String? = nil,
         lastHeardID: UInt32? = nil, talkgroup: UInt32? = nil, framesRx: UInt64 = 0,
         receiving: Bool = false, encrypted: Bool = false, backend: Backend? = nil,
-        ptt: Bool = false, rxDb: Float = -60
+        vocoderNotice: String? = nil, ptt: Bool = false, rxDb: Float = -60
     ) {
         self.link = link
         self.reflector = reflector
@@ -653,6 +657,7 @@ public struct P25State: Equatable, Sendable {
         self.receiving = receiving
         self.encrypted = encrypted
         self.backend = backend
+        self.vocoderNotice = vocoderNotice
         self.ptt = ptt
         self.rxDb = rxDb
     }
@@ -667,6 +672,7 @@ public struct P25State: Equatable, Sendable {
         else { return nil }
         link = Link(rawValue: linkString) ?? .failed
         reflector = obj["reflector"] as? String ?? ""
+        vocoderNotice = obj["vocoder_notice"] as? String
         lastHeard = obj["last_heard"] as? String
         lastHeardID = (obj["last_heard_id"] as? NSNumber)?.uint32Value
         talkgroup = (obj["talkgroup"] as? NSNumber)?.uint32Value
@@ -1086,6 +1092,21 @@ public enum DStarVocoder: String, Sendable, CaseIterable {
     case dongle
     /// The software vocoder (Bruce Perens' AMBE 3600×2400 implementation).
     case software
+    /// The experimental vocals vocoder. Only real in a build made with it
+    /// (``Station/vocalsCompiled``); otherwise a D-Star connect is refused,
+    /// never silently switched to another vocoder.
+    case vocals
+}
+
+/// Which vocoder P25 Phase 1 uses (``Station/setP25Vocoder(_:)``). The raw
+/// values are the engine's own spelling. P25 only.
+public enum P25Vocoder: String, Sendable, CaseIterable {
+    /// OP25's IMBE decoder (Pavel Yazev's port). The default.
+    case op25
+    /// The experimental vocals vocoder. Only real in a build made with it
+    /// (``Station/vocalsCompiled``); otherwise the next link falls back to
+    /// OP25 and ``P25State/vocoderNotice`` says so.
+    case vocals
 }
 
 /// The D-Star-shaped state of a live session, from ``Station/dstarState()``
@@ -1106,6 +1127,7 @@ public struct DStarState: Equatable, Sendable {
     public enum Backend: String, Sendable {
         case thumbdv
         case software
+        case vocals
     }
 
     public let link: Link
@@ -2766,6 +2788,34 @@ public final class Station {
     /// fails and says so, rather than quietly using the dongle.
     public func setDStarVocoder(_ vocoder: DStarVocoder) throws {
         try check(vocoder.rawValue.withCString { iax_station_set_dstar_vocoder(handle, $0) })
+    }
+
+    /// Choose P25 Phase 1's vocoder: OP25's IMBE (the default) or the
+    /// experimental vocals vocoder. Applies to every later P25 connect; a live
+    /// link keeps the vocoder it opened. ``P25Vocoder/vocals`` is accepted in
+    /// every build; in one without it (``vocalsCompiled`` is `false`) the next
+    /// link falls back to OP25 and ``P25State/vocoderNotice`` says so.
+    public func setP25Vocoder(_ vocoder: P25Vocoder) throws {
+        try check(vocoder.rawValue.withCString { iax_station_set_p25_vocoder(handle, $0) })
+    }
+
+    /// The station's current P25 vocoder choice.
+    public func p25VocoderChoice() throws -> P25Vocoder {
+        P25Vocoder(rawValue: try readJSON { h, buf, len in iax_station_p25_vocoder(h, buf, len) })
+            ?? .op25
+    }
+
+    /// The P25 vocoder choice as a property. Reads fall back to ``P25Vocoder/op25``;
+    /// the setter cannot fail for a known value.
+    public var p25Vocoder: P25Vocoder {
+        get { (try? p25VocoderChoice()) ?? .op25 }
+        set { try? setP25Vocoder(newValue) }
+    }
+
+    /// Whether this build of the engine contains the experimental vocals
+    /// vocoder. No shipped build does; one made with `ASTAR_VOCALS=1` does.
+    public static var vocalsCompiled: Bool {
+        astar_vocals_compiled() != 0
     }
 
     /// The station's current D-Star vocoder choice.

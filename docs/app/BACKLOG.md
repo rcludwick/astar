@@ -12,7 +12,17 @@ inline. All 129 issues (107 of them closed) were exported to
 `docs/issues-archive.jsonl`, which is gitignored and local-only; a committed copy of the
 tracker's final state survives in git history at the migration commit.
 
-## Open items (52)
+## Open items (54)
+
+### astar-vocals-ship — ship the vocals vocoder once its author licenses it
+*P3 low · feature · labels: macos, vocoder, licensing, cx:2*
+
+Gregg Wonderly's vocals vocoder works in source builds made with `ASTAR_VOCALS=1` (D-Star and P25 receive, chosen in Settings → Vocoders), but its source has no licence, so nothing that ships may carry it. When Gregg adds a licence astar can take: record it in `LICENSE-EXCEPTIONS.md` as a numbered section, relax `ci/guard-vocals.sh` rule 3 (shipped builds never carry it) and the overlay invariant, decide whether to vendor it as a licence island (the overlay and the committed stub then go away), let `just dmg` accept it, and give astar-server a release set that can include it. Keep AMBE+2 (`hr`) off whatever the licence says: US 8,359,197 runs to 2028-05-20. The Windows/Linux clients owe the same picker through `astar-uiclone`.
+
+### astar-audio-flake — the astar-audio router timing tests flake under a loaded `just ci`
+*P3 low · bug · labels: tests, cx:1*
+
+A few astar-audio router timing tests fail now and then when `just ci` runs the whole workspace in parallel, and pass when run alone. Make them independent of wall-clock load (an injected clock or wider margins) so a green `just ci` stops needing a rerun.
 
 ### astar-b02hw — Rob's hardware checks for the B02PTT button, before the release that ships it
 *P1 high · task · labels: macos, ptt, bluetooth, hardware, test, cx:3*

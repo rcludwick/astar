@@ -26,7 +26,7 @@ astar-ysf = { path = "../astar-ysf" }
 # `nxdn.rs` — two 49-bit AMBE+2 frames per 14-byte block, at bit offsets 0
 # and 49 — was read out of other people's implementations, so it is exactly
 # the code that must be under test on every `just ci` run.
-astar-nxdn = { path = "../astar-nxdn", version = "0.1.26-beta" }
+astar-nxdn = { path = "../astar-nxdn", version = "0.1.27-beta" }
 # DMR protocol primitives. Same reasoning as `astar-ysf` and `astar-nxdn`
 # above: pure protocol, no licensing question, and deliberately NOT behind a
 # feature. `dmr.rs`'s rate word and 72-bit frame layout were read out of
@@ -34,7 +34,7 @@ astar-nxdn = { path = "../astar-nxdn", version = "0.1.26-beta" }
 # AMBE-3000 answers a wrongly-configured link with confident noise rather
 # than an error — so that byte layout must be under test on every `just ci`
 # run, not behind a flag nobody turns on.
-astar-dmr = { path = "../astar-dmr", version = "0.1.26-beta" }
+astar-dmr = { path = "../astar-dmr", version = "0.1.27-beta" }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 codec2 = { workspace = true, optional = true }
@@ -54,6 +54,14 @@ imbe-vocoder = { workspace = true, optional = true }
 oxideav-gsm = { workspace = true, optional = true }
 # Not used directly: listed so the exact pin holds (oxideav-gsm asks for "0.1").
 oxideav-core = { workspace = true, optional = true }
+# EXPERIMENTAL, NOT SHIPPED: Gregg Wonderly's clean-room MBE vocoder, behind
+# the opt-in `vocals` feature. Its source has no licence yet, so no committed
+# file names or fetches it: this registry-style requirement resolves to the
+# empty stub in crates/vocals-stub through the workspace's [patch.crates-io],
+# and only ci/vocals-overlay.sh (ASTAR_VOCALS=1 builds) swaps in the real
+# crate at a pinned revision. `default-features = false` keeps its `hr`
+# feature (AMBE+2 half rate, US 8,359,197 until 2028-05-20) out for good.
+vocals = { version = "=0.12.0", optional = true, default-features = false }
 
 [features]
 default = ["g711"]
@@ -102,6 +110,14 @@ dstar-soft-ambe = ["ambe-hw", "dep:ham-digital-modes-ambe"]
 # `cargo tree -p astar-codec` (no imbe-vocoder) vs
 # `--features p25-soft-imbe`, and ci/guard-p25-imbe.sh.
 p25-soft-imbe = ["dep:imbe-vocoder"]
+# EXPERIMENTAL, NOT SHIPPED: Gregg Wonderly's vocals vocoder (D-Star and P25
+# Phase 1 only, never AMBE+2). Never a cargo default, and in no shipped build:
+# its source has no licence yet. Without ci/vocals-overlay.sh this links only
+# the empty stub (build.rs prints a warning, and the vocoder reports itself
+# not linked); through the overlay it links the real crate. Verify with
+# `cargo tree -p astar-codec --features vocals` (the stub) and
+# ci/guard-vocals.sh; `just vocals-check` builds and tests the real thing.
+vocals = ["dep:vocals"]
 
 [dev-dependencies]
 # `tests/gsm_etsi.rs` checks the ETSI vectors against ETSI-SHA256SUMS.

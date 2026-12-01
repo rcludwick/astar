@@ -56,6 +56,21 @@ pub fn serve_local(cfg: &Config) -> std::io::Result<Option<Server>> {
     Ok(Some(server))
 }
 
+/// [`serve_local`] for a command that records: a port that will not bind
+/// costs the pages, not the recording, so the failure is logged and the
+/// caller carries on with `None`. Hold the result for as long as the pages
+/// should be up.
+#[must_use]
+pub fn serve_local_or_log(cfg: &Config) -> Option<Server> {
+    match serve_local(cfg) {
+        Ok(server) => server,
+        Err(e) => {
+            tracing::error!("cannot serve the recordings pages on {}: {e}", cfg.web.bind);
+            None
+        }
+    }
+}
+
 /// Whether `host` (the raw header) is a loopback name with this port.
 fn host_ok(host: Option<&str>, port: u16) -> bool {
     let Some(host) = host else { return false };
@@ -193,6 +208,22 @@ mod tests {
 
     fn delete_body(net: &str, session: &str) -> String {
         format!(r#"{{"net":"{net}","session":"{session}"}}"#)
+    }
+
+    #[test]
+    fn serve_or_log_serves_when_on_and_shrugs_off_a_taken_port() {
+        let toml = |local: bool, bind: &str| {
+            from_toml_str(&format!(
+                "[recorder]\nroot = \"/nonexistent-netrec-root\"\ncallsign = \"N0CALL\"\n\n[web]\nlocal = {local}\nbind = \"{bind}\"\n"
+            ))
+            .unwrap()
+        };
+        assert!(serve_local_or_log(&toml(false, "127.0.0.1:0")).is_none());
+        let server = serve_local_or_log(&toml(true, "127.0.0.1:0")).expect("served");
+        // The port is taken now: no pages, but no error for the caller.
+        let taken = server.local_addr().to_string();
+        assert!(serve_local(&toml(true, &taken)).is_err());
+        assert!(serve_local_or_log(&toml(true, &taken)).is_none());
     }
 
     #[test]

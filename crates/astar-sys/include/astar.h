@@ -2751,9 +2751,10 @@ int iax_station_set_vocoder_trust(IaxStation *st, const char *serials);
 int iax_station_vocoder_trust(IaxStation *st, char *buf, uintptr_t len);
 
 /**
- * Choose D-Star's vocoder (astar-dstar-perens): `"dongle"` (the default) or
- * `"software"`, exactly. Applies to every later D-Star connect and to the
- * snapshot's `dstar_available`; a live session keeps the vocoder it opened.
+ * Choose D-Star's vocoder (astar-dstar-perens): `"dongle"` (the default),
+ * `"software"` or `"vocals"`, exactly. Applies to every later D-Star connect
+ * and to the snapshot's `dstar_available`; a live session keeps the vocoder
+ * it opened.
  *
  * **D-Star only.** There is no such call for System Fusion, NXDN or DMR:
  * their AMBE+2 vocoder is hardware-only (US 8,359,197 until 2028-05-20).
@@ -2761,7 +2762,8 @@ int iax_station_vocoder_trust(IaxStation *st, char *buf, uintptr_t len);
  * `"software"` is accepted in every build; in one without the
  * `dstar-soft-ambe` feature (see [`astar_dstar_software_vocoder_compiled`])
  * the next D-Star connect fails with a sentence saying so, rather than
- * quietly using the dongle.
+ * quietly using the dongle. `"vocals"` (the experimental vocals vocoder,
+ * see [`astar_vocals_compiled`]) is accepted the same way.
  *
  * Returns [`IAX_OK`], [`IAX_ERR_NULL`] (NULL `st` or `vocoder`),
  * [`IAX_ERR_UTF8`], [`IAX_ERR_UNSUPPORTED`] (any other string), or
@@ -2770,9 +2772,9 @@ int iax_station_vocoder_trust(IaxStation *st, char *buf, uintptr_t len);
 int iax_station_set_dstar_vocoder(IaxStation *st, const char *vocoder);
 
 /**
- * Write the station's D-Star vocoder choice (`"dongle"` or `"software"`)
- * into `buf` (NUL-terminated, truncate-safe). Returns the bytes the name
- * needs (excluding the NUL), or a negative `IAX_ERR_*`.
+ * Write the station's D-Star vocoder choice (`"dongle"`, `"software"` or
+ * `"vocals"`) into `buf` (NUL-terminated, truncate-safe). Returns the bytes
+ * the name needs (excluding the NUL), or a negative `IAX_ERR_*`.
  */
 int iax_station_dstar_vocoder(IaxStation *st, char *buf, uintptr_t len);
 
@@ -2782,6 +2784,33 @@ int iax_station_dstar_vocoder(IaxStation *st, char *buf, uintptr_t len);
  * Software choice out on `0`. Shipped builds return `1`.
  */
 int astar_dstar_software_vocoder_compiled(void);
+
+/**
+ * Choose P25 Phase 1's vocoder for the next P25 connect: `"op25"` (the
+ * default) or `"vocals"` (experimental; see [`astar_vocals_compiled`]). A
+ * live link keeps the vocoder it opened. `"vocals"` is accepted in every
+ * build; without it compiled in, the next link falls back to OP25 and the
+ * P25 snapshot's `vocoder_notice` says so.
+ *
+ * Returns [`IAX_OK`], [`IAX_ERR_NULL`] (NULL `st` or `vocoder`),
+ * [`IAX_ERR_UTF8`], [`IAX_ERR_UNSUPPORTED`] (any other string), or
+ * [`IAX_ERR_PANIC`].
+ */
+int iax_station_set_p25_vocoder(IaxStation *st, const char *vocoder);
+
+/**
+ * Write the station's P25 vocoder choice (`"op25"` or `"vocals"`) into
+ * `buf` (NUL-terminated, truncate-safe). Returns the bytes the name needs
+ * (excluding the NUL), or a negative `IAX_ERR_*`.
+ */
+int iax_station_p25_vocoder(IaxStation *st, char *buf, uintptr_t len);
+
+/**
+ * `1` when this build contains the experimental vocals vocoder, `0` when it
+ * does not (every shipped build). A front-end greys the Vocals choice out
+ * on `0`.
+ */
+int astar_vocals_compiled(void);
 
 /**
  * List the vocoder-class USB serial ports that could be enrolled, as a JSON
@@ -3191,8 +3220,12 @@ int iax_station_p25_disconnect(IaxStation *st);
  * ```json
  * {"link":"linked","reflector":"p25.example.net:41000","last_heard":"1234567",
  *  "last_heard_id":1234567,"talkgroup":10200,"frames_rx":36,"receiving":true,
- *  "encrypted":false,"backend":"software","ptt":false,"rx_db":-18.5}
+ *  "encrypted":false,"backend":"software","vocoder_notice":null,
+ *  "ptt":false,"rx_db":-18.5}
  * ```
+ *
+ * `vocoder_notice` is a sentence when the chosen vocoder could not be used
+ * and the link fell back to OP25, otherwise `null`.
  *
  * `link` is one of `idle`/`linking`/`linked`/`unlinking`/`failed`. A link
  * that heard nothing for 120 s, or hit a receive error, stays `failed` until

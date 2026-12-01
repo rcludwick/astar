@@ -180,7 +180,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use astar_audio::CallAudio;
-use astar_codec::p25::{BACKEND, FRAME_BYTES, FRAME_SAMPLES, ImbeVoice, open_imbe};
+use astar_codec::p25::{BACKEND, FRAME_BYTES, FRAME_SAMPLES, ImbeVoice, P25Vocoder, open_imbe_for};
 use astar_p25::{FsmAction, LinkState, P25Fsm, RECORDS, VoiceRecord};
 use astar_record::frames::{CaptureMode, Dir, FrameEvent};
 use astar_record::packet_tap::{CallMeta, CallPacketTap, PacketCallId, PacketNetwork, PacketSlot};
@@ -270,9 +270,12 @@ pub struct P25Snapshot {
     /// Whether the transmission in progress is encrypted, and so muted. See
     /// the module docs: astar never decrypts.
     pub encrypted: bool,
-    /// The decoder's backend, or `None` for a link with no audio. Always
-    /// `"software"` for P25.
+    /// The decoder's backend, or `None` for a link with no audio:
+    /// `"software"` (OP25 IMBE) or `"vocals"`.
     pub backend: Option<&'static str>,
+    /// Set when the chosen vocoder could not be used and the link fell back
+    /// to OP25 IMBE (vocals chosen in a build without it).
+    pub vocoder_notice: Option<String>,
     /// Whether this station is transmitting. **Always false**: see the
     /// module's Transmit section.
     pub ptt: bool,
@@ -292,6 +295,8 @@ pub struct P25Config {
     /// This station's callsign: 1–10 printable ASCII characters, carried in
     /// the poll.
     pub callsign: String,
+    /// Which vocoder decodes the audio. Defaults to OP25 IMBE.
+    pub vocoder: P25Vocoder,
 }
 
 /// A live link to one `P25Reflector`.
@@ -300,6 +305,7 @@ pub struct P25Link {
     thread: Option<JoinHandle<()>>,
     /// `Some` only for a link opened with audio.
     backend: Option<&'static str>,
+    vocoder_notice: Option<&'static str>,
     reflector: String,
     frame_tap: TapSlot<FrameEvent>,
     packet_slot: PacketSlot,
@@ -499,16 +505,19 @@ struct Audio {
     next_release: Option<Instant>,
     /// The codec-frame recording tap and the received over it has open.
     rec: OverTap,
+    /// The backend label the decoder reports.
+    backend: &'static str,
 }
 
 impl Audio {
-    fn new(imbe: Box<dyn ImbeVoice>, bus: CallAudio) -> Audio {
+    fn new(imbe: Box<dyn ImbeVoice>, bus: CallAudio, backend: &'static str) -> Audio {
         Audio {
             imbe,
             bus,
             decoded: VecDeque::new(),
             next_release: None,
-            rec: OverTap::new("p25", CaptureMode::P25, BACKEND),
+            rec: OverTap::new("p25", CaptureMode::P25, backend),
+            backend,
         }
     }
 }
@@ -788,16 +797,24 @@ impl P25Link {
     /// [`ConsoleError::P25`] if the callsign is not one the wire can carry,
     /// if `host` does not resolve, or if the socket cannot be bound.
     pub fn connect(host: &str, callsign: &str) -> Result<P25Link, ConsoleError> {
-        Self::spawn(host, callsign, None)
+        Self::spawn(host, callsign, None, None)
     }
 
-    /// Open a link that plays the audio on it through the software IMBE
-    /// decoder, onto `audio`, the lane `ConsoleSession` opened.
+    /// Open a link that plays the audio on it through the IMBE decoder
+    /// `cfg.vocoder` names (OP25 by default, or vocals; a vocals choice in a
+    /// build without it falls back to OP25 and says so in the snapshot's
+    /// `vocoder_notice`), onto `audio`, the lane `ConsoleSession` opened.
     ///
     /// # Errors
     /// As [`Self::connect`].
     pub fn connect_with_audio(cfg: &P25Config, audio: CallAudio) -> Result<P25Link, ConsoleError> {
-        Self::connect_with_stream(cfg, audio, open_imbe())
+        let (imbe, backend, notice) = open_imbe_for(cfg.vocoder);
+        Self::spawn(
+            &cfg.host,
+            &cfg.callsign,
+            Some(Audio::new(imbe, audio, backend)),
+            notice,
+        )
     }
 
     /// [`Self::connect_with_audio`] with the decoder supplied by the caller.
@@ -809,10 +826,20 @@ impl P25Link {
         audio: CallAudio,
         imbe: Box<dyn ImbeVoice>,
     ) -> Result<P25Link, ConsoleError> {
-        Self::spawn(&cfg.host, &cfg.callsign, Some(Audio::new(imbe, audio)))
+        Self::spawn(
+            &cfg.host,
+            &cfg.callsign,
+            Some(Audio::new(imbe, audio, BACKEND)),
+            None,
+        )
     }
 
-    fn spawn(host: &str, callsign: &str, audio: Option<Audio>) -> Result<P25Link, ConsoleError> {
+    fn spawn(
+        host: &str,
+        callsign: &str,
+        audio: Option<Audio>,
+        vocoder_notice: Option<&'static str>,
+    ) -> Result<P25Link, ConsoleError> {
         let fsm = P25Fsm::new(callsign).map_err(|e| ConsoleError::P25(format!("callsign: {e}")))?;
 
         let addr: SocketAddr = host
@@ -837,7 +864,7 @@ impl P25Link {
             .map_err(|e| ConsoleError::P25(format!("socket timeout: {e}")))?;
 
         let shared = Arc::new(Shared::new());
-        let backend = audio.as_ref().map(|_| BACKEND);
+        let backend = audio.as_ref().map(|a| a.backend);
         let frame_tap = audio
             .as_ref()
             .map_or_else(TapSlot::default, |a| a.rec.slot());
@@ -868,6 +895,7 @@ impl P25Link {
             shared,
             thread: Some(thread),
             backend,
+            vocoder_notice,
             reflector: host.to_string(),
             frame_tap,
             packet_slot,
@@ -888,6 +916,7 @@ impl P25Link {
             receiving: self.shared.receiving.load(Ordering::Relaxed),
             encrypted: self.shared.encrypted.load(Ordering::Relaxed),
             backend: self.backend,
+            vocoder_notice: self.vocoder_notice.map(str::to_string),
             ptt: self.shared.ptt.load(Ordering::Relaxed),
             tx_dbfs: -60.0,
             rx_dbfs: -60.0,
@@ -1273,7 +1302,7 @@ mod tests {
             let peer = UdpSocket::bind("127.0.0.1:0").expect("bind peer");
             let addr = peer.local_addr().expect("addr");
             Harness {
-                rx: RxPath::new(Some(Audio::new(imbe, lane))),
+                rx: RxPath::new(Some(Audio::new(imbe, lane, BACKEND))),
                 shared: Shared::new(),
                 out,
                 mic,
@@ -1379,6 +1408,7 @@ mod tests {
                 &P25Config {
                     host,
                     callsign: "KC0ABC".into(),
+                    vocoder: P25Vocoder::default(),
                 },
                 lane,
                 imbe,

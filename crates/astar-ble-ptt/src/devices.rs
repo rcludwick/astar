@@ -68,6 +68,12 @@ const fn parse_hyphenated(s: &[u8]) -> Option<[u8; 16]> {
     Some(out)
 }
 
+/// The Bluetooth base UUID, `00000000-0000-1000-8000-00805F9B34FB`, onto
+/// which a 16- or 32-bit short UUID is laid.
+const BLUETOOTH_BASE: [u8; 16] = [
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5F, 0x9B, 0x34, 0xFB,
+];
+
 impl Uuid128 {
     /// Parses `"XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX"`, either case.
     ///
@@ -86,9 +92,29 @@ impl Uuid128 {
 
     /// Parses a UUID that arrived at runtime (over the C ABI, from
     /// `CoreBluetooth`), either case. `None` when it is malformed.
+    ///
+    /// Besides the 36-character form it takes the 4- and 8-character short
+    /// forms (`FFE0`, `0000FFE0`), which stand for exactly one UUID on the
+    /// Bluetooth base, `0000xxxx-0000-1000-8000-00805F9B34FB`. `CoreBluetooth`
+    /// prints such UUIDs short, so a button with a 16-bit service still
+    /// compares equal to its table row.
     #[must_use]
     pub fn parse(s: &str) -> Option<Uuid128> {
-        parse_hyphenated(s.as_bytes()).map(Uuid128)
+        let bytes = s.as_bytes();
+        if bytes.len() == 4 || bytes.len() == 8 {
+            // The short form fills the first four bytes from the right:
+            // "FFE0" lands in bytes 2 and 3, "0000FFE0" in bytes 0 to 3.
+            let mut out = BLUETOOTH_BASE;
+            let first = (8 - bytes.len()) / 2;
+            for (n, &[hi, lo]) in (first..).zip(bytes.as_chunks::<2>().0) {
+                let (Some(hi), Some(lo)) = (hex_value(hi), hex_value(lo)) else {
+                    return None;
+                };
+                out[n] = hi * 16 + lo;
+            }
+            return Some(Uuid128(out));
+        }
+        parse_hyphenated(bytes).map(Uuid128)
     }
 }
 
@@ -193,20 +219,41 @@ pub struct BleButtonDevice {
 
 /// Every button astar will key from. Each row is backed by a listen-only
 /// probe, and nothing outside this table can become a keying source.
-pub static DEVICES: &[BleButtonDevice] = &[BleButtonDevice {
-    id: "inrico-b02ptt",
-    display_name: "Inrico B02PTT",
-    name_prefix: "B02PTT",
-    service: uuid128!("89A8591D-BB19-485B-9F59-58492BC33E24"),
-    characteristic: uuid128!("894C8042-E841-461C-A5C9-5A73D25DB08E"),
-    decode: Decode::SingleByte {
-        press: 0x01,
-        release: 0x00,
+pub static DEVICES: &[BleButtonDevice] = &[
+    BleButtonDevice {
+        id: "inrico-b02ptt",
+        display_name: "Inrico B02PTT",
+        name_prefix: "B02PTT",
+        service: uuid128!("89A8591D-BB19-485B-9F59-58492BC33E24"),
+        characteristic: uuid128!("894C8042-E841-461C-A5C9-5A73D25DB08E"),
+        decode: Decode::SingleByte {
+            press: 0x01,
+            release: 0x00,
+        },
+        liveness: Liveness::Rssi,
+        kind: DeviceKind::SpeakerMic,
+        verified: "Inrico B02PTT GATT probe, 2026-10-08",
     },
-    liveness: Liveness::Rssi,
-    kind: DeviceKind::SpeakerMic,
-    verified: "Inrico B02PTT GATT probe, 2026-10-08",
-}];
+    // The Pryme PTT-Z, a button with no audio. Its service is the generic
+    // `FFE0`/`FFE1` pair many cheap LE gadgets share, so the advertised name
+    // `PTT-Z`, the GATT check and the one-time confirm press do the telling
+    // apart. `FFE1` also allows writes; astar never writes to it. The button
+    // sends nothing on subscribe, so it starts up.
+    BleButtonDevice {
+        id: "pryme-ptt-z",
+        display_name: "Pryme PTT-Z",
+        name_prefix: "PTT-Z",
+        service: uuid128!("0000FFE0-0000-1000-8000-00805F9B34FB"),
+        characteristic: uuid128!("0000FFE1-0000-1000-8000-00805F9B34FB"),
+        decode: Decode::SingleByte {
+            press: 0x01,
+            release: 0x00,
+        },
+        liveness: Liveness::Rssi,
+        kind: DeviceKind::ButtonOnly,
+        verified: "Pryme PTT-Z GATT probe, 2026-11-29",
+    },
+];
 
 /// The table row whose `name_prefix` starts the advertised name.
 ///

@@ -4,113 +4,109 @@ icon: lucide/radio
 
 # Net recorder
 
-A **net** is a scheduled on-air meeting: every Tuesday at 7 pm, say, a group
-of operators gets on a reflector and takes turns checking in. If you cannot
-be there, or you want a record of who said what, you need something that
-listens at that time every week and keeps what it hears.
+A **net** is a scheduled on-air meeting on a reflector (for example, every
+Tuesday at 19:00) where operators take turns checking in.
 
-`astar-netrec` is that something. It is a small program that runs on a
-Linux machine or a Mac and does one job. Shortly before each net you have
-listed, it joins the net's reflector, saves the audio until the net is over,
-and leaves. What it keeps is a folder per net and per night: one long audio
-file of the whole evening, one small file for every **over** (an over is one
-person's turn at the microphone, from the moment they key up to the moment
-they let go), and a log of who talked when.
+`astar-netrec` is a standalone daemon for Linux and macOS that records
+scheduled nets. Before each scheduled net, it connects to the reflector, records
+the audio until the session window ends, and disconnects. For each session, it
+creates a directory containing one continuous audio file for the full session,
+one individual audio file per **over** (a single transmission from key-up to
+unkey), and logs of talkers and events.
 
-Two things can come out of that recording besides the audio. After each net
-it can draw the whole evening as a **video**, `video.mp4`, ready to upload to
-YouTube (see [Video of each net](#video-of-each-net)). And while a public net
-is on the air it can **stream it live** to YouTube, Twitch or both (see
-[Going live on YouTube](#going-live-on-youtube)). Both use `ffmpeg`, a free
-program you install separately.
+In addition to audio recording, `astar-netrec` can:
+
+* Render each finished session as a 1080p MP4 video (`video.mp4`) suitable for
+  uploading to YouTube (see [Video of each net](#video-of-each-net)).
+* Stream public nets live to YouTube, Twitch, or both while recording (see
+  [Going live on YouTube](#going-live-on-youtube)).
+
+Both features require `ffmpeg`, which is installed separately.
 
 ## It never transmits
 
-`astar-netrec` is **receive-only**. It has no microphone, no sound device
-and no push-to-talk line.
+`astar-netrec` is **receive-only**. It has no microphone input, no audio output
+device, and no push-to-talk (PTT) interface.
 
-It is built on the same engine as the rest of astar, and that engine knows how
-to key a radio, so the keying code is linked into the program. Three layers
-keep the recorder away from it:
+Because it shares the core engine with the rest of astar, the transmit code is
+compiled into the binary. Three safeguards prevent transmission:
 
-* **A wrapper with no keying call.** The recorder only ever holds a listener
-  that can do three things: join a net, say how the link is doing, and leave.
-  None of those keys a radio, and no other part of the recorder may hold the
-  engine itself.
-* **A check in CI.** `ci/guard-netrec-receive-only.sh` fails the build if the
-  recorder's code names a keying call or reaches around the wrapper.
-* **An audio backend with no microphone input.** Sound only comes out of the
-  engine into the recorder. There is no input to send from, and D-Star's keying
-  path refuses to run without one.
+* **Receive-only wrapper.** The recorder only holds a listener handle with three
+  operations: join a net, report link status, and leave. None of these can key a
+  radio, and no other part of the recorder has direct access to the engine.
+* **CI check.** `ci/guard-netrec-receive-only.sh` fails the build if recorder
+  code references any keying call or bypasses the wrapper.
+* **Output-only audio backend.** Audio flows only from the engine into the
+  recorder. There is no capture input, and the D-Star transmit path refuses to
+  run without one.
 
-In practice that means:
+In practice:
 
-* it never speaks on the reflector, not even to say who it is;
-* it never opens a serial port for push-to-talk;
-* a radio, a sound card and a USB radio interface can all be missing from
-  the machine, and it works the same.
+* It never transmits audio on the reflector, including identification.
+* It never opens a serial port for PTT.
+* It runs without a radio, sound card, or USB radio interface attached.
 
-It does log in, because a reflector will not send audio to someone who has
-not joined. It joins as your callsign plus a suffix letter, `<callsign> R` by
-default, so the reflector's list of connected stations shows it as a separate
-entry from you: `N0CALL R` next to `N0CALL`.
+The recorder does send a reflector login packet, because reflectors only send
+audio to connected stations. It connects using your callsign plus a suffix
+character (`<callsign> R` by default), so it appears separately from your own
+station on the reflector dashboard (for example, `N0CALL R` alongside `N0CALL`).
 
-It also records other people's voices. Nets are open to the public, but it is
-still worth knowing that the recordings sit on the disk named by `root` and
-nowhere else, and that nothing leaves the machine.
+Recordings are stored locally under the directory configured by `root`. Nothing
+is uploaded or transmitted unless live streaming is explicitly enabled for a
+public net.
 
 ## Networks it can record
 
-This release records two networks:
+This release supports two networks:
 
-| `network =` | Reflector kind |
+| `network =` | Reflector type |
 |---|---|
 | `"m17"` | M17 reflectors |
-| `"dstar"` | D-Star reflectors that speak DExtra (XLX and the like) |
+| `"dstar"` | D-Star reflectors using DExtra (XLX and compatible) |
 
-You name a reflector by its address: `host`, `port` and `module`. Looking
-a reflector up by its name (`reflector = "M17-XYZ"`) comes later; for now
-that key is refused on an M17 net, and on a D-Star net it is only a label.
+Reflectors must be specified by address: `host`, `port`, and `module`. Lookup by
+reflector name (`reflector = "M17-XYZ"`) is not yet implemented; the `reflector`
+key is rejected on M17 nets and stored only as a metadata label on D-Star nets.
 
-AllStarLink and EchoLink are on the way (see [What is coming](#what-is-coming)).
-A net with `network = "allstar"` or `"echolink"` is refused with "not yet
-supported".
+AllStarLink and EchoLink support is planned (see [What is coming](#what-is-coming)).
+Nets with `network = "allstar"` or `"echolink"` are rejected with `"not yet
+supported"`.
 
 ## Installing it
 
-Build it with the release set, which includes the M17 codec and the
+Build with the `release` feature set, which bundles the M17 codec and the
 software D-Star vocoder:
 
 ```bash
 cargo build --release -p astar-netrec --features release
 ```
 
-That makes `target/release/astar-netrec`. Copy it somewhere on your `PATH`,
-such as `/usr/local/bin/`. A build without `--features release` still runs,
-but M17 then needs a system `libcodec2` at run time, and `check` and `run`
-refuse a D-Star net on `[vocoder] dstar = "software"`.
+This produces `target/release/astar-netrec`. Copy it to a directory on your
+`PATH`, such as `/usr/local/bin/`. A build without `--features release` still
+runs, but M17 requires a system `libcodec2` at runtime, and `check` and `run`
+reject D-Star nets configured with `[vocoder] dstar = "software"`.
 
 ### The first config
 
-Ask it for a config. If the file does not exist, `run` and `check` write a
-commented template there and read it back:
+Generate a starter configuration file. If the path does not exist, `run` and
+`check` write a commented template there and validate it:
 
 ```bash
 astar-netrec --config ./netrec.toml check
 ```
 
-Open the file, fill in your callsign and at least one `[[net]]`, and run
-`check` again. `check` reads the config, tells you anything that is wrong or
-suspicious, and lists the next ten sessions it would record, with the time
-it will join and the time it will leave. It makes no network connection.
+Edit the file to set your callsign and at least one `[[net]]` entry, then run
+`check` again. `check` validates the configuration, reports errors and warnings,
+and lists the next ten scheduled sessions with join and leave times. It makes no
+network connections.
 
 ### Running it as a service on Linux
 
-[`astar-netrec.service`](netrec/astar-netrec.service) is a systemd unit. It
-runs as an `astar` user, reads `/etc/astar/netrec.toml`, may write only to
-`/var/lib/astar/netrec`, and restarts on failure after 30 seconds. The
-comments at its top list the same commands as these. Run them from the folder
-that holds the binary, the unit and the `netrec.toml` you filled in above:
+[`astar-netrec.service`](netrec/astar-netrec.service) is a systemd unit. It runs
+as the `astar` user, reads `/etc/astar/netrec.toml`, restricts write access to
+`/var/lib/astar/netrec`, and restarts on failure after 30 seconds. The comments
+at the top of the unit file list the same installation commands. Run these from
+the directory containing the binary, the unit file, and your `netrec.toml`:
 
 ```bash
 sudo install -m 0755 astar-netrec /usr/local/bin/
@@ -122,119 +118,120 @@ sudo install -m 0644 astar-netrec.service /etc/systemd/system/
 sudo systemctl enable --now astar-netrec
 ```
 
-Skip the `useradd` line if the machine already has an `astar` user.
+Skip the `useradd` line if the `astar` user already exists.
 
-The config has to be in place before the service starts. The service sees
-`/etc` as read-only, so it cannot write the template there the way `check` does
-in your own folder. Without a config it fails, and systemd tries again every 30
-seconds until there is one. The same goes for `root`: leave it at
-`/var/lib/astar/netrec`, because that is the only folder the service may write.
+Place the config file before starting the service. The unit mounts `/etc`
+read-only, so the service cannot generate a template file there. If the config
+is missing, the service exits and systemd retries every 30 seconds until it is
+present. Keep `root` set to `/var/lib/astar/netrec`, which is the only writable
+directory permitted by the unit.
 
-The 30-second wait is deliberate. A start that is refused (see
-[One recorder at a time](#one-recorder-at-a-time)) would otherwise be retried
-fast enough to hit systemd's limit on restarts and be given up on.
+The 30-second restart delay prevents a startup refusal (see
+[One recorder at a time](#one-recorder-at-a-time)) from hitting systemd's
+restart rate limit.
 
 ### Running it as a service on a Mac
 
 [`org.astar.netrec.plist`](netrec/org.astar.netrec.plist) is a launchd agent.
-Copy it to `~/Library/LaunchAgents/`, replace `YOU` with your user name
+Copy it to `~/Library/LaunchAgents/`, replace `YOU` with your username
 (launchd does not expand `~`), and load it:
 
 ```bash
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.astar.netrec.plist
 ```
 
-It starts at login, restarts if it exits, and writes its log to
-`~/Library/Logs/astar-netrec.log`. A Mac that is asleep records nothing; see
-[Sleep](#when-the-machine-sleeps).
+The agent starts at login, restarts on exit, and writes logs to
+`~/Library/Logs/astar-netrec.log`. A sleeping Mac cannot record; see
+[When the machine sleeps](#when-the-machine-sleeps).
 
 ### ffmpeg for a service
 
-Videos and live streams need `ffmpeg` (see [Installing
-ffmpeg](#installing-ffmpeg)). On Linux, `apt install ffmpeg` puts it in
-`/usr/bin`, which the systemd unit's `PATH` covers. On a Mac, the recorder
-looks in Homebrew's folders itself, so a launchd agent finds `brew install
-ffmpeg` without help. Anywhere else, set `[video] ffmpeg` to its full path.
-Run `check` with the service's config to see which one it will use.
+Video rendering and live streaming require `ffmpeg` (see
+[Installing ffmpeg](#installing-ffmpeg)). On Linux, `apt install ffmpeg`
+installs to `/usr/bin`, which is in the systemd unit's `PATH`. On macOS,
+`astar-netrec` checks Homebrew directories automatically, so a launchd agent
+finds `brew install ffmpeg` without extra configuration. If `ffmpeg` is
+installed elsewhere, set `[video] ffmpeg` to its full path. Run `check` with the
+service's config to verify which binary will be used.
 
 ### Keys for a service
 
-A service needs the [stream keys](#going-live-on-youtube) too, if any net
-streams live, and there are two ways to give them.
+If any net streams live, the service needs the [stream keys](#going-live-on-youtube).
+There are two ways to provide them:
 
-**`credentials.toml` beside the config** works for both services, as long as
-the file belongs to the user the service runs as and only that user can read
-it. For the systemd unit that is `/etc/astar/credentials.toml`, owned by
-`astar`:
+**`credentials.toml` next to the config** works for both systemd and launchd,
+provided the file is owned by and readable only by the service user. For
+systemd, place it at `/etc/astar/credentials.toml` owned by `astar`:
 
 ```bash
 sudo install -m 0600 -o astar -g astar credentials.toml /etc/astar/credentials.toml
 ```
 
-For the launchd agent, it sits next to the `netrec.toml` named in the plist,
-owned by you, with `chmod 600`.
+For launchd, place it next to the `netrec.toml` referenced in the plist, owned
+by your user, with `chmod 600`.
 
-**An environment file** is the other way on Linux. systemd reads it as root
-before it starts the program, so the file can belong to root and be readable
-by nobody else, not even the `astar` user. The unit already names one,
-`/etc/astar/netrec.env`, and carries on without it when it is not there:
+**An environment file** is an alternative on Linux. systemd reads it as root
+before starting the service, so the file can be owned by root and unreadable by
+other users, including `astar`. The unit already references
+`/etc/astar/netrec.env` as optional:
 
 ```bash
 sudo install -m 0600 /dev/null /etc/astar/netrec.env
 sudoedit /etc/astar/netrec.env
 ```
 
-with lines like these (the values are placeholders):
+Add the keys (replacing the placeholders):
 
 ```text
 ASTAR_NETREC_YOUTUBE_STREAM_KEY=abcd-efgh-ijkl-mnop-qrst
 ASTAR_NETREC_TWITCH_STREAM_KEY=live_000000000_ExampleExampleExample
 ```
 
-then `sudo systemctl restart astar-netrec`. Never put a key in the unit file
-or the plist themselves: anyone on the machine can read those.
+Then run `sudo systemctl restart astar-netrec`. Do not put stream keys in the
+systemd unit file or launchd plist, as those files are world-readable.
 
 ## The commands
 
-Every command takes `--config <file>`, which defaults to `./netrec.toml`.
+Every command accepts `--config <file>`, defaulting to `./netrec.toml`.
 
-| Command | What it does |
+| Command | Description |
 |---|---|
-| `run` | Runs the recorder: waits for each net on the schedule, records it, and starts the next wait. This is what the service runs. |
-| `check` | Validates the config and lists the next ten sessions. Before the list it says which `ffmpeg` it found (or why none) and which stream keys are set; see [What `check` prints](#what-check-prints). Writes the template if there is no file. |
-| `now <NET> [--for 30m]` | Records the net called `NET` (any capitalisation) right now, for the length given, ignoring the schedule. Use it to try a new net. It streams live if the net says so, but it makes no video; run `render` on the folder afterwards. `Ctrl-C` ends it early and the file is kept. |
-| `status` | Prints one line about the recorder using this config's `root`: `recording "Tuesday M17 net" since 19:00, linked`, `waiting for "Tuesday M17 net", joining Tue 2026-11-10 18:55`, `idle, nothing scheduled`, or `not running`. While a net streams live, the line ends with how each destination is doing; see [Both at once](#both-at-once). |
-| `render <SESSION>` | Draws (or draws again) a finished session's `video.mp4`. `SESSION` is the session's folder, the one holding `session.json`. See [Rendering by hand](#rendering-by-hand). |
-| `sstv <FILE> [--out <DIR>] [--codec <CODEC>] [--local <ADDR>]` | Decodes the SSTV pictures in a recording into PNG files. It reads no config and talks to no network. See [Decoding a recording by hand](#decoding-a-recording-by-hand). |
+| `run` | Runs the recorder daemon: waits for each scheduled net, records it, and repeats. Used by the service. |
+| `check` | Validates the config, reports the `ffmpeg` binary found (or why none was found) and which stream keys are configured (see [What `check` prints](#what-check-prints)), and lists the next ten scheduled sessions. Writes a template if the config file does not exist. |
+| `now <NET> [--for 30m]` | Records the named net immediately (case-insensitive) for the specified duration, ignoring the schedule. Useful for testing a net configuration. Streams live if enabled for the net, but does not render `video.mp4` automatically (use `render` afterward). Serves the [recordings page](#the-recordings-page) while recording if `[web] local` is enabled. Press `Ctrl-C` to stop early and keep the recording. |
+| `status` | Prints a one-line status for the recorder using the config's `root`: `recording "Tuesday M17 net" since 19:00, linked`, `waiting for "Tuesday M17 net", joining Tue 2026-11-10 18:55`, `idle, nothing scheduled`, or `not running`. Appends live stream status for each destination while streaming; see [Both at once](#both-at-once). |
+| `render <SESSION>` | Renders (or re-renders) `video.mp4` for a finished session. `SESSION` is the session directory containing `session.json`. See [Rendering by hand](#rendering-by-hand). |
+| `sstv <FILE> [--out <DIR>] [--codec <CODEC>] [--local <ADDR>]` | Decodes SSTV images from an audio file or packet capture into PNG files. Reads no config and makes no network connections. See [Decoding a recording by hand](#decoding-a-recording-by-hand). |
 
-`status` and `now` need the config to exist already; they never write a
-template, because a template's `root` would not be your real archive.
+`status` and `now` require an existing config file; they do not generate a
+template.
 
-Logs go to standard error and follow `RUST_LOG` (the default is `info`).
+Logs are written to standard error and respect `RUST_LOG` (default: `info`).
 
 ### One recorder at a time
 
-Two recorders logging in with one identity would each knock the other off
-the reflector, so only one may run per `root`. The first to start takes an
-operating-system lock on the file `root/.netrec.lock`; a second one refuses
-with "another recorder is running".
+Only one recorder instance may run per `root` directory, because two instances
+logging in with the same identity would disconnect each other from the
+reflector. The first instance acquires an OS file lock on `root/.netrec.lock`; a
+second instance exits with `"another recorder is running"`.
 
-That also means `now` cannot run while the service runs. To try a net by
-hand, stop the service, run `now`, and start the service again.
+Because of this lock, `now` cannot run while the service is active. Stop the
+service, run `now`, and restart the service when done.
 
-The lock file is never deleted, and that is normal: the lock is held by the
-running program, not by the file's existence, and the system releases it the
-moment the program exits, even by a crash. Keep `root` on a local disk. The
-lock may not work on NFS, SMB or a container bind mount.
+The `.netrec.lock` file is never deleted. The lock is held by the running
+process, not by the file's presence, and the OS releases it automatically when
+the process exits or crashes. Keep `root` on a local filesystem; file locks may
+not work reliably on NFS, SMB, or container bind mounts.
 
 ## The config file
 
-`netrec.toml` has six kinds of section: `[recorder]`, `[web]`, `[vocoder]`,
-`[video]`, `[live]` and one `[[net]]` for each net. `[video]` and `[live]`
-are optional and described under [Installing ffmpeg](#installing-ffmpeg) and
-[Changing where streams go](#changing-where-streams-go). An unknown key is an error rather than
-being ignored, so a typo shows up at once. Here is the template with every
-default written out:
+`netrec.toml` has six section types: `[recorder]`, `[web]`, `[vocoder]`,
+`[video]`, `[live]`, and one `[[net]]` table per net. `[video]` and `[live]` are
+optional; see [Installing ffmpeg](#installing-ffmpeg) and
+[Changing where streams go](#changing-where-streams-go). Unknown keys are
+rejected as errors rather than ignored.
+
+Default template:
 
 ```toml
 [recorder]
@@ -270,50 +267,50 @@ my_side = false
 
 ### `[recorder]`
 
-| Key | Default | What it means |
+| Key | Default | Description |
 |---|---|---|
-| `root` | required | The folder the archive is kept in. The recorder creates it if it is missing. |
-| `callsign` | required | The callsign it logs in with. The placeholder `N0CALL` works but draws a warning. |
-| `callsign_suffix` | `"R"` | One uppercase letter or digit appended to the callsign for the login, so the reflector lists `N0CALL R`. Anything else is refused: a space would make the login read as your own callsign. |
-| `my_callsigns` | `[]` | Callsigns that count as "my side" on the [recordings page](#the-recordings-page). Required if any net sets `my_side = true`. Each session records the list in its `session.json` when it starts, so later edits do not change old sessions. |
-| `max_bytes` | `"50 GB"` | The most the archive may hold. `KB`, `MB` and `GB` count in thousands; `KiB`, `MiB` and `GiB` count in 1024s; a bare number is bytes. A value under 500 MB draws a warning, because an archive that small may delete sessions soon after recording them. This limit is separate from the free space on the disk; see [When the disk fills](#when-the-disk-fills). |
-| `max_age_days` | `365` | How many days a finished session is kept, 1 to 3650. |
-| `pre_roll` | `"5m"` | How long before a net's start the recorder joins. At most 24 hours. |
-| `post_roll` | `"10m"` | How long after a net's end it stays. At most 24 hours. |
+| `root` | required | Archive root directory. Created automatically if missing. |
+| `callsign` | required | Callsign used for reflector login. The placeholder `N0CALL` is accepted with a warning. |
+| `callsign_suffix` | `"R"` | Single uppercase letter or digit appended to the callsign for login (producing `N0CALL R`). Other values, including spaces, are rejected so the recorder cannot collide with your bare callsign. |
+| `my_callsigns` | `[]` | Callsigns treated as "my side" on the [recordings page](#the-recordings-page). Required if any net sets `my_side = true`. Copied into each session's `session.json` at start time so later edits do not affect past sessions. |
+| `max_bytes` | `"50 GB"` | Maximum archive size. `KB`, `MB`, and `GB` use base 1000; `KiB`, `MiB`, and `GiB` use base 1024; a bare integer is bytes. Values below 500 MB produce a warning because sessions may be pruned shortly after recording. Enforced separately from free disk space; see [When the disk fills](#when-the-disk-fills). |
+| `max_age_days` | `365` | Maximum retention age in days for finished sessions (1 to 3650). |
+| `pre_roll` | `"5m"` | How long before the scheduled start to join the reflector (maximum 24 hours). |
+| `post_roll` | `"10m"` | How long after the scheduled end to stay connected (maximum 24 hours). |
 
-A duration is a run of number-and-unit pieces: `"90m"`, `"1h30m"`, `"45s"`.
+Durations are specified as number-and-unit sequences, such as `"90m"`,
+`"1h30m"`, or `"45s"`.
 
-The rolls exist because nets rarely start or finish on the minute. An early
-start and a late finish cost a few megabytes and make sure the first
-check-in and the last goodnight are on the file.
+Pre-roll and post-roll ensure early check-ins and late sign-offs are captured
+when nets do not start or end exactly on schedule.
 
 ### `[[net]]`
 
-| Key | Default | What it means |
+| Key | Default | Description |
 |---|---|---|
-| `name` | required | The net's name. It names the net's folder and appears in the log and in `status`. Names are matched in any capitalisation by `now`. It cannot be empty, `.` or `..`, or hold a slash or backslash. |
+| `name` | required | Net name. Used for the net directory name, logs, and `status`. Matched case-insensitively by `now`. Cannot be empty, `.`, `..`, or contain `/` or `\`. |
 | `network` | required | `"m17"` or `"dstar"`. |
-| `host` | required | The reflector's hostname or address. |
-| `port` | 17000 (M17), 30001 (D-Star) | The reflector's UDP port. |
-| `module` | required | The module letter, `A` to `Z`. |
-| `reflector` | none | D-Star only: the reflector's name, such as `XLX458`, kept as a label in `session.json`. |
-| `when` | required | The schedule; see [Saying when](#saying-when). |
-| `duration` | required | How long the net runs, from more than zero up to 24 hours. |
-| `tz` | required | The time zone `when` is read in, such as `America/Denver`. |
-| `visibility` | `"private"` | `"private"` or `"public"`. Recorded in `session.json`. On `astar-server` a public session is listed for anyone and a private one only after sign-in; see [Net recordings](server/nets.md). |
-| `my_side` | `false` | Whether the session page opens with the "My side" switch on. |
-| `video` | `true` | Draw `video.mp4` after each session of this net. Needs `ffmpeg`; without it the net is still recorded. See [Video of each net](#video-of-each-net). |
-| `youtube_live` | `false` | Stream this net live to YouTube while it is recorded. Needs `visibility = "public"`, a YouTube stream key and `ffmpeg`. See [Going live on YouTube](#going-live-on-youtube). |
-| `twitch_live` | `false` | Stream this net live to Twitch while it is recorded. Same needs as `youtube_live`, with a Twitch key. See [Going live on Twitch](#going-live-on-twitch). |
-| `youtube_upload` | `false` | Read now and used by a later release; it does nothing yet. Needs `visibility = "public"`. |
+| `host` | required | Reflector hostname or IP address. |
+| `port` | 17000 (M17), 30001 (D-Star) | Reflector UDP port. |
+| `module` | required | Reflector module letter (`A` to `Z`). |
+| `reflector` | none | D-Star only: reflector name (such as `XLX458`), stored as a label in `session.json`. |
+| `when` | required | Schedule expression; see [Saying when](#saying-when). |
+| `duration` | required | Net duration, greater than 0 and at most 24 hours. |
+| `tz` | required | IANA time zone for `when`, such as `America/Denver`. |
+| `visibility` | `"private"` | `"private"` or `"public"`. Stored in `session.json`. On `astar-server`, public sessions are visible to everyone and private sessions require sign-in; see [Net recordings](server/nets.md). |
+| `my_side` | `false` | Whether the session page enables the "My side" toggle by default. |
+| `video` | `true` | Render `video.mp4` after each session. Requires `ffmpeg`; without it, audio recording still runs. See [Video of each net](#video-of-each-net). |
+| `youtube_live` | `false` | Stream the net live to YouTube while recording. Requires `visibility = "public"`, a YouTube stream key, and `ffmpeg`. See [Going live on YouTube](#going-live-on-youtube). |
+| `twitch_live` | `false` | Stream the net live to Twitch while recording. Requires `visibility = "public"`, a Twitch stream key, and `ffmpeg`. See [Going live on Twitch](#going-live-on-twitch). |
+| `youtube_upload` | `false` | Parsed now and reserved for a future release; currently has no effect. Requires `visibility = "public"`. |
 
-The config is also refused when two nets' windows overlap (counting the
-rolls), because one recorder can be in one place at a time. Move one net or
-shorten the rolls. The check looks a year ahead, and further if a one-off date
-is further away, up to ten years.
+The configuration is rejected if two nets' recording windows overlap (including
+pre-roll and post-roll), because a single recorder can connect to only one
+reflector at a time. Overlap detection checks one year ahead, or further up to
+ten years for one-off dates.
 
-Two nets cannot share a name, or two names that make the same folder, such as
-`Tuesday net` and `tuesday-net`: their sessions would land in one place.
+Net names must be unique and must not normalize to the same directory name (for
+example, `Tuesday net` and `tuesday-net` conflict).
 
 ### `[web]`
 
@@ -323,45 +320,43 @@ local = true
 bind = "127.0.0.1:8050"
 ```
 
-With `local = true` the recorder also serves the [recordings
-page](#the-recordings-page) on `bind`. With `local = false`, the default, it
-serves nothing. `check` refuses a `bind` that is not a loopback address
-(`127.0.0.1` or `[::1]`), because this page has no sign-in and
-must never be reachable from another machine. If the port cannot be bound,
-the recorder logs it and keeps recording.
+When `local = true`, the recorder serves the [recordings page](#the-recordings-page)
+on `bind` during both `run` and `now`. When `local = false` (the default), no
+HTTP server is started. `check` rejects any `bind` address other than loopback
+(`127.0.0.1` or `[::1]`) because the local page has no authentication and must
+not be exposed on the network. If binding the port fails, the recorder logs an
+error and continues recording.
 
 ### Saying when
 
-`when` is one of four shapes, read in the net's own `tz`:
+`when` accepts four formats, interpreted in the net's `tz`:
 
-| Text | Meaning |
+| Format | Meaning |
 |---|---|
-| `"Tue 19:00"` | Every Tuesday at 7 pm. |
-| `"Mon Wed Fri 07:30"` | Those three days at 7:30 am. |
-| `"daily 21:00"` | Every day at 9 pm. |
-| `"2026-11-14 18:00"` | Once, on that date. |
+| `"Tue 19:00"` | Every Tuesday at 19:00. |
+| `"Mon Wed Fri 07:30"` | Every Monday, Wednesday, and Friday at 07:30. |
+| `"daily 21:00"` | Every day at 21:00. |
+| `"2026-11-14 18:00"` | One-time session on that date. |
 
-Day names are the three-letter forms or the full names, in any case. Times
-are 24-hour.
+Day names may be three-letter abbreviations or full names, in any case. Times
+use 24-hour format.
 
-Because the time is read in the net's zone, a net at "19:00" stays at 19:00
-on the wall clock when daylight saving time starts or ends, so its UTC time
-moves by an hour. Two moments need a rule, since a local time can be missing
-or doubled on the night the clocks change:
+Schedules follow local wall-clock time in `tz`, so UTC start times shift by one
+hour across daylight saving time transitions:
 
-* **A time that does not exist.** In the spring the clocks skip from 02:00
-  to 03:00, so `02:30` never happens. The net starts at 03:30 that day, the
-  skipped hour added on.
-* **A time that happens twice.** In the autumn 01:30 comes round twice. The
-  net starts at the first one.
+* **Non-existent local time (spring forward).** If clocks skip from 02:00 to
+  03:00, a net scheduled for `02:30` starts at 03:30 (shifted forward by the
+  skipped hour).
+* **Ambiguous local time (fall back).** If `01:30` occurs twice, the net starts
+  at the first occurrence.
 
-`check` shows each session's start in the net's zone with its zone
-abbreviation, so you can see the result for any date.
+`check` displays each session's start time in the net's time zone with its zone
+abbreviation so you can verify DST behavior.
 
 ## What a session looks like on disk
 
-Inside `root` there is one folder per net, and inside it one folder per
-session, named for the local date and time the recorder joined:
+Under `root`, each net has a directory containing one subdirectory per session,
+named after the local date and time the recorder joined:
 
 ```text
 /var/lib/astar/netrec/
@@ -384,385 +379,359 @@ session, named for the local date and time the recorder joined:
       .video.lock
 ```
 
-| File | What it holds |
+| File | Contents |
 |---|---|
-| `session.flac` | The whole session, start to finish, as one mono FLAC file. It runs on the wall clock: silence stays in, so a position in the file is a time of day. |
-| `peaks.json` | How loud each over is along its length: 48 loudness values per over, however long it ran, which the page draws as the bars of each bubble. Written when the session closes. A session without one still shows; its bars are flat. |
-| `overs/NNN HH-MM-SS CALL.flac` | One file per over: its number, the local time it started, and who the network said was talking, as the **base call** (`unknown` when it did not say). A talker the network reports as `KX0AAA E` or `KX0AAA-1` is filed as `KX0AAA`. Each ends with about a second of tail so it does not stop on the last syllable. |
-| `images/NNN HH-MM-SS MODE CALL.png` | One file per SSTV picture heard: its number, the local time it began, its mode, and the talker's base call. See [SSTV pictures](#sstv-pictures). The folder is made at the start of every session and stays empty when nobody sent a picture. If it can't be made, the log gets an `error` row, that session keeps no pictures, and the recording carries on. |
-| `log.jsonl` | One JSON line for each event: `joined`, `over`, `image`, `dropped`, `rejoined`, `left`, `error`. It is written as things happen, so it survives a crash. |
-| `log.csv` | The overs as a spreadsheet: `start,end,duration_s,talker,file`. Written when the session closes, or rebuilt from `log.jsonl` after a crash. |
-| `checkins.txt` | Each base call heard, once, in the order it first spoke: `KX0AAA E` and `KX0AAA` are one entry. Written and rebuilt like `log.csv`. |
-| `session.json` | The session's facts: the version of this file's layout (`format`, 1 for now), net, network, target, window start and end, `visibility`, `my_side`, `my_callsigns`, `sample_rate`, when it started and ended, **how** it ended (`window`, `stopped`, `crashed` or `error`), how many times it rejoined, how many frames were dropped, and how many overs there were. |
-| `video.mp4` | The session as a 1080p video, drawn after it ends; see [Video of each net](#video-of-each-net). Only there when `video` is on and `ffmpeg` was found. While it is being drawn the file is called `video.mp4.part`. |
-| `.video.lock` | An empty file that stops two renders of one session running at once. It is held the same way as `.netrec.lock`, so it stays behind and that is normal. |
+| `session.flac` | Continuous mono FLAC recording of the entire session. Aligned to wall-clock time; silence is preserved so file offset maps to time of day. |
+| `peaks.json` | 48 loudness samples per over, used by the recordings page to draw waveform bars. Written when the session closes. Sessions without `peaks.json` still render with flat bars. |
+| `overs/NNN HH-MM-SS CALL.flac` | Individual FLAC file per over: sequence number, local start time, and the talker's **base call** (`unknown` if unreported). Suffixes are stripped (`KX0AAA E` and `KX0AAA-1` both map to `KX0AAA`). Includes roughly 1 second of trailing audio so endings are not clipped. |
+| `images/NNN HH-MM-SS MODE CALL.png` | Decoded SSTV images: sequence number, local start time, SSTV mode, and talker's base call. See [SSTV pictures](#sstv-pictures). Created at session start and left empty if no images are received. If creation fails, an `error` row is logged, no images are saved for that session, and audio recording continues. |
+| `log.jsonl` | Append-only JSON Lines event log with event kinds: `joined`, `over`, `image`, `dropped`, `rejoined`, `left`, `error`. Written incrementally so it survives crashes. |
+| `log.csv` | Spreadsheet of overs with columns `start,end,duration_s,talker,file`. Written on session close, or rebuilt from `log.jsonl` after a crash. |
+| `checkins.txt` | Unique base calls heard, one per line, in order of first appearance (`KX0AAA E` and `KX0AAA` count as one entry). Written and rebuilt like `log.csv`. |
+| `session.json` | Session metadata: schema version (`format`, currently `1`), net, network, target, window start and end, `visibility`, `my_side`, `my_callsigns`, `sample_rate`, actual start and end times, end reason (`window`, `stopped`, `crashed`, or `error`), rejoin count, dropped frame count, and over count. |
+| `video.mp4` | 1080p MP4 video rendered after session close; see [Video of each net](#video-of-each-net). Present only when `video = true` and `ffmpeg` is available. Written to `video.mp4.part` while rendering and renamed on completion. |
+| `.video.lock` | Lock file preventing concurrent renders of the same session. Held via OS file lock and not deleted on exit. |
 
-Two files live in `root` itself: `.netrec-state.json`, which `status` reads,
-and `.netrec.lock`, described [above](#one-recorder-at-a-time).
+`root` also holds `.netrec-state.json` (read by `status`) and `.netrec.lock`
+(described in [One recorder at a time](#one-recorder-at-a-time)).
 
-Audio is saved at the rate the engine delivers it, 8000 Hz by default, and
-`session.json` records the rate in `sample_rate`. An over's end is its start
-plus its duration, and each over includes that tail of about a second.
+Audio is saved at the engine's output rate (8000 Hz by default), recorded in
+`session.json` as `sample_rate`. Each over's end time equals its start time plus
+its duration, including the trailing tail of about 1 second.
 
-If the same minute is used twice (a `now` run right after a scheduled one,
-say), the second folder gets ` (2)` on the end rather than overwriting.
+If two sessions start within the same minute (for example, a `now` run right
+after a scheduled session), the second directory gets a ` (2)` suffix instead of
+overwriting the first.
 
 ### When a link drops
 
-If the reflector link drops mid-net, the recorder rejoins, waiting a second
-after the first failure and twice as long after each one, up to 30 seconds. The
-waits go back to one second only after a link has stayed up for a whole minute.
-That way a reflector that accepts the login and drops it straight away is not
-logged in to once a second all evening. The file stays on the wall clock: the
-missing time is silence, the log gets a `dropped` row and a `rejoined` row, and
-`session.json` counts the rejoins.
+If the reflector connection drops mid-session, the recorder reconnects with
+exponential backoff: 1 second after the first failure, doubling up to a maximum
+of 30 seconds. The backoff resets to 1 second only after the connection stays up
+for a full minute, preventing tight reconnect loops against a reflector that
+disconnects immediately after login. `session.flac` stays aligned to wall-clock
+time with silence during the outage, `log.jsonl` records `dropped` and
+`rejoined` events, and `session.json` increments the rejoin count.
 
 ### When the machine sleeps
 
-A sleeping computer cannot record. Two cases:
+Recording stops if the machine goes to sleep:
 
-* **The machine sleeps through the end of a window.** When it wakes, the
-  session closes at once. The file stops where the machine fell asleep, so it
-  is short by the rest of the window. It never rejoins late.
-* **The machine sleeps in the middle of a window.** The file is short by
-  the time it slept, and the log gets an `error` row saying the clocks
-  differ. Nothing can be done about that afterwards.
+* **Sleep past the window end.** On wake, the session closes immediately. The
+  recording ends at the point the machine slept and does not rejoin late.
+* **Sleep mid-window.** The recording is missing the duration of sleep, and
+  `log.jsonl` records an `error` event noting the clock discrepancy.
 
-For a Mac that must record, turn off sleep while it is plugged in
-(`caffeinate` or Energy settings). A Linux server does not sleep unless you
-told it to.
+On macOS, disable sleep while plugged in (via `caffeinate` or Energy settings).
+Linux servers generally do not sleep unless configured to do so.
 
 ### When the disk fills
 
-The recorder refuses to start a session, and stops a running one cleanly,
-with an `error` row in the log, once the volume holding `root` has less
-than 500 MB free. What was recorded is kept.
+If the volume containing `root` has less than 500 MB free, the recorder refuses
+to start new sessions and cleanly stops any active session, logging an `error`
+event. Audio already recorded is preserved.
 
-Videos give way first. A session's video is drawn only if 2 GB more than
-that is free, 2.5 GB in all, when its turn comes. Otherwise the render is
-skipped with one line in the log, and the audio is untouched. You can draw it
-later with [`astar-netrec render`](#rendering-by-hand) once there is room.
+Video rendering requires an additional 2 GB of headroom (2.5 GB free total). If
+less than 2.5 GB is free when a render is due, the render is skipped with a log
+entry and the audio files are unaffected. You can render the video later with
+[`astar-netrec render`](#rendering-by-hand) once space is available.
 
 ## The recordings page
 
-Here is the quickest way to hear a night you recorded. Set `local = true` in
-`[web]`, restart the recorder, and open `http://127.0.0.1:8050/nets/` in a
-browser on the same machine. (On a node running `astar-server`, the server
-serves the same page too, with sign-in; see [Net recordings](server/nets.md).)
+To browse and play recordings locally, set `local = true` in `[web]`, restart
+the recorder, and open `http://127.0.0.1:8050/nets/` on the same machine. `now`
+also serves the page while it is actively recording and shuts it down when the
+recording finishes. (On nodes running `astar-server`, the server provides the
+same interface with authentication; see [Net recordings](server/nets.md).)
 
-There is no sign-in on this port. The page binds only to the loopback
-address, so only programs on this machine can reach it, and it treats whoever
-does as the owner: private sessions show, and anyone on the machine can delete
-a finished session. The recorder also checks the `Host` header on every
-request, and answers 421 to one that is not `127.0.0.1`, `localhost` or `[::1]`
-with the port it really bound, so a web page in your browser cannot use a
-rebinding trick to read your recordings.
+The local port has no authentication. It binds strictly to loopback so only
+local processes can connect, and treats all local requests as an administrator:
+private sessions are visible and finished sessions can be deleted. The server
+validates the `Host` header on every request and returns HTTP 421 for any value
+other than `127.0.0.1`, `localhost`, or `[::1]` with the bound port, preventing
+DNS rebinding attacks.
 
 ### The list
 
-The first page lists your nets as cards. Inside a card, each row is one night:
-the date and start time, how long the recording ran, and how many check-ins
-(different stations heard). A session that is not public shows a "Private"
-tag, and one still being recorded shows "Recording". Each row opens that
-night's page.
+The index page displays nets as cards. Each row inside a card represents one
+session, showing the date and start time, duration, and unique check-in count.
+Private sessions display a "Private" badge, and active sessions display
+"Recording". Clicking a row opens the session page.
 
 ### One session
 
-A session page is the net as a conversation. Each over is a bubble, on the left
-for other stations and on the right for you, with a row of bars showing how
-loud it was, the length, and who spoke. The callsign is the **base call** in
-normal type with any suffix (a D-Star module letter, or `-1`) small beside it, so
-`KX0AAA E` and `KX0AAA` read as the same person.
+The session page renders the net as a message thread. Each over is a bubble
+displaying the talker, duration, and waveform bars. Talker names show the
+**base call** in regular text with any suffix (such as a D-Star module letter or
+`-1`) in smaller text beside it, so `KX0AAA E` and `KX0AAA` group visually as
+the same operator.
 
-One round **play button** at the top plays the whole session from the start
-and follows along: the bubble being heard lights up and the page scrolls to keep
-it in view. Click a bubble to play from that over.
+The top **play button** plays the session from the beginning, highlighting the
+active bubble and scrolling to keep it in view. Click any bubble to start
+playback from that over.
 
-The audio comes from `session.flac`, the one long file, and the browser reads
-only the part it needs, so a click in the middle of a long net does not wait for
-the rest. Safari has been the awkward browser for seeking in long FLAC files,
-so if you see a pause or a jump to the wrong place there, that is worth
-reporting.
+Audio streams from `session.flac` using HTTP range requests so seeking into the
+middle of a long net does not require downloading the entire file. Safari has
+known quirks when seeking in long FLAC files; report an issue if playback pauses
+or seeks inaccurately there.
 
-| Key | What it does |
+| Key | Action |
 |---|---|
-| Space | Play or pause. On a focused bubble, play from it. |
-| Left, Right arrow | Step to the previous or next over. |
+| Space | Play or pause. On a focused bubble, play from that over. |
+| Left, Right arrow | Jump to the previous or next over. |
 | Esc | Close the replay view. |
 
-The keys step aside when you are typing in a field, or when a button has the
-focus and wants the key itself.
+Keyboard shortcuts are disabled when focus is inside a text input or on a button
+that handles the key.
 
 ### Short key-ups
 
-A key-up shorter than 1.5 seconds, a station tapping the microphone to check the
-link, is not a sentence. Those show as small **chips** in the row of
-conversation instead of full bubbles. A chip plays when you click it, like a
-bubble.
+Transmissions shorter than 1.5 seconds (such as a brief PTT check) render as
+compact **chips** inline rather than full bubbles. Clicking a chip plays it like
+a bubble.
 
 ### My side
 
-The **My side** switch moves every station listed in `my_callsigns` to the right
-and everyone else to the left, the way a messaging app lays out a chat. With it
-off, everyone is on the left. The switch remembers your choice in the browser; the
-first time, it follows the net's `my_side` setting.
+The **My side** toggle aligns stations listed in `my_callsigns` to the right and
+all other stations to the left. When disabled, all bubbles align to the left.
+The browser remembers your toggle state; on first visit, it uses the net's
+`my_side` setting.
 
-The switch appears only when the session has callsigns to match: an M17 or
-D-Star session with at least one entry in its `my_callsigns` (or, on the local
-page, in the config's). Without any, there is no "my side" to show, so the
-page leaves the switch out and everyone sits on the left.
+The toggle is shown only when the session has callsigns to match: an M17 or
+D-Star session with at least one entry in its `my_callsigns` (or in the local
+config's `my_callsigns` on the local page). Otherwise, the toggle is hidden and
+all bubbles appear on the left.
 
-The list is read from the session's own `session.json`, where the recorder wrote
-`my_callsigns` when the session began. A session recorded before that was
-written has none, and the local page then uses the `my_callsigns` in the
-current config. (`astar-server` has no copy of your config, so on the server
-an old session shows everyone on the left.)
+The list is read from the session's `session.json`, recorded when the session
+started. For older sessions created before `my_callsigns` was saved to
+`session.json`, the local page falls back to the current config's `my_callsigns`
+(`astar-server` does not read `netrec.toml`, so older sessions show all bubbles
+on the left there).
 
 ### The replay view
 
-The **Replay** button opens a full-screen view: the clock of the net, the play
-button, and the overs scrolling past with the one being heard in the middle. It
-is the view to put on a screen while the net plays back. Esc closes it.
+The **Replay** button opens a full-screen playback view showing the session
+clock, play controls, and scrolling overs centered on the active transmission.
+Press `Esc` to close it.
 
 ### Links to a moment
 
-Add `#t=` and a number of seconds to a session's address, as in
-`http://127.0.0.1:8050/nets/.../#t=1260`, and the page opens at that moment,
-scrolled to the over that was on the air. Add `&replay` (or use `#replay` alone)
-to open the replay view straight away.
+Append `#t=<seconds>` to a session URL (for example,
+`http://127.0.0.1:8050/nets/.../#t=1260`) to open the page scrolled to the over
+active at that offset. Append `&replay` (or use `#replay` alone) to open the
+replay view immediately.
 
 ### Deleting a session
 
-An admin sees a **Delete** button on a finished session, and it asks before it
-acts. It removes the whole session folder. A session that is still recording
-cannot be deleted: the page answers that it is still open. On this local page you
-are the admin; on `astar-server` only administrators see the button.
+Administrators see a **Delete** button on finished sessions, which prompts for
+confirmation before deleting the entire session directory. Active recordings
+cannot be deleted. On the local page, all users have administrator access; on
+`astar-server`, only administrator accounts see the button.
 
 ## SSTV pictures
 
-SSTV, slow-scan television, is a still picture sent as sound: a minute or
-two of warbling tones, one line of the picture after another. Stations
-send them on nets now and then, and the ISS sends them during ARISS events.
-The recorder decodes every picture it hears and keeps it beside the audio.
-(The macOS app does the same during a call; see
-[SSTV pictures](macos/sstv.md), which also explains how the decoding works.)
+SSTV (slow-scan television) transmits still images as audio tones, one scan line
+at a time, over one to two minutes. Operators occasionally send SSTV images on
+nets, and the ISS transmits them during ARISS events. `astar-netrec` decodes
+received SSTV images automatically and saves them alongside the session audio.
+(The macOS app supports the same decoding during calls; see
+[SSTV pictures](macos/sstv.md) for decoder details.)
 
-There is nothing to turn on. Every session listens for pictures the whole
-time it records, and never sends one: the recorder can't transmit at all,
-and there is no picture encoder in it.
+SSTV decoding is always active and requires no configuration. The recorder
+cannot transmit and includes no SSTV encoder.
 
 ### Which nets can carry a picture
 
-Only a network that carries sound as sound. The two this release records,
-M17 and D-Star, both use **vocoders**: codecs that send measurements of a
-voice rather than the sound itself, so an SSTV picture sent over them
-arrives as noise. AllStarLink and EchoLink carry pictures well, and the
-recorder will find them there once it can record those nets (see
-[What is coming](#what-is-coming)). Until then, a picture in an M17 or
-D-Star session is rare, and the [command below](#decoding-a-recording-by-hand)
-is the way to pull pictures out of recordings made elsewhere.
+SSTV requires a network that carries uncompressed or waveform-coded audio. M17
+and D-Star both use voice **vocoders** that model speech rather than arbitrary
+waveforms, so SSTV tones do not survive those links. AllStarLink and EchoLink
+carry SSTV reliably and will be supported once those networks are added (see
+[What is coming](#what-is-coming)). In the meantime, you can decode SSTV from
+external recordings with the [CLI command below](#decoding-a-recording-by-hand).
 
 ### What a picture leaves in the session
 
-A picture starts only on a proper **VIS header**, the short burst of tones
-that says which **mode** (which recipe of lines, size and timing) follows,
-so a whistle never becomes a picture. When it ends, three things happen:
+Decoding begins only after a valid **VIS header** (the tone sequence identifying
+the SSTV **mode**, line count, resolution, and timing), preventing false
+triggers from other tones. When an image completes:
 
-* The PNG lands in the session's `images/` folder, named by its number, the
-  local time it began, its mode and the talker's base call:
-  `001 19-04-12 PD120 N0CALL.png`. Pictures are numbered on their own,
-  separately from overs. A talker the network did not name reads `unknown`.
-* A row goes into `log.jsonl`:
+* A PNG is saved to the session's `images/` directory, named by sequence number,
+  local start time, mode, and talker base call (for example,
+  `001 19-04-12 PD120 N0CALL.png`). Image sequence numbers are independent of
+  over sequence numbers. Unidentified talkers are labeled `unknown`.
+* An `image` event is appended to `log.jsonl`:
 
   ```json
   {"t":"2026-11-04T02:06:18Z","kind":"image","start":"2026-11-04T02:04:12Z","offset_ms":552000,"mode":"PD120","talker":"N0CALL","file":"001 19-04-12 PD120 N0CALL.png"}
   ```
 
-  `t` is when the picture was logged; `start` and `offset_ms` are where it
-  began, as a time of day and as a position in `session.flac`. `log.csv`
-  lists overs only, so pictures don't appear in it.
-* On the recordings page, the picture appears in the conversation at the
-  moment it began, as a bubble holding the picture, with the mode, the
-  talker and the time under it. It sits on the same side as that talker's
-  overs. Click it to open the picture full size in a new tab. The page
-  serves only pictures named in the session's log, as it does over files.
+  `t` is the log timestamp; `start` and `offset_ms` mark when the image began as
+  wall-clock time and as an offset in `session.flac`. `log.csv` contains overs
+  only and omits images.
+* On the recordings page, the image appears in the conversation timeline at its
+  start time as a bubble showing the mode, talker, and timestamp, aligned to
+  that talker's side. Clicking the image opens it full-size in a new tab. As
+  with over audio files, the web server only serves images listed in `log.jsonl`.
 
-A picture can stop part way, when the sender lets go or the link drops. Two
-seconds of silence in the middle of a picture counts as the end. If at
-least half its lines arrived, it is kept, with `"partial":true` in its log
-row and an amber **partial** tag on its bubble. With less than half, it is
-dropped. A picture still coming in when the session closes is handled the
-same way.
+If transmission ends early or the link drops, 2 seconds of silence terminates
+the decode. Images with at least 50% of their scan lines received are saved with
+`"partial":true` in `log.jsonl` and an amber **partial** badge on the recordings
+page. Images with fewer than 50% of their lines are discarded. Images still in
+progress when the session closes follow the same rule.
 
-If a picture can't be written (a full disk, say), the log gets an `error`
-row naming it, and the session carries on recording.
+If writing an image fails (for example, due to a full disk), an `error` event is
+logged and audio recording continues.
 
 ### Decoding a recording by hand
 
-`astar-netrec sstv` decodes the pictures in a recording you already have:
+`astar-netrec sstv` decodes SSTV images from an existing file:
 
 ```sh
 astar-netrec sstv "tuesday-m17-net/2026-11-10 1855/session.flac"
 astar-netrec sstv contact.wav --out ~/Pictures/sstv
 ```
 
-It reads three kinds of file, chosen by the name's ending:
+Supported input formats (selected by file extension):
 
-| File | What it reads |
+| Extension | Input format |
 |---|---|
-| `.wav` | 16-bit PCM at any sample rate. Only the first channel is used, so for a stereo recording put the picture on the left. |
-| `.flac` | Any sample rate and bit depth, first channel only. A session's `session.flac` works. |
-| `.pcap` | A packet capture of an AllStarLink call: the `.pcap` the macOS app keeps beside each AllStarLink picture, or a [packet log](reference/packet-logs.md). The voice packets are sorted by their time stamps and decoded back into audio first, so packets that arrived out of order are put right and lost ones are known holes. |
+| `.wav` | 16-bit PCM at any sample rate. Uses the first (left) channel only. |
+| `.flac` | Any sample rate and bit depth. Uses the first channel only. Compatible with `session.flac`. |
+| `.pcap` | Packet capture of an AllStarLink call (from the macOS app or a [packet log](reference/packet-logs.md)). Voice packets are reordered by timestamp and decoded to audio first, handling out-of-order delivery and marking lost packets accurately. |
 
-Each picture found is saved as a PNG named after the recording, a number
-and the mode, in the recording's own folder unless `--out` names another
-(created if missing):
+Decoded images are written as PNGs named `<stem>-<NNN>-<mode>.png` in the input
+file's directory, or in `--out` (created if missing):
 
 ```text
 saved ./contact-001-Martin1.png (Martin 1, 256 lines)
 saved ./contact-002-Robot36.png (Robot 36, 240 lines)
 ```
 
-Each line names the file with its folder in front. For `contact.wav` in
-the current folder that is `./`; for a recording elsewhere it is that
-recording's folder, and with `--out` it is the folder `--out` named.
+Output paths include their directory prefix (`./` for the current directory, the
+input file's directory, or the `--out` directory).
 
-It never writes over a file. If `contact-001-Martin1.png` is already
-there, the command stops and says so; remove the old file, or pick another
-folder with `--out`.
+Existing files are never overwritten. If `contact-001-Martin1.png` already
+exists, the command exits with an error; remove the existing file or specify a
+different `--out` directory.
 
-Two flags matter only for a `.pcap`:
+Two flags apply only to `.pcap` inputs:
 
-* **`--codec <ulaw|alaw|slin|slin16|gsm>`** names the call's codec. The
-  packets of a call mostly don't say which codec they carry; only the
-  occasional full frame does. Without the flag, the codec comes from the
-  `.jitter.jsonl` file beside a packet log, or else from the first full
-  frame in the capture. If neither has it, the command asks for `--codec`.
-  For a picture's `.pcap` from the macOS app, the `codec` field of that
-  picture's line in `pictures.jsonl` names it.
-* **`--local <address:port>`** names your own end of the call, such as
-  `192.0.2.20:4569`, so that anything you sent is left out. Without it, the
-  `.jitter.jsonl` beside a packet log names it.
+* **`--codec <ulaw|alaw|slin|slin16|gsm>`**: specifies the call codec. Most IAX
+  voice frames omit codec metadata; only periodic full frames include it. When
+  omitted, the command reads the codec from the adjacent `.jitter.jsonl` file,
+  or from the first full frame in the capture. If neither provides it, `--codec`
+  is required. For `.pcap` files saved by the macOS app, the `codec` field is
+  recorded in `pictures.jsonl`.
+* **`--local <address:port>`**: specifies your local endpoint (for example,
+  `192.0.2.20:4569`) so outbound packets are excluded. When omitted, it is read
+  from the adjacent `.jitter.jsonl` file.
 
-A recording that is cut short or damaged part way, such as a FLAC file
-copied while it was still being written, is read up to the damage. The
-pictures found before it are saved, a picture cut off by it is kept as
-partial if at least half of it arrived, and a warning says the rest of the
-file was unreadable.
+Truncated or partially damaged recordings (such as a FLAC file copied mid-write)
+are decoded up to the point of corruption. Completed images before the damage
+are saved, an image interrupted by the damage is saved as partial if at least
+50% arrived, and a warning is printed for the unreadable remainder.
 
-The command's exit status says how it went, for scripts:
+Exit codes:
 
-| Status | Means |
+| Code | Meaning |
 |---|---|
-| 0 | At least one picture was saved. |
-| 2 | The file was read, and there was no picture in it. |
-| 1 | Something went wrong: the file can't be read, is in a format it doesn't take, needs `--codec`, is damaged before any picture was found, or a picture's file already exists. |
+| 0 | At least one image was saved. |
+| 2 | Input was read successfully, but no images were found. |
+| 1 | Error: unreadable input, unsupported format, missing `--codec`, corruption before any image was found, or output file already exists. |
 
 ## Video of each net
 
-A recording is good for listening, but most people find a net through a
-video site, and a video wants something to look at. So after each net ends,
-the recorder draws the whole session as a video, `video.mp4`, in the
-session's folder. Here is one moment of it:
+After a net ends, the recorder can render the session as `video.mp4` in the
+session directory for upload to video platforms such as YouTube:
 
 ![A frame of a net video: the talker panel on the left with N0CALL talking, the conversation of overs on the right](images/netrec-frame-a.png)
 
-The frame has the same pieces as the [recordings page](#the-recordings-page),
-laid out for a screen rather than a browser:
+The layout mirrors the [recordings page](#the-recordings-page):
 
-* **Along the top**: the network, the reflector and module, the net's name,
-  and the time of day the moment was heard.
-* **On the left, the talker panel.** A large disc pulses with the voice of
-  whoever is talking, with their callsign under it and how long they have
-  been talking. Between overs it shows who was heard last. The ring around
-  the disc fills as the net goes on, so it shows how far through the evening
-  you are.
-* **On the right, the conversation.** Each over is a bubble with its talker,
-  the time it started, its length and its loudness bars, exactly as the page
-  draws them. The bubble on the air glows, and older ones scroll up and away.
-  If the net has `my_side = true`, the stations in `my_callsigns` sit on the
-  right, as with the page's [My side](#my-side) switch on.
-* **Along the bottom**: the position in the video and its length, and how
-  many stations have checked in so far.
+* **Top bar**: network, reflector and module, net name, and local time of day.
+* **Left talker panel**: a level-reactive disc for the active talker with their
+  callsign and current over duration. Between overs, it displays the last active
+  talker. The outer ring shows overall session progress.
+* **Right conversation panel**: scrolling bubbles for each over showing talker,
+  start time, duration, and loudness bars. The active bubble is highlighted.
+  When `my_side = true`, callsigns in `my_callsigns` align to the right,
+  matching the [My side](#my-side) view.
+* **Bottom bar**: current video timestamp, total duration, and cumulative
+  check-in count.
 
-The sound is the whole of `session.flac`, so the video is exactly as long as
-the recording, pre-roll and post-roll included.
+Audio is taken from `session.flac`, so the video length matches the full
+recording including pre-roll and post-roll.
 
-The file itself is what YouTube asks for: 1920 × 1080 at 30 frames a second,
-H.264 video and AAC stereo sound at 48 kHz, with the index at the front so a
-player can start before the whole file has arrived.
+Output format matches YouTube's recommendations: 1920 × 1080 at 30 fps, H.264
+video, 48 kHz stereo AAC audio, with `faststart` metadata at the beginning of
+the file for immediate streaming playback.
 
 ### Turning it on
 
-It is already on. `video = true` is the default for every `[[net]]`, so the
-only thing to add is `ffmpeg` (see [Installing ffmpeg](#installing-ffmpeg)).
-To leave one net out, set `video = false` in its `[[net]]`. Without `ffmpeg`
-the recorder logs one warning at start-up, "no videos or live streams will be
-made", and records exactly as before.
+Video rendering is enabled by default (`video = true` on every `[[net]]`) once
+`ffmpeg` is installed (see [Installing ffmpeg](#installing-ffmpeg)). Set
+`video = false` on a `[[net]]` to disable it for that net. If `ffmpeg` is not
+found at startup, the recorder logs one warning (`"no videos or live streams
+will be made"`) and records audio normally.
 
 ### When it is drawn
 
-A session's video is drawn right after the session closes at the end of its
-window. Three kinds of session are not drawn on their own: one cut short
-because the recorder was stopped, one that ended in an error, and one
-recorded with `now`. Any of them can be drawn by hand.
+Videos render automatically after a session closes at the end of its scheduled
+window. Automatic rendering is skipped for sessions stopped early, sessions that
+ended in an error, and sessions recorded with `now`. Any of these can still be
+rendered manually.
 
-Drawing takes a while: every frame of the evening has to be made and
-compressed. It runs faster than the net itself did, and much faster where
-nothing changes between frames, but a long net still takes minutes. It runs
-on a thread of its own, one session at a time in the order they finished, so
-it never holds up a recording. To leave room for the next net, it lets
-`ffmpeg` use only two processor cores.
+Rendering runs on a dedicated background thread, processing one session at a
+time in completion order so active recordings are not blocked. To reserve CPU
+headroom for recording, `ffmpeg` is limited to two CPU cores. Rendering runs
+faster than real time (especially during silent periods), though long nets
+still take several minutes.
 
-While it runs, the file is called `video.mp4.part`; it gets its real name
-only when it is complete, so a `video.mp4` is never half a video. If the
-recorder stops part way, the `.part` file is removed, and one left by a crash
-is removed at the next start. The session is not queued again; draw it by
-hand.
+Output is written to `video.mp4.part` and atomically renamed to `video.mp4` on
+completion. If the recorder stops mid-render, the `.part` file is deleted; any
+`.part` file left after a crash is removed on the next startup. Interrupted
+renders are not automatically requeued; run `render` manually instead.
 
-The disk rule comes first: a video is drawn only when 2.5 GB is free (see
+Rendering requires at least 2.5 GB of free disk space (see
 [When the disk fills](#when-the-disk-fills)).
 
 ### Rendering by hand
 
-`astar-netrec render` draws one session's video now, or draws it again:
+Use `astar-netrec render` to render or re-render a session's video:
 
 ```bash
 astar-netrec --config /etc/astar/netrec.toml render "/var/lib/astar/netrec/tuesday-m17-net/2026-11-10 1855"
 ```
 
-When it is done it prints one line:
+On completion, it prints a summary line:
 
 ```text
 wrote /var/lib/astar/netrec/tuesday-m17-net/2026-11-10 1855/video.mp4 (162000 frames, 41210 reused, 5400.0 s)
 ```
 
-"Reused" counts the frames that were identical to the one before, which
-`ffmpeg` gets for almost nothing; a quiet net reuses a lot.
+`reused` counts frames identical to the previous frame, which `ffmpeg` encodes
+cheaply; quiet nets have a high reuse count.
 
-From the config it reads only `[video] ffmpeg` and `[recorder]
-my_callsigns`, so it works even while the rest of the file has something
-`check` would refuse. It can run while the recorder runs. It refuses a
-session that is still recording, and a session whose video another render is
-already drawing. `Ctrl-C` stops it and leaves no `.part` file behind. An
-existing `video.mp4` is replaced only once the new one is complete.
+`render` reads only `[video] ffmpeg` and `[recorder] my_callsigns` from the
+config file, so it works even if other config sections would fail `check`. It
+can run alongside an active `run` daemon. It refuses to render a session that is
+still recording or already being rendered by another process. Pressing `Ctrl-C`
+aborts cleanly and removes `video.mp4.part`. An existing `video.mp4` is replaced
+only after the new file finishes.
 
 ### Watching it
 
-The recordings page serves the video at the session's own address plus
-`video.mp4`, such as
-`http://127.0.0.1:8050/nets/tuesday-m17-net/2026-11-10%201855/video.mp4`,
-with the same rules as the session: a private session's video needs sign-in
-on `astar-server`. The browser can seek in it without downloading the whole
-file. Once a session has a video, its page shows a **Video** button next to
-Replay at the top, which opens the video in a new tab; a session with no
-video yet shows no button.
+The recordings page serves the video at `<session-url>/video.mp4` (for example,
+`http://127.0.0.1:8050/nets/tuesday-m17-net/2026-11-10%201855/video.mp4`), using
+the same access rules as the session (private videos require sign-in on
+`astar-server`) with HTTP range support for seeking. When `video.mp4` exists,
+the session page displays a **Video** button next to Replay that opens the file
+in a new tab.
 
 ## Installing ffmpeg
 
-`ffmpeg` is the program that turns the frames and sound into H.264 and AAC.
-astar does not ship it; you install your system's copy. It must have the
-`libx264` encoder, which the usual packages do.
+`ffmpeg` encodes the rendered frames and audio into H.264 and AAC. astar does
+not bundle it; install your system package with `libx264` support.
 
 On Debian or Ubuntu:
 
@@ -770,81 +739,72 @@ On Debian or Ubuntu:
 sudo apt install ffmpeg
 ```
 
-Debian 13 ships ffmpeg 7.1, built with `libx264`. On a Mac, with Homebrew:
+Debian 13 ships `ffmpeg` 7.1 with `libx264`. On macOS with Homebrew:
 
 ```bash
 brew install ffmpeg
 ```
 
-The recorder looks for a program called `ffmpeg` on the `PATH`, then in
-`/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`. The extra folders
-matter for a launchd service: launchd gives a program a short `PATH` that
-leaves out Homebrew's folder, so without them a Mac service would not find
-the copy you just installed. If yours lives somewhere else, name it in the
-config:
+The recorder searches for `ffmpeg` on `PATH`, then in `/opt/homebrew/bin`,
+`/usr/local/bin`, and `/usr/bin`. Checking those fallback directories allows
+macOS launchd agents (which run with a minimal `PATH`) to find Homebrew's
+`ffmpeg`. To use a binary at another location, set `[video] ffmpeg`:
 
 ```toml
 [video]
 ffmpeg = "/opt/ffmpeg/bin/ffmpeg"
 ```
 
-The value is either a bare program name, looked for as above, or a full
-path. A relative path such as `bin/ffmpeg` is refused, because it would
-depend on which folder the recorder happened to start in.
+The value must be either a bare executable name (searched as above) or an
+absolute path. Relative paths such as `bin/ffmpeg` are rejected.
 
 ### What `check` prints
 
-`check` tries the `ffmpeg` it would use, asks for its version and its list of
-encoders, and prints what it found above the list of sessions:
+`check` probes the configured `ffmpeg` binary for its version and available
+encoders, printing the result before the schedule list:
 
 ```text
 ffmpeg: /usr/bin/ffmpeg 7.1.1
 live: YouTube key set, Twitch key missing
 ```
 
-When something is wrong, the first line says what and how to fix it, such as
-`ffmpeg: ffmpeg was not found at ffmpeg: install it (...)`, or that the copy it
-found has no `libx264` encoder. A missing `ffmpeg` is not an error for
-`check`: a recorder without one still records. The second line is about
-[live streaming](#going-live-on-youtube), and says only whether each key is
-there, never any part of it.
+If `ffmpeg` is missing or lacks `libx264`, the first line explains the issue
+(for example, `ffmpeg: ffmpeg was not found at ffmpeg: install it (...)`). A
+missing `ffmpeg` does not cause `check` to fail, because audio recording does
+not require it. The second line reports [live streaming](#going-live-on-youtube)
+key presence without ever printing key values.
 
 ## Going live on YouTube
 
-A recorded net is good for the people who missed it. A live stream is for the
-people who want to follow along as it happens without a radio: they open
-your channel and see the same frame as the video, with the net's audio, a
-little behind the air.
+Live streaming broadcasts the rendered video frame and session audio to YouTube
+in real time (with standard streaming latency) so listeners can follow along
+without a radio.
 
-It only ever happens for a **public** net. `check` refuses a config that
-switches live streaming on for a private one, and the recorder refuses it a
-second time when the session starts, so a private net can never end up on
-YouTube by mistake.
+Live streaming is restricted to **public** nets. Both `check` and the recorder
+at session start reject live streaming on any net with `visibility = "private"`.
 
 ### On YouTube's side
 
-YouTube has to be told once that your channel will stream, and you need a
-**stream key**: the password-like string that tells YouTube which channel a
-stream belongs to. Anyone who has it can stream to your channel.
+YouTube requires live streaming to be enabled on your channel and uses a
+**stream key** (a secret token identifying your channel; anyone with the key can
+broadcast to it).
 
-1. **Turn on live streaming for the channel.** The first time, YouTube asks
-   you to verify the channel and can take up to 24 hours before streaming
-   works.
-2. **Make a stream key that lasts.** In YouTube Studio, choose **Create →
-   Go live**, then **Stream**. Under **Stream settings**, create a new
-   stream key and pick the **reusable** kind, so the same key works every
-   week. Copy it.
-3. **Let YouTube start and stop the broadcast for you.** In the same
-   settings, turn on **Auto-start** and **Auto-stop**. With them on, YouTube
-   puts the stream on air as soon as video arrives and ends it when the
-   video stops, so nobody has to press anything in Studio on net night.
-4. **Choose who can watch.** The default visibility (public, unlisted or
-   private) is set there too, and each week's broadcast uses it.
+1. **Enable live streaming.** First-time activation requires channel
+   verification and can take up to 24 hours.
+2. **Create a reusable stream key.** In YouTube Studio, go to **Create →
+   Go live**, then **Stream**. Under **Stream settings**, create a **reusable**
+   stream key so the same key works across sessions, and copy it.
+3. **Enable Auto-start and Auto-stop.** In the same settings, turn on
+   **Auto-start** and **Auto-stop** so YouTube starts the broadcast when video
+   arrives and ends it when the stream stops, without manual intervention in
+   Studio.
+4. **Set default visibility.** Choose public, unlisted, or private in Studio;
+   each broadcast inherits that setting.
 
 ### On the recorder's side
 
-Put the key in a file called `credentials.toml` next to `netrec.toml`, and
-make it readable by its owner alone:
+Create `credentials.toml` next to `netrec.toml` and restrict its permissions to
+the owner:
 
 ```toml
 youtube_stream_key = "abcd-efgh-ijkl-mnop-qrst"
@@ -854,15 +814,15 @@ youtube_stream_key = "abcd-efgh-ijkl-mnop-qrst"
 chmod 600 credentials.toml
 ```
 
-That example key is made up; yours comes from Studio. The recorder refuses
-to read a `credentials.toml` that anyone else on the machine could read:
-`run` and `now` log why and record without streaming, and `check` fails with
-the `chmod` command to run. Instead of the file, you can set the environment
-variable `ASTAR_NETREC_YOUTUBE_STREAM_KEY`; when both are set, the variable
-wins. The [service sections](#keys-for-a-service) show how to give a service
-its key.
+Replace the placeholder value with your key from YouTube Studio. The recorder
+refuses to read `credentials.toml` if group or other permissions are set: `run`
+and `now` log the reason and record without streaming, and `check` fails with
+the `chmod` command to fix it. Alternatively, set the
+`ASTAR_NETREC_YOUTUBE_STREAM_KEY` environment variable, which takes precedence
+over `credentials.toml`. See [Keys for a service](#keys-for-a-service) for
+service deployments.
 
-Then switch it on for the net, which must be public:
+Enable live streaming on a public net:
 
 ```toml
 [[net]]
@@ -872,133 +832,121 @@ visibility = "public"
 youtube_live = true
 ```
 
-Run `check`. It should print `live: YouTube key set`. A net with
-`youtube_live = true` and no key draws a warning, and is recorded without
-the stream.
+Run `check` and confirm it prints `live: YouTube key set`. A net with
+`youtube_live = true` and no configured key produces a warning and records
+without streaming.
 
 ### What viewers see
 
-The stream starts when the recorder joins, at the start of the pre-roll,
-not when the net starts. Until somebody talks, the talker panel says
-"waiting for the first over", and the top corner shows a red **LIVE** tag. From
-then on the frame follows the net as it happens, the same way the video
-does. The one difference is the ring around the disc: in a live stream
-nobody knows how long the evening will be, so between overs it rests empty.
+The stream starts when the recorder joins the reflector (at the beginning of
+pre-roll). Before the first transmission, the talker panel displays `"waiting
+for the first over"` and the top corner shows a red **LIVE** badge. Once traffic
+begins, the layout matches `video.mp4`, except that the outer progress ring
+stays empty between overs because the total session duration is unknown in
+advance.
 
-The stream ends when the recorder leaves, at the end of the post-roll. With
-Auto-stop on, YouTube then ends the broadcast and, depending on your channel
-settings, keeps it as a video.
+The stream ends when the recorder leaves at the end of post-roll. With
+Auto-stop enabled, YouTube ends the broadcast and archives it according to your
+channel settings.
 
-Two things YouTube may mention in Studio, and why:
+Two behaviors to expect in YouTube Studio:
 
-* **Missing stream metadata.** The recorder sends the video and sound, but
-  not the small "metadata" message some encoders send first to describe the
-  stream. YouTube works out the same facts from the video itself, so the
-  warning is harmless.
-* **No SSTV pictures.** A picture sent during the net is saved and shows on
-  the recordings page, but the stream and the video do not draw it yet.
+* **Missing stream metadata warning.** The recorder sends video and audio
+  streams without an initial FLV metadata packet. YouTube derives the stream
+  parameters directly from the media, so this warning is benign.
+* **No SSTV images in video.** SSTV images received during the net are saved and
+  shown on the recordings page, but are not yet rendered into the live stream or
+  `video.mp4`.
 
 ## Going live on Twitch
 
-Twitch works the same way with its own key. In Twitch's **Creator Dashboard**,
-open **Settings → Stream**; the **Primary Stream key** is the one to copy.
-Put it in `credentials.toml` beside the YouTube one (or in
-`ASTAR_NETREC_TWITCH_STREAM_KEY`):
+Twitch uses the same mechanism with its own key. In Twitch's **Creator
+Dashboard**, open **Settings → Stream** and copy the **Primary Stream key**. Add
+it to `credentials.toml` (or set `ASTAR_NETREC_TWITCH_STREAM_KEY`):
 
 ```toml
 twitch_stream_key = "live_000000000_ExampleExampleExample"
 ```
 
-and switch it on for the public net:
+Enable it on a public net:
 
 ```toml
 twitch_live = true
 ```
 
-Twitch is the stricter of the two about what it accepts, and its limits set
-the encoder's settings for both: a steady 4500 kbps of video, and a
-**keyframe** (a complete picture, which a viewer joining part way needs
-before anything else can be shown) every 2 seconds.
+Twitch's ingest requirements determine the encoder profile used for both
+platforms: a constant 4500 kbps video bitrate and a **keyframe** every 2
+seconds.
 
 ## Both at once
 
-With `youtube_live` and `twitch_live` both on, the recorder draws and
-compresses the stream **once**, and sends the same stream to both. Each
-destination has its own connection, and they never wait on each other:
+When both `youtube_live` and `twitch_live` are enabled, the recorder renders and
+encodes the stream **once** and fans out the encoded output to both destinations.
+Each destination maintains an independent connection:
 
-* If one drops, the other carries on. The one that dropped connects again
-  after 1 second, then 2, then 4, and so on up to 30 seconds between tries,
-  until it is back. A destination that stays up for a minute starts the
-  waits from 1 second again next time.
-* A destination whose connection is too slow to keep up skips ahead to the
-  next keyframe rather than falling further and further behind.
+* If one destination drops, the other continues uninterrupted. The dropped
+  destination reconnects with exponential backoff (1 s, 2 s, 4 s, up to 30 s). The
+  backoff resets to 1 second after a connection stays up for 1 minute.
+* If a destination cannot keep up with the bitrate, it skips forward to the next
+  keyframe instead of accumulating latency.
 
-`status` shows how each one is doing at the end of its line:
+`status` appends live stream state to its output line:
 
 ```text
 recording "Tuesday M17 net" since 18:55, linked · live 1080p30: YouTube live, Twitch retrying
 ```
 
-Each destination is `connecting`, `live`, `retrying` (waiting to try again)
-or `off`. `1080p30` is the picture the stream is being made at.
+Each destination reports `connecting`, `live`, `retrying`, or `off`. `1080p30`
+indicates the active output profile.
 
 ### When the machine cannot keep up
 
-Drawing 30 frames a second and compressing them in real time is hard work
-for a small server. If the stream falls more than 2 seconds behind the net,
-the recorder jumps it forward to half a second behind, so viewers miss a
-moment rather than drifting ever later. If that has to happen three times
-within a minute, the machine is not keeping up, and the recorder restarts the
-stream one step down:
+If real-time encoding falls more than 2 seconds behind the audio, the recorder
+jumps the stream forward to 0.5 seconds behind to bound latency. If this jump
+occurs three times within one minute, the recorder restarts the encoder one
+step down on the quality ladder:
 
-| Step | Picture | Video bitrate |
+| Step | Resolution and frame rate | Video bitrate |
 |---|---|---|
-| 1 | 1080p, 30 frames a second | 4500 kbps |
-| 2 | 1080p, 15 frames a second | 4500 kbps |
-| 3 | 720p, 15 frames a second | 2500 kbps |
+| 1 | 1080p, 30 fps | 4500 kbps |
+| 2 | 1080p, 15 fps | 4500 kbps |
+| 3 | 720p, 15 fps | 2500 kbps |
 
-Fewer frames go first, because a net's picture changes slowly and 15 frames a
-second still looks smooth; a smaller picture comes second. It never steps
-back up during a session; the next session starts at the top again. The
-restart is invisible to YouTube and Twitch: the connections stay open and
-the stream carries on. The same happens if `ffmpeg` itself exits: it is
-started again after 1 second, then 2, up to 30, and the stream picks up where
-it left off.
+Frame rate drops before resolution because the video layout changes slowly and
+15 fps remains smooth. The encoder does not step back up within a session; the
+next session starts at step 1 again. Encoder restarts keep the RTMP connections
+open so YouTube and Twitch streams stay continuous. If `ffmpeg` exits
+unexpectedly, it restarts with exponential backoff (1 s, 2 s, up to 30 s) and
+resumes streaming.
 
-The recording itself never waits for any of this. The stream reads a copy of
-the sound, and if it ever falls badly behind, it is the stream that misses
-pieces, never the recording.
+Audio recording is decoupled from live streaming. The streamer consumes a copy
+of the audio stream, so encoder stalls or drops never affect the saved
+recording.
 
 ## Keeping the keys secret
 
-A stream key is as good as the password to your channel's live stream, so
-the recorder treats it like one:
+A stream key grants publish access to your channel. The recorder enforces four
+protections:
 
-* **It is never in `netrec.toml`.** Only in `credentials.toml`, which must be
-  readable by its owner alone, or in the environment. That way the config
-  can be shared, backed up or pasted into a question without giving the key
-  away.
-* **It is never written down.** Not in the log, not in an error, not in
-  `session.json`, not in the state file `status` reads. `check` says only
-  "set" or "missing".
-* **It never reaches `ffmpeg`.** Programs' command lines can be read by
-  every user on the machine (`ps` shows them), so the key is not passed to
-  `ffmpeg` at all. `ffmpeg` only compresses; the recorder itself makes the
-  connections to YouTube and Twitch and hands over the key there. A child
-  program also inherits its parent's environment, so the recorder removes
-  every `ASTAR_NETREC_` variable before it starts `ffmpeg`: a key you set in
-  the environment stays with the recorder alone.
-* **It only travels encrypted.** The key is sent as part of the stream's
-  address when the connection opens. Over plain RTMP that address crosses
-  the internet as readable text, so anyone on the path could copy the key.
-  The recorder therefore speaks only **RTMPS**, RTMP inside TLS, the same
-  encryption as `https://`, and checks the server's certificate before it
-  sends anything.
+* **Separate from `netrec.toml`.** Keys are stored only in `credentials.toml`
+  (restricted to owner-only permissions) or in environment variables, so
+  `netrec.toml` can be shared or backed up safely.
+* **Never logged or persisted in state.** Keys are omitted from logs, error
+  messages, `session.json`, and `.netrec-state.json`. `check` prints only
+  `"set"` or `"missing"`.
+* **Never passed to `ffmpeg`.** Process command lines are visible to all local
+  users (for example via `ps`), so `ffmpeg` only encodes media while
+  `astar-netrec` handles the RTMPS connections and authentication directly. The
+  recorder also strips all `ASTAR_NETREC_*` variables from the environment
+  before spawning `ffmpeg`.
+* **Encrypted in transit.** Stream keys are sent in the RTMP URL at connection
+  setup. The recorder connects only over **RTMPS** (RTMP over TLS) with server
+  certificate verification.
 
 ### Changing where streams go
 
-The `[live]` section names the address each stream is sent to, without the
-key. The defaults are YouTube's and Twitch's own:
+The `[live]` section configures ingest URLs (without stream keys). Defaults
+point to YouTube and Twitch:
 
 ```toml
 [live]
@@ -1006,44 +954,47 @@ youtube_ingest = "rtmps://a.rtmps.youtube.com/live2"
 twitch_ingest = "rtmps://ingest.global-contribute.live-video.net/app"
 ```
 
-You can point either one at another `rtmps://` server, such as a nearer
-Twitch ingest. The address must start with `rtmps://`; plain `rtmp://` is
-accepted only to this machine itself (`127.0.0.1`, `localhost` or `[::1]`),
-which is only useful for testing with a local server. `check` also refuses
-an address that carries anything after the application name, such as a key
-pasted onto the end, and its error never repeats that part.
+You can override either URL with another `rtmps://` endpoint (such as a regional
+Twitch ingest server). Plain `rtmp://` is permitted only for loopback addresses
+(`127.0.0.1`, `localhost`, or `[::1]`) for local testing. `check` rejects URLs
+containing extra path segments after the application name (such as an
+accidentally appended stream key) without echoing the rejected suffix.
 
 ## Retention
 
-The recorder keeps the archive inside the limits you set, and it is the only
-thing that ever deletes anything:
+The recorder enforces archive limits automatically and is the only component
+that deletes sessions:
 
-1. Any finished session whose end is older than `max_age_days` is deleted.
-2. If the archive is still over `max_bytes`, the oldest finished sessions are
-   deleted until it fits.
+1. Finished sessions older than `max_age_days` (measured from session end) are
+   deleted.
+2. If total archive size still exceeds `max_bytes`, the oldest finished sessions
+   are deleted until usage is within the limit.
 
-It runs at start-up, after every session closes, and once an hour while it
-is idle. Five kinds of folder are never deleted: a session that is still
-recording, a session whose video is being drawn or waiting to be, a session
-that has not finished, a session whose `session.json`
-cannot be read, and anything that is not a plain folder holding a
-`session.json` directly below a plain net folder. (Symbolic links are never
-followed, so a link planted in the archive cannot point deletion somewhere
-else. `root` itself may be a link.)
+Retention runs at startup, after each session closes, and hourly while idle.
+Five categories are never deleted:
 
-A session that was open when the machine lost power is marked `crashed` at
-the next start. Its audio needs no repair: a FLAC file with an unknown length
-is valid. The same start rebuilds what the session never got to write:
-`log.csv`, `checkins.txt`, and the counts of overs and rejoins in
-`session.json`. All of it comes from `log.jsonl`, so the over that was still
-going when the power went has its audio in `overs/` but no line in the
-summaries. The count of dropped frames is lost, and reads 0.
+* Active recordings.
+* Sessions with a video render in progress or queued.
+* Unfinished sessions.
+* Sessions whose `session.json` cannot be read.
+* Anything that is not a plain directory containing `session.json` directly
+  under a plain net directory.
+
+Symbolic links inside the archive are never followed during deletion (though
+`root` itself may be a symlink).
+
+A session interrupted by a crash or power loss is marked `crashed` on the next
+startup. Its FLAC audio remains valid without repair. On startup, the recorder
+rebuilds `log.csv`, `checkins.txt`, and the over and rejoin counts in
+`session.json` from `log.jsonl`. An over that was in progress at the time of the
+crash retains its audio file in `overs/` but has no entry in the rebuilt
+summaries. The dropped frame count is not recoverable and is recorded as `0`.
 
 ## The D-Star vocoder
 
-M17 audio is decoded by a codec that ships inside the program. D-Star voice is
-compressed with AMBE, and decoding it takes either a hardware dongle
-(a ThumbDV or DVstick) or the built-in software vocoder. You choose:
+M17 decoding uses a bundled codec. D-Star voice uses AMBE, which requires either
+a hardware USB vocoder dongle (ThumbDV or DVstick) or the built-in software
+vocoder:
 
 ```toml
 [vocoder]
@@ -1051,36 +1002,35 @@ dstar = "dongle"      # or "software"
 trusted_serials = []
 ```
 
-* **`"dongle"`** (the default) uses a stick. A serial port that is not a
-  vocoder can be a radio interface, and opening one can key a transmitter, so
-  the recorder opens **only** sticks whose USB serial number is listed in
-  `trusted_serials`, and nothing else.
-  A D-Star net on `"dongle"` with an empty list is refused by `check`. This
-  list means the same as `trusted_serials` in `node.toml`.
-* **`"software"`** uses Bruce Perens' D-Star vocoder inside the program. No
-  stick is needed and no port is opened. It needs a build with the
-  `dstar-soft-ambe` feature, which `--features release` includes, and `check`
-  refuses a D-Star net on it in any other build. It is for
-  D-Star only; the AMBE+2 codec of DMR, NXDN and Fusion is patented until
-  2028 and the recorder does not record those.
+* **`"dongle"`** (default): uses a hardware vocoder stick. Because opening a
+  non-vocoder serial port (such as a radio interface) can key a transmitter, the
+  recorder opens **only** USB devices whose serial number is listed in
+  `trusted_serials`. A D-Star net configured with `dstar = "dongle"` and an
+  empty `trusted_serials` list is rejected by `check`. This key has the same
+  meaning as `trusted_serials` in `node.toml`.
+* **`"software"`**: uses Bruce Perens' built-in D-Star software vocoder without
+  opening any serial port. Requires a build with the `dstar-soft-ambe` feature
+  (included in `--features release`); `check` rejects D-Star nets on
+  `"software"` in builds without it. This vocoder applies to D-Star only; the
+  AMBE+2 codec used by DMR, NXDN, and Fusion is patented until 2028 and is not
+  supported.
 
-The dongle is opened **only when a D-Star net actually starts**, never when the
-program starts. A machine running only M17 nets, or waiting for the next net
-on a Tuesday, never touches a USB port.
+Hardware dongles are opened **only when a D-Star net starts**, not at daemon
+startup. Recorders configured exclusively for M17 nets (or idle between nets)
+never touch USB serial ports.
 
 ### Adding your stick to the list
 
-The list holds USB serial numbers, and you type them in yourself. First find
-your stick's serial without opening any serial port:
+Find your dongle's USB serial number without opening any serial port:
 
-* On a Mac, run `system_profiler SPUSBDataType` and find the ThumbDV or DV3000
-  entry. Its **Serial Number** line is the one you want.
-* On Linux, run `lsusb -v` and look for the same device's `iSerial` line.
-* Or, if you have `astar-server` built with `--features vocoder`, run
-  `astar-server vocoder list --config node.toml`. It prints the vocoder-class
-  USB devices it can see, and it opens nothing to do so.
+* **macOS**: run `system_profiler SPUSBDataType`, locate the ThumbDV or DV3000
+  entry, and read its **Serial Number** field.
+* **Linux**: run `lsusb -v` and read the `iSerial` field for the device.
+* **With `astar-server`**: if built with `--features vocoder`, run
+  `astar-server vocoder list --config node.toml` to list vocoder-class USB
+  devices without opening them.
 
-Then copy that serial into `netrec.toml`. This one is made up:
+Add the serial to `netrec.toml` (example placeholder):
 
 ```toml
 [vocoder]
@@ -1088,24 +1038,23 @@ dstar = "dongle"
 trusted_serials = ["AB12CD34"]
 ```
 
-Only a ThumbDV or DV3000 stick belongs in this list. A listed port is opened
-when a D-Star net starts, and opening a radio interface's serial port can key
-a transmitter. The [server configuration page](server/configuration.md#vocoder-trusted-ambe-vocoder-sticks) explains the risk in more
-detail.
+Only list ThumbDV or DV3000 devices. Opening a radio interface's serial port can
+key a transmitter; see the
+[server configuration page](server/configuration.md#vocoder-trusted-ambe-vocoder-sticks)
+for details.
 
 ## What is coming
 
-Later releases add these. They are not in this one, and the config keys for
-them either do nothing or are refused:
+Planned features not yet implemented (their config keys are currently ignored or
+rejected):
 
-* **AllStarLink and EchoLink nets.** Each needs an identity of the
-  recorder's own: an AllStar node registered for it, and a validated
-  EchoLink login. Until then they are refused as "not yet supported".
-* **Looking up a reflector by name**, so `reflector = "M17-XYZ"` replaces
+* **AllStarLink and EchoLink nets.** Each requires its own identity (a
+  registered AllStar node or validated EchoLink login). Currently rejected as
+  `"not yet supported"`.
+* **Reflector lookup by name**, allowing `reflector = "M17-XYZ"` instead of
   `host` and `port`.
-* **Uploading each video to YouTube** after the net (`youtube_upload`).
-* **A go-live button** on `astar-server`'s recordings page, so a stream can
-  be started and stopped from a browser rather than the config.
-* **SSTV pictures in the video and the live stream.** Today they are saved
-  and shown on the recordings page, but neither the video nor the stream
-  draws them.
+* **Automatic YouTube video upload** after a net (`youtube_upload`).
+* **Browser-based Go Live controls** on `astar-server`'s recordings page.
+* **SSTV images in videos and live streams.** Images are currently saved and
+  displayed on the recordings page, but not rendered into `video.mp4` or live
+  streams.

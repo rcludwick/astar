@@ -684,6 +684,44 @@ final class StationTests: XCTestCase {
         XCTAssertEqual(s.rxDb, -18.5, accuracy: 0.001)
     }
 
+    func testP25StateDecodesTheVocoderNotice() throws {
+        let json = #"{"link":"linked","reflector":"x:41000","frames_rx":0,"receiving":false,"encrypted":false,"backend":"software","vocoder_notice":"vocals is not in this build","ptt":false,"rx_db":-60.0}"#
+        let s = try XCTUnwrap(P25State(json: json))
+        XCTAssertEqual(s.vocoderNotice, "vocals is not in this build")
+        let none = #"{"link":"linked","reflector":"x:41000","frames_rx":0,"receiving":false,"encrypted":false,"backend":"vocals","vocoder_notice":null,"ptt":false,"rx_db":-60.0}"#
+        let n = try XCTUnwrap(P25State(json: none))
+        XCTAssertNil(n.vocoderNotice)
+        XCTAssertEqual(n.backend, .vocals)
+    }
+
+    func testP25VocoderDefaultsToOP25AndRoundTrips() throws {
+        let st = try Station()
+        XCTAssertEqual(try st.p25VocoderChoice(), .op25)
+        try st.setP25Vocoder(.vocals)
+        XCTAssertEqual(st.p25Vocoder, .vocals)
+        st.p25Vocoder = .op25
+        XCTAssertEqual(try st.p25VocoderChoice(), .op25)
+    }
+
+    func testDStarVocoderAcceptsVocals() throws {
+        let st = try Station()
+        try st.setDStarVocoder(.vocals)
+        XCTAssertEqual(try st.dstarVocoder(), .vocals)
+    }
+
+    func testVocalsCompiledMatchesHowTheFrameworkWasBuilt() throws {
+        // bindings/swift/VOCALS_BUILD is written by build-xcframework.sh:
+        // 1 for an ASTAR_VOCALS=1 build, 0 for the plain one that ships.
+        let stamp = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("VOCALS_BUILD")
+        guard let text = try? String(contentsOf: stamp, encoding: .utf8) else {
+            throw XCTSkip("no VOCALS_BUILD stamp: the library was not built by build-xcframework.sh")
+        }
+        XCTAssertEqual(Station.vocalsCompiled,
+                       text.trimmingCharacters(in: .whitespacesAndNewlines) == "1")
+    }
+
     func testP25StateTreatsMissingOptionalsAsNil() throws {
         let json = #"{"link":"linking","reflector":"127.0.0.1:41000","last_heard":null,"last_heard_id":null,"talkgroup":null,"frames_rx":0,"receiving":false,"encrypted":false,"backend":null,"ptt":false,"rx_db":-60.0}"#
         let s = try XCTUnwrap(P25State(json: json))

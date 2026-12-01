@@ -69,10 +69,15 @@ exclude = [
     # code, and the fork's patches stay small enough to offer back. See
     # vendor/sstv/VENDORED.md.
     "vendor/sstv",
+    # The empty stand-in for the experimental `vocals` vocoder (see the
+    # [patch.crates-io] entry below). Excluded so `--workspace` runs never
+    # build it on their own: inside a ci/vocals-overlay.sh run it is patched
+    # out of the graph, and building it there is an error by design.
+    "crates/vocals-stub",
 ]
 
 [workspace.package]
-version = "0.1.26-beta"
+version = "0.1.27-beta"
 edition = "2024"
 # Real floor, verified against the committed Cargo.lock: apps/gui's graph pulls
 # font-types 1.89 (and iced/wgpu/image 1.88, zbus 1.87). The engine crates alone
@@ -182,3 +187,13 @@ opt-level = 3
 
 [profile.dev.package.ab_glyph_rasterizer]
 opt-level = 3
+
+# The experimental `vocals` vocoder (astar-codec's opt-in `vocals` feature).
+# Its source has no licence yet, so nothing committed may name or fetch it
+# (ci/guard-vocals.sh). The name resolves to an empty, AGPL stub in this
+# repository, so plain builds, `--features vocals` and `--all-features` all
+# work offline; ci/vocals-overlay.sh (what `ASTAR_VOCALS=1` builds run)
+# overrides this entry with the real crate at a pinned revision for one cargo
+# run, and puts Cargo.lock back afterwards.
+[patch.crates-io]
+vocals = { path = "crates/vocals-stub" }

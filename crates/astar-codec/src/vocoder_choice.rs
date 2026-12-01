@@ -25,6 +25,9 @@ pub enum DstarVocoder {
     /// build with the `dstar-soft-ambe` feature; see
     /// [`software_dstar_vocoder_compiled`].
     Software,
+    /// Gregg Wonderly's vocals vocoder. EXPERIMENTAL and not shipped: usable
+    /// only in a build that links the real crate; see [`vocals_compiled`].
+    Vocals,
 }
 
 impl DstarVocoder {
@@ -35,6 +38,7 @@ impl DstarVocoder {
         match self {
             Self::Dongle => "dongle",
             Self::Software => "software",
+            Self::Vocals => "vocals",
         }
     }
 
@@ -45,6 +49,7 @@ impl DstarVocoder {
         match s {
             "dongle" => Some(Self::Dongle),
             "software" => Some(Self::Software),
+            "vocals" => Some(Self::Vocals),
             _ => None,
         }
     }
@@ -58,6 +63,56 @@ impl DstarVocoder {
 pub const fn software_dstar_vocoder_compiled() -> bool {
     cfg!(feature = "dstar-soft-ambe")
 }
+
+/// `true` when this build links the real vocals crate: the `vocals` feature
+/// AND the overlay (`cfg(astar_vocals)`, set by build.rs). The bare feature
+/// links only an empty stub, so it does not count.
+#[must_use]
+pub const fn vocals_compiled() -> bool {
+    cfg!(astar_vocals)
+}
+
+/// Which vocoder a P25 Phase 1 session decodes its voice with. P25 is
+/// receive only and has no dongle path, so the choice is the OP25 software
+/// IMBE vocoder or, in a build that links it, vocals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum P25Vocoder {
+    /// Pavel Yazev's OP25 IMBE vocoder. The default.
+    #[default]
+    Op25,
+    /// Gregg Wonderly's vocals vocoder. EXPERIMENTAL and not shipped; see
+    /// [`vocals_compiled`].
+    Vocals,
+}
+
+impl P25Vocoder {
+    /// A stable lowercase name. Treat these as fixed.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Op25 => "op25",
+            Self::Vocals => "vocals",
+        }
+    }
+
+    /// Parse [`Self::as_str`]'s spelling, exactly; anything else is `None`.
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "op25" => Some(Self::Op25),
+            "vocals" => Some(Self::Vocals),
+            _ => None,
+        }
+    }
+}
+
+/// What a P25 session says when vocals was chosen but this build does not
+/// contain it: it decodes with OP25 IMBE instead.
+pub const VOCALS_NOT_COMPILED_P25: &str = "vocals isn't in this build; using OP25 IMBE.";
+
+/// What a D-Star connect says when vocals was chosen but this build does not
+/// contain it. Never a silent fallback to another vocoder.
+pub const VOCALS_NOT_COMPILED_DSTAR: &str = "Gregg Wonderly's vocals vocoder isn't in this build of astar (the vocals feature is off). Choose another D-Star vocoder in Settings → Vocoders.";
 
 /// What a D-Star connect says when the software vocoder was chosen but this
 /// build does not contain it. Never a silent fallback to the dongle.
@@ -82,11 +137,15 @@ mod tests {
 
     #[test]
     fn names_round_trip_and_nothing_else_parses() {
-        for v in [DstarVocoder::Dongle, DstarVocoder::Software] {
+        for v in [
+            DstarVocoder::Dongle,
+            DstarVocoder::Software,
+            DstarVocoder::Vocals,
+        ] {
             assert_eq!(DstarVocoder::parse(v.as_str()), Some(v));
         }
         for bad in [
-            "", "Dongle", "SOFTWARE", "hardware", "auto", "thumbdv", " dongle",
+            "", "Dongle", "SOFTWARE", "hardware", "auto", "thumbdv", " dongle", "Vocals", "vocal",
         ] {
             assert_eq!(DstarVocoder::parse(bad), None, "{bad:?}");
         }
@@ -99,10 +158,32 @@ mod tests {
     }
 
     #[test]
+    fn vocals_compiled_follows_the_real_crate() {
+        // The real crate is linked only when build.rs sets `astar_vocals`
+        // (feature on AND the overlay active), not on the bare feature.
+        assert_eq!(vocals_compiled(), cfg!(astar_vocals));
+    }
+
+    #[test]
     fn compiled_flag_follows_the_feature() {
         assert_eq!(
             software_dstar_vocoder_compiled(),
             cfg!(feature = "dstar-soft-ambe")
         );
+    }
+
+    #[test]
+    fn p25_names_round_trip_and_nothing_else_parses() {
+        for v in [P25Vocoder::Op25, P25Vocoder::Vocals] {
+            assert_eq!(P25Vocoder::parse(v.as_str()), Some(v));
+        }
+        for bad in ["", "OP25", "yazev", "software", " vocals"] {
+            assert_eq!(P25Vocoder::parse(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn p25_default_is_op25() {
+        assert_eq!(P25Vocoder::default(), P25Vocoder::Op25);
     }
 }

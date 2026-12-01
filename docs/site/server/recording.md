@@ -4,18 +4,13 @@ icon: lucide/archive
 
 # Recording
 
-`astar-server` can keep a recording of every transmission that passes
-through the node: each time someone keys up, on any link, the node writes
-what they said to its own audio file. Later you can play those files in a
-browser, download them one at a time or all together, or feed them to
-[unamblify](https://github.com/rcludwick/unamblify).
+`astar-server` can record every transmission that passes through the node. Each time a station keys up on any link, the node writes the transmission to its own audio file. You can play these files in a browser, download them individually or as an archive, or pass them to [unamblify](https://github.com/rcludwick/unamblify).
 
-Recording is off until you turn it on.
+Recording is disabled by default.
 
 ## Turning it on
 
-Add a `[recording]` section to `node.toml`. Here it is with every key at
-its default, so `enabled = true` is the only line you have to change:
+Add a `[recording]` section to `node.toml`. All other keys shown below are at their defaults; setting `enabled = true` is sufficient to enable recording:
 
 ```toml
 [recording]
@@ -26,41 +21,26 @@ max_age_days = 30                    # how long a recording is kept
 frames = true                        # also keep the codec frames, for unamblify
 ```
 
-| Key | Default | What it means |
+| Key | Default | Description |
 |---|---|---|
 | `enabled` | `false` | Record every transmission. |
-| `dir` | `"/var/lib/astar/recordings"` | The recordings folder. It must be an absolute path, and the node creates it if it is missing. |
-| `max_bytes` | `"2 GB"` | The most the recordings may take up. At least `"100 MB"`. `KB`, `MB` and `GB` count in thousands (`"2 GB"` is 2,000,000,000 bytes); `KiB`, `MiB` and `GiB` count in 1024s; a bare number is bytes. |
-| `max_age_days` | `30` | How many days a recording is kept, from 1 to 3650. |
-| `frames` | `true` | Also keep the codec frames of M17 transmissions, laid out for unamblify (see [below](#feeding-a-download-to-unamblify)). |
+| `dir` | `"/var/lib/astar/recordings"` | Directory for recordings. Must be an absolute path; created automatically if missing. |
+| `max_bytes` | `"2 GB"` | Maximum total size for recordings (minimum `"100 MB"`). `KB`, `MB`, and `GB` are base-10 (`"2 GB"` = 2,000,000,000 bytes); `KiB`, `MiB`, and `GiB` are base-2 (1024); a bare number is bytes. |
+| `max_age_days` | `30` | Retention period in days (1 to 3650). |
+| `frames` | `true` | Also save raw codec frames for M17 transmissions in unamblify layout (see [below](#feeding-a-download-to-unamblify)). |
 
-The node checks these as it loads `node.toml` and refuses to start with a
-message naming the bad key, for example a relative `dir` or a `max_bytes`
-under 100 MB.
+The node validates these keys when loading `node.toml` and refuses to start if any key is invalid (for example, a relative `dir` or `max_bytes` under 100 MB), naming the invalid key in the error.
 
-The [settings page](configuration.md) has the same rows on its
-**Recordings** card: **Record every transmission**, **Folder**, **Keep at
-most**, **Keep for days**, and, under the card's advanced rows, **Save codec
-frames for unamblify**. Like every key in this section, a change there takes
-effect at the next restart.
+The [settings page](configuration.md) exposes the same options on its **Recordings** card: **Record every transmission**, **Folder**, **Keep at most**, **Keep for days**, and (under advanced rows) **Save codec frames for unamblify**. Changes to this section take effect on the next restart.
 
 ## What gets recorded
 
-The node records **one file per transmission**. A transmission, which hams
-call an **over**, starts when audio begins arriving and ends when it stops.
-Two small rules decide where one over ends and the next begins:
+The node records **one file per transmission**. A transmission (an **over**) starts when audio arrives and ends when audio stops. Two rules determine over boundaries:
 
-* **A gap shorter than half a second is part of the over.** Someone pausing
-  for breath, or a link dropping a few packets, does not split a sentence
-  into two files. The gap is filled with silence.
-* **A gap of half a second or more ends it.** The file is then closed with
-  one second of silence on the end, so it doesn't stop dead on the last
-  syllable.
+* **Gaps under 0.5 seconds remain part of the same over.** Brief pauses or dropped packets do not split a transmission into two files; the gap is filled with silence.
+* **Gaps of 0.5 seconds or longer end the over.** The file is closed with 1 second of trailing silence.
 
-Each file is mono FLAC, a lossless audio format that browsers and audio
-editors play directly, at the conference's own sample rate. Files go into
-one folder per day, named after the time the over started (in UTC), the
-network and who was talking:
+Files are saved as mono FLAC (lossless audio supported directly by browsers and audio editors) at the conference sample rate. They are organized into one directory per UTC date and named by start time (UTC), network, and talker:
 
 ```
 2026-10-27/20261027-010004-allstar-2001.flac
@@ -68,111 +48,62 @@ network and who was talking:
 2026-10-27/20261027-011500-node-unknown.flac
 ```
 
-**Who was talking** comes from the node's own events. For AllStar it is the
-node number of the link that keyed up within the last two seconds. For M17
-it is the callsign the M17 monitor heard. When the node can't tell, the
-network reads `node` and the talker `unknown`. When two stations talk over
-each other, the file is named for the first one, and the list on the
-Recordings page shows both.
+Talker identification comes from node events. For AllStar, it is the node number of the link that keyed up within the previous 2 seconds. For M17, it is the callsign received by the M17 monitor. When the talker cannot be determined, the network is `node` and the talker is `unknown`. When two stations double, the filename uses the first station, and the Recordings page lists both.
 
-A node in **parrot mode** records nothing: there is no conference to listen
-to.
+Nodes in **parrot mode** do not record because there is no conference mix.
 
 ## What recordings contain
 
-The recorder listens to the conference the way one more listener would. It
-is a member of the conference that can only hear, so it can never put
-anything on the air. What it hears is the whole mix: every AllStar link,
-the M17 monitor, and a Discord bridge if one is running. Whatever someone
-says in the Discord voice channel ends up in the recordings too.
+The recorder attaches to the conference as a receive-only listener and cannot transmit. It records the full conference mix: every AllStar link, the M17 monitor, and a Discord bridge if active (including audio from the Discord voice channel).
 
-Keeping those recordings, and who you share them with, is your decision as
-the node's operator. If the people on your net, or in your Discord channel,
-would expect to be told, tell them.
+Retention and sharing of recordings are the node operator's responsibility. Notify participants on your net or Discord channel if applicable.
 
 ## Keeping the disk in check
 
-The node keeps the folder within the two limits you set:
+The node enforces both configured limits:
 
-* Any recording older than `max_age_days` is deleted.
-* Then it adds up the recordings and deletes the **oldest first** until the
-  total is under `max_bytes`.
+* Recordings older than `max_age_days` are deleted.
+* Remaining recordings are summed and deleted **oldest first** until total size is within `max_bytes`.
 
-It checks both limits when the node starts, after each over is written,
-and once an hour, so a node that stays quiet for weeks still lets old
-recordings age out. A check never runs in the middle of an over: one that
-falls due then waits for the over to end.
+Pruning runs at startup, after each over finishes writing, and once per hour so old recordings still expire on idle nodes. A scheduled check never interrupts an active over; it waits until the over finishes.
 
-It only ever counts and deletes files it wrote itself. It keeps a list of
-them, `index.jsonl`, in the folder, and the codec-frame files are listed in
-the `manifest.jsonl` files under `captured/`. Anything else you put in the
-folder is never counted and never deleted.
+The node only counts and deletes files it created. Audio files are tracked in `index.jsonl` inside the recordings directory, and codec-frame files are tracked in `manifest.jsonl` files under `captured/`. Other files placed in the directory are ignored.
 
-Separately, the node keeps at least **500 MB** free on the disk under the
-folder, whatever `max_bytes` says. With less than that free, it doesn't
-start a new file, and a long over that is already being written is cut
-short (what was written is kept). The Recordings page shows a red banner
-while this lasts: *"Under 500 MB free on the recordings disk — nothing new
-is recorded until there is room again."* Recording picks up again by itself
-once there is room.
+Independently of `max_bytes`, the node requires at least **500 MB** of free space on the recordings filesystem. Below 500 MB free, it does not start new files, and an in-progress over is truncated cleanly (retaining what was already written). While paused, the Recordings page displays a red banner: *"Under 500 MB free on the recordings disk — nothing new is recorded until there is room again."* Recording resumes automatically once space is available.
 
 ## The Recordings page
 
-Open **Recordings →** at the top of the node page, or go straight to
-`/admin/recordings`. It is admin-only, like the rest of `/admin`: a
-listener who is signed in is refused, and on the control port the node's
-own loopback is the console admin as usual (see
-[Signing in](admin.md#where-you-sign-in)). The `/admin` prefix exists only on
-the public listener; the control port serves the same pages without it, so
-there the page is at `/recordings`.
+Open **Recordings →** at the top of the node page, or navigate directly to `/admin/recordings`. Access is restricted to admins, like the rest of `/admin`: signed-in listeners are refused, and loopback requests on the control port act as the console admin by default (see [Signing in](admin.md#where-you-sign-in)). The `/admin` prefix applies only on the public listener; on the control port, the page is served at `/recordings`.
 
-The page lists every over, newest first, with its time, length, talker,
-network and size. Each row has three buttons:
+The page lists overs newest first with timestamp, duration, talker, network, and file size. Each row has three controls:
 
-* **Play** plays the recording in the browser. You can drag to any point
-  in it, because the node sends just the part the player asks for. The
-  button turns into **Pause** while it plays.
-* **Download** saves the `.flac` file.
-* **Delete** asks *"Delete the recording from … ? This cannot be undone."*
-  and removes the file once you confirm.
+* **Play** plays the recording in the browser with HTTP range support for seeking, switching to **Pause** during playback.
+* **Download** downloads the `.flac` file.
+* **Delete** prompts *"Delete the recording from … ? This cannot be undone."* and deletes the file on confirmation.
 
-The badge at the top says what the recorder is doing: recording an over,
-idle, waiting for a conference, or stopped for lack of disk. If recording
-is off in `node.toml`, the page says so and links to the **Recordings**
-card in Settings.
+The status badge at the top reports the current recorder state: recording an over, idle, waiting for a conference, or stopped due to low disk space. If recording is disabled in `node.toml`, the page states this and links to the **Recordings** card in Settings.
 
 ## Downloading everything
 
-**Download all**, at the top of the page, downloads every recording in one
-file: a `.tar` archive from `/admin/recordings.tar`. The node writes the
-archive as it sends it, one file at a time, so a big folder needs no extra
-disk space and recording and pruning carry on meanwhile. A recording
-deleted while the download is running is left out of the archive.
+**Download all** at the top of the page streams all recordings as a `.tar` archive from `/admin/recordings.tar`. The archive is streamed on the fly one file at a time, requiring no extra disk space and allowing recording and pruning to continue concurrently. A recording deleted mid-download is omitted from the archive.
 
-Downloads and **Play** use the same per-client stream slots as the live
-audio and event streams: on the public listener one address may hold 4 at
-once, and everyone behind one proxy or NAT address shares those 4.
+Downloads and **Play** share the per-client stream slot limit with live audio and event streams: on the public listener, each client address is limited to 4 concurrent streams (shared by all clients behind the same proxy or NAT address).
 
-Add `?since=` and an RFC 3339 time to fetch only what started at or after
-it, for example everything from 26 October on:
+Append `?since=` with an RFC 3339 timestamp to include only recordings that started at or after that time (for example, October 26 onward):
 
 ```
 /admin/recordings.tar?since=2026-10-26T00:00:00Z
 ```
 
-From the node itself, `curl` against the loopback control port is the
-easiest way, since the loopback is the console admin and needs no sign-in:
+On the node itself, you can fetch the archive with `curl` against the loopback control port without signing in:
 
 ```bash
 curl -o recordings.tar 'http://127.0.0.1:8730/recordings.tar?since=2026-10-26T00:00:00Z'
 ```
 
-From your own computer, open an SSH tunnel first
-(`ssh -N -L 8730:127.0.0.1:8730 <user>@<node-host>`) and run the same
-command there. A `since` the node can't read is refused with *"since must be
-an RFC 3339 time"*.
+From a remote machine, open an SSH tunnel first (`ssh -N -L 8730:127.0.0.1:8730 <user>@<node-host>`) and run the same command locally. An invalid `since` parameter is rejected with *"since must be an RFC 3339 time"*.
 
-Inside, the archive looks like this:
+Archive structure:
 
 ```
 recordings/index.jsonl
@@ -182,37 +113,24 @@ captured/codec2-3200/astar-air/20261027-010231-m17-W1ABC-rx.ambe
 captured/codec2-3200/astar-air/20261027-010231-m17-W1ABC-rx.flac
 ```
 
-`recordings/` holds the audio and its list. `captured/` holds the codec
-frames, and appears only with `frames = true` and some M17 traffic.
+`recordings/` contains the audio files and `index.jsonl`. `captured/` contains codec frames and is included only when `frames = true` and M17 traffic has been recorded.
 
 ## Feeding a download to unamblify
 
-Digital networks send speech as **codec frames**, small packets of
-compressed speech that a vocoder decodes back into sound. M17 uses Codec 2
-at 3200 bit/s. With `frames = true`, the node keeps each M17 over's frames
-exactly as they arrived, before decoding, beside the decoded audio, in the
-layout unamblify reads its own captures from:
+Digital modes transmit speech as compressed **codec frames** that a vocoder decodes into audio. M17 uses Codec 2 at 3200 bit/s. When `frames = true`, the node saves each M17 over's raw received frames alongside the decoded audio in the layout expected by unamblify:
 
-* `captured/<mode>/astar-air/<key>.ambe` is the raw frames, back to back,
-  with no header.
-* `captured/<mode>/astar-air/<key>.flac` is the same over decoded, 8 kHz
-  mono.
-* `captured/<mode>/manifest.jsonl` has one line per over.
+* `captured/<mode>/astar-air/<key>.ambe`: raw concatenated frames without a header.
+* `captured/<mode>/astar-air/<key>.flac`: decoded audio (8 kHz mono).
+* `captured/<mode>/manifest.jsonl`: one JSON line per over.
 
-To use a download with unamblify:
+To use an archive with unamblify:
 
-1. Unpack it into an empty folder: `mkdir air && tar -xf recordings.tar -C air`.
-2. Point unamblify's data root at the folder that holds `captured/`, either
-   with `--data-root air` or by setting `UNAMBLIFY_DATA`.
-3. Check the files: `unamblify verify --data-root air --mode codec2-3200`.
+1. Extract it into an empty directory: `mkdir air && tar -xf recordings.tar -C air`.
+2. Point unamblify's data root at the directory containing `captured/`, using `--data-root air` or `UNAMBLIFY_DATA`.
+3. Verify the files: `unamblify verify --data-root air --mode codec2-3200`.
 
-unamblify reads the `dstar`, `ysf-dmr` and `codec2-3200` folders. The
-`nxdn` and `dmr72` folders that the macOS app can write are kept, but
-unamblify skips them.
+unamblify reads the `dstar`, `ysf-dmr`, and `codec2-3200` directories. The `nxdn` and `dmr72` directories that the macOS app can write are preserved, but unamblify skips them.
 
-For a debugging log of the raw packets rather than the audio, see
-[Packet log](packet-log.md).
+For a debugging capture of raw voice packets rather than recorded audio, see [Packet log](packet-log.md).
 
-These are off-air recordings, so there is no clean original of what was
-said to pair them with. They are for listening tests and for re-decoding,
-not for training pairs.
+Because these are off-air recordings without a clean reference source, they are suitable for listening tests and re-decoding, not for training pairs.

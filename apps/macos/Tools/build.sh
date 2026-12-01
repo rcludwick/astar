@@ -14,6 +14,8 @@
 #   Tools/build.sh --release       # Release build
 #   Tools/build.sh --clean         # clean build folder first
 #   Tools/build.sh --verbose       # stream xcodebuild output instead of logging
+#   Tools/build.sh --adhoc         # ad-hoc signature, never the Developer ID
+#   Tools/build.sh --signed        # Developer ID signature, or fail without one
 #
 # The built app lands at build/DD/Build/Products/<Config>/astar.app.
 # Requires full Xcode (xcodebuild) + xcodegen.
@@ -27,6 +29,10 @@ CONFIG="Debug"
 DD="build/DD"
 CLEAN=0
 VERBOSE=0
+# auto: the Developer ID when this Mac has one, else ad-hoc (`just app`).
+# adhoc: never look for one (`just run`). signed: require one (`just run-signed`).
+SIGN_MODE="auto"
+[ "${ASTAR_ADHOC:-0}" = "1" ] && SIGN_MODE="adhoc"
 
 for arg in "$@"; do
   case "$arg" in
@@ -34,6 +40,8 @@ for arg in "$@"; do
     --debug)    CONFIG="Debug" ;;
     --clean)    CLEAN=1 ;;
     --verbose|-v) VERBOSE=1 ;;
+    --adhoc)    SIGN_MODE="adhoc" ;;
+    --signed)   SIGN_MODE="signed" ;;
     -h|--help)
       sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0 ;;
@@ -54,6 +62,18 @@ missing=0
 if [ "$missing" -ne 0 ]; then
   echo "!! run \`just xcframework\` (builds BOTH) and try again." >&2
   exit 1
+fi
+
+# 1b. The xcframework must match ASTAR_VOCALS (default 0). A stamp that
+# disagrees with it, in either direction, means the library on disk is the
+# wrong build for what was asked, so rebuild it now (Tools/vocals-stamp.sh).
+# shellcheck source=vocals-stamp.sh
+source "$HERE/Tools/vocals-stamp.sh"
+WANT_VOCALS="${ASTAR_VOCALS:-0}"
+HAVE_VOCALS="$(vocals_have_value "$REPO/bindings/swift")"
+if [ "$(vocals_rebuild_decision "$HAVE_VOCALS" "$WANT_VOCALS")" = rebuild ]; then
+  echo ">> xcframework was built with ASTAR_VOCALS=$HAVE_VOCALS, this build wants $WANT_VOCALS: rebuilding it"
+  (cd "$REPO" && ASTAR_VOCALS="$WANT_VOCALS" just xcframework)
 fi
 
 # 2. Regenerate the Xcode project from project.yml so new files are picked up.
@@ -121,15 +141,22 @@ fi
 # talkgroup, EchoLink) asks again for the login password after each build.
 # Signed with a Developer ID, the app is "com.aj7hr.astar from team X", which
 # survives rebuilds, so "Always Allow" sticks. The identity is discovered the
-# same way make-dmg.sh does it, never hard-coded; with none, or with
-# ASTAR_ADHOC=1, the ad-hoc signature stays. No hardened runtime and no
+# same way make-dmg.sh does it, never hard-coded. With --adhoc (or
+# ASTAR_ADHOC=1) it is never looked for; with --signed a missing or failing
+# identity stops the build instead of falling back to ad-hoc, so a signed run
+# can never silently be an unsigned one. No hardened runtime and no
 # secure timestamp here: this is a local build, not one to ship, and a
 # timestamp would need the network on every build.
-if [ "${ASTAR_ADHOC:-0}" != "1" ]; then
+if [ "$SIGN_MODE" != "adhoc" ]; then
   SIGN_IDENTITY="${ASTAR_SIGN_IDENTITY:-$(
     security find-identity -v -p codesigning 2>/dev/null |
       sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1
   )}"
+  if [ -z "$SIGN_IDENTITY" ] && [ "$SIGN_MODE" = "signed" ]; then
+    echo "!! --signed: no \"Developer ID Application\" identity in the keychain." >&2
+    echo "!! Without a Developer ID, use \`just run\` (ad-hoc), or set ASTAR_SIGN_IDENTITY." >&2
+    exit 1
+  fi
   if [ -n "$SIGN_IDENTITY" ]; then
     while IFS= read -r -d '' nested; do
       codesign --force --timestamp=none --sign "$SIGN_IDENTITY" "$nested" >/dev/null 2>&1
@@ -137,6 +164,9 @@ if [ "${ASTAR_ADHOC:-0}" != "1" ]; then
     if codesign --force --timestamp=none --entitlements astar.entitlements \
       --sign "$SIGN_IDENTITY" "$APP" >/dev/null 2>&1; then
       echo ">> signed as: $SIGN_IDENTITY (stable across rebuilds, so Keychain access sticks)"
+    elif [ "$SIGN_MODE" = "signed" ]; then
+      echo "!! --signed: re-signing with \"$SIGN_IDENTITY\" failed" >&2
+      exit 1
     else
       echo "!! re-signing with \"$SIGN_IDENTITY\" failed — signing it ad-hoc" >&2
       SIGN_IDENTITY=""

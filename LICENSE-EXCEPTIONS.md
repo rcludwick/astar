@@ -1098,3 +1098,14 @@ implementation (backlog `p25-clean-imbe`).
 None of this affects the signed Mac DMG, which is distributed directly from
 the project's own releases page with the published source beside it, or the
 Android build.
+
+## Not shipped, not licensed: the vocals vocoder
+
+This is a note, not a licence island, so it has no section number. Gregg
+Wonderly's vocals vocoder (see `ci/vocals-overlay.sh`) is an experimental
+opt-in for source builds made with `ASTAR_VOCALS=1`. Its source carries no
+licence, so astar neither vendors nor redistributes it: no committed file
+fetches it, no release, DMG or server build includes it, and `ci/guard-vocals.sh`
+enforces all of that. It is pinned to one commit and built with its AMBE+2
+half off. When its author adds a licence astar can take, record it here as a
+numbered section and relax that guard rule.

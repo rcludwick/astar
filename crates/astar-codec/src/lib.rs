@@ -43,6 +43,13 @@ pub(crate) mod ambe_soft;
 #[cfg(feature = "p25-soft-imbe")]
 pub mod p25;
 
+/// EXPERIMENTAL, NOT SHIPPED: Gregg Wonderly's vocals vocoder (`vocals`, off
+/// by default). The only file that names the `vocals` crate. Real only in
+/// `ASTAR_VOCALS=1` builds (`ci/vocals-overlay.sh`); otherwise the feature
+/// links an empty stub and [`vocals_backend`] reports nothing linked.
+#[cfg(feature = "vocals")]
+pub mod vocals_backend;
+
 /// Vocoder trust and enrolment: which AMBE sticks may be opened. Always
 /// compiled, so configuration can carry it in every build.
 pub mod vocoder_trust;

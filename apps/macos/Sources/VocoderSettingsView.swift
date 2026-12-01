@@ -138,11 +138,39 @@
     /// Software. The others: "Dongle only", with the patent that keeps them so.
     private struct VocoderModesView: View {
         @EnvironmentObject private var vocoders: VocoderSettings
+        @EnvironmentObject private var session: CallSession
+
+        private var p25Choice: Binding<P25Vocoder> {
+            Binding(
+                get: { vocoders.p25Vocoder },
+                set: { vocoders.setP25Vocoder($0) })
+        }
 
         private var dstarChoice: Binding<DStarVocoder> {
             Binding(
                 get: { vocoders.dstarVocoder },
                 set: { vocoders.setDStarVocoder($0) })
+        }
+
+        private var dstarPickerOptions: [DStarVocoder] {
+            vocoders.vocalsChosenButMissing
+                ? vocoders.dstarOptions + [.vocals] : vocoders.dstarOptions
+        }
+
+        @ViewBuilder
+        private func dstarLabel(_ option: DStarVocoder) -> some View {
+            switch option {
+            case .dongle:
+                Text("Dongle (default)").tag(option)
+            case .software:
+                Text("Software (Bruce Perens’ implementation)")
+                    .tag(option)
+                    .disabled(!vocoders.softwareVocoderCompiled)
+            case .vocals:
+                Text(VocoderModeRow.vocalsLabel)
+                    .tag(option)
+                    .disabled(!vocoders.vocalsCompiled)
+            }
         }
 
         var body: some View {
@@ -152,10 +180,11 @@
                         .font(.callout)
                     Spacer(minLength: 8)
                     Picker("D-Star vocoder", selection: dstarChoice) {
-                        Text("Dongle (default)").tag(DStarVocoder.dongle)
-                        Text("Software (Bruce Perens’ implementation)")
-                            .tag(DStarVocoder.software)
-                            .disabled(!vocoders.softwareVocoderCompiled)
+                        // A stored vocals in a build without it stays listed,
+                        // disabled, so the picker shows what is stored.
+                        ForEach(dstarPickerOptions, id: \.self) { option in
+                            dstarLabel(option)
+                        }
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
@@ -191,6 +220,44 @@
         /// dongle-only modes above, with `cpu` where they show a lock.
         @ViewBuilder
         private var p25Row: some View {
+            if vocoders.p25ShowsPicker { p25PickerRow } else { p25FixedRow }
+        }
+
+        /// A vocals build: OP25 or vocals, with the engine's fallback notice
+        /// under it when the chosen vocoder could not be used.
+        @ViewBuilder
+        private var p25PickerRow: some View {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(VocoderModeRow.p25Title)
+                    .font(.callout)
+                Spacer(minLength: 8)
+                Picker("P25 vocoder", selection: p25Choice) {
+                    ForEach(vocoders.p25Options, id: \.self) { option in
+                        Text(
+                            option == .op25
+                                ? VocoderModeRow.p25Op25Label : VocoderModeRow.vocalsLabel
+                        )
+                        .tag(option)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+                .help("Which vocoder P25 uses")
+            }
+            .padding(.top, 4)
+            Text(
+                vocoders.p25Vocoder == .vocals
+                    ? VocoderModeRow.vocalsCaption : VocoderModeRow.p25Reason
+            )
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            p25NoticeLabel
+        }
+
+        @ViewBuilder
+        private var p25FixedRow: some View {
             let label =
                 vocoders.p25Compiled
                 ? VocoderModeRow.p25Software : VocoderModeRow.p25NotInBuildLabel
@@ -210,11 +277,43 @@
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if vocoders.p25ChosenButMissing {
+                // A vocals choice saved by a build that had it: this build
+                // cannot honour it, and the fixed row has no picker to clear it.
+                Button("Use OP25 IMBE") { vocoders.setP25Vocoder(.op25) }
+                    .controlSize(.small)
+                    .help("P25 uses OP25's IMBE again; the vocals choice is cleared")
+            }
+            p25NoticeLabel
+        }
+
+        @ViewBuilder
+        private var p25NoticeLabel: some View {
+            if let notice = session.p25VocoderNotice {
+                Label(notice, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
 
         @ViewBuilder
         private var dstarCaption: some View {
-            if vocoders.softwareChosenButMissing {
+            if vocoders.vocalsChosenButMissing {
+                Label(
+                    "vocals is chosen, but this build of astar doesn’t include it. "
+                        + "D-Star won’t use it until you choose another vocoder.",
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            } else if vocoders.dstarVocoder == .vocals {
+                Text(VocoderModeRow.vocalsCaption + " It runs on this Mac; no stick is needed.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if vocoders.softwareChosenButMissing {
                 Label(
                     "Software is chosen, but \(VocoderModeRow.softwareNotInBuild.lowercasedFirst) "
                         + "D-Star won’t connect until you choose the dongle.",

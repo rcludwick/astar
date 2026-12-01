@@ -57,8 +57,8 @@ fn accepts(index: usize, service: &CStr, characteristic: &CStr, properties: u8) 
 }
 
 #[test]
-fn device_count_is_one_and_matches_the_rust_table() {
-    assert_eq!(iax_bleptt_device_count(), 1);
+fn device_count_is_two_and_matches_the_rust_table() {
+    assert_eq!(iax_bleptt_device_count(), 2);
     assert_eq!(iax_bleptt_device_count(), DEVICES.len());
 }
 
@@ -84,13 +84,30 @@ fn device_row_fields_match_the_rust_table() {
     assert_eq!(row.kind, IAX_BLE_KIND_SPEAKER_MIC);
     assert_eq!(row.liveness, IAX_BLE_LIVENESS_RSSI);
     assert_eq!(text(&row.verified), rust.verified);
+
+    let mut row = filled_device();
+    let rc = unsafe { iax_bleptt_device_at(1, ptr::from_mut(&mut row)) };
+    assert_eq!(rc, IAX_OK);
+    let rust = &DEVICES[1];
+    assert_eq!(text(&row.id), "pryme-ptt-z");
+    assert_eq!(text(&row.id), rust.id);
+    assert_eq!(text(&row.display_name), "Pryme PTT-Z");
+    assert_eq!(text(&row.name_prefix), "PTT-Z");
+    assert_eq!(text(&row.service), "0000FFE0-0000-1000-8000-00805F9B34FB");
+    assert_eq!(
+        text(&row.characteristic),
+        "0000FFE1-0000-1000-8000-00805F9B34FB"
+    );
+    assert_eq!(row.kind, IAX_BLE_KIND_BUTTON_ONLY);
+    assert_eq!(row.liveness, IAX_BLE_LIVENESS_RSSI);
+    assert_eq!(text(&row.verified), rust.verified);
 }
 
 #[test]
 fn device_at_out_of_range_is_invalid_and_leaves_out_untouched() {
     let mut row = filled_device();
     let before = row;
-    for index in [1, usize::MAX] {
+    for index in [2, usize::MAX] {
         let rc = unsafe { iax_bleptt_device_at(index, ptr::from_mut(&mut row)) };
         assert_eq!(rc, IAX_ERR_INVALID, "index {index}");
         assert_eq!(row, before, "index {index}");
@@ -132,7 +149,8 @@ fn accepts_gatt_only_with_notify_on_the_right_uuids() {
     assert!(!accepts(0, &svc, &chr, 0x02)); // READ only
     assert!(!accepts(0, &svc, &chr, 0x00));
     assert!(!accepts(0, &chr, &svc, 0x10)); // service and characteristic swapped
-    assert!(!accepts(1, &svc, &chr, 0x10)); // no such row
+    assert!(!accepts(1, &svc, &chr, 0x10)); // the Pryme's row, not the B02PTT's
+    assert!(!accepts(2, &svc, &chr, 0x10)); // no such row
     assert!(!accepts(0, &malformed, &chr, 0x10));
     assert!(!accepts(0, &svc, &malformed, 0x10));
 }
@@ -142,6 +160,19 @@ fn accepts_gatt_takes_lowercase_uuids() {
     let svc = cstring(&B02PTT_SERVICE.to_lowercase());
     let chr = cstring(&B02PTT_CHARACTERISTIC.to_lowercase());
     assert!(accepts(0, &svc, &chr, 0x10));
+}
+
+#[test]
+fn accepts_gatt_takes_the_short_uuids_core_bluetooth_reports() {
+    // CoreBluetooth prints the Pryme's 16-bit UUIDs as "FFE0" and "FFE1".
+    let svc = cstring("FFE0");
+    let chr = cstring("FFE1");
+    assert!(accepts(1, &svc, &chr, 0x18)); // write | notify, as probed
+    assert!(!accepts(1, &svc, &chr, 0x08)); // write only
+    assert!(!accepts(0, &svc, &chr, 0x18)); // not the B02PTT's service
+    let full_svc = cstring("0000FFE0-0000-1000-8000-00805F9B34FB");
+    let full_chr = cstring("0000ffe1-0000-1000-8000-00805f9b34fb");
+    assert!(accepts(1, &full_svc, &full_chr, 0x18));
 }
 
 #[test]
@@ -326,7 +357,9 @@ fn pressed_machine() -> Machine {
 
 #[test]
 fn new_rejects_a_row_that_does_not_exist() {
-    assert!(iax_bleptt_new(1).is_null());
+    let pryme = Machine(iax_bleptt_new(1));
+    assert!(!pryme.0.is_null(), "row 1 is the Pryme");
+    assert!(iax_bleptt_new(2).is_null());
     assert!(iax_bleptt_new(usize::MAX).is_null());
 }
 
@@ -1110,8 +1143,14 @@ fn replay(path: &Path) {
     let text = std::fs::read_to_string(path).unwrap();
     let doc: Value = serde_json::from_str(&text).unwrap();
     let name = json_str(&doc, "name").to_owned();
-    assert_eq!(doc["device"], "inrico-b02ptt", "{name}: device");
-    let m = machine();
+    let id = json_str(&doc, "device");
+    let index = DEVICES
+        .iter()
+        .position(|d| d.id == id)
+        .unwrap_or_else(|| panic!("{name}: unknown device {id}"));
+    let h = iax_bleptt_new(index);
+    assert!(!h.is_null(), "{name}: row {index} must build a machine");
+    let m = Machine(h);
     let steps = doc["steps"].as_array().expect("steps must be an array");
     for (i, step) in steps.iter().enumerate() {
         let at = step["at_ms"].as_u64().expect("at_ms must be an integer");

@@ -488,6 +488,7 @@ mod tests {
             receiving: false,
             encrypted: false,
             backend: Some("software"),
+            vocoder_notice: None,
             ptt: false,
             tx_dbfs: -60.0,
             rx_dbfs: -60.0,

@@ -1,0 +1,23 @@
+# The stand-in for the experimental `vocals` vocoder crate. astar-codec's
+# opt-in `vocals` feature depends on a crate of this name; the workspace's
+# [patch.crates-io] points that name here, so a build without the overlay
+# resolves and fetches nothing. ci/vocals-overlay.sh replaces this stub with
+# the real crate, at a pinned revision, for one cargo run (its `--config`
+# patch takes precedence over this workspace's). Nothing of the real crate is
+# in this directory: it is an empty library.
+#
+# Excluded from the workspace (see the root Cargo.toml) so `--workspace` runs
+# never build it on their own. Its version must equal the real crate's,
+# because astar-codec asks for exactly that version. Metadata is hard-coded,
+# not inherited, because an excluded crate has no workspace to inherit from.
+[package]
+name = "vocals"
+version = "0.12.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+description = "Empty stand-in for the experimental vocals vocoder; ci/vocals-overlay.sh swaps in the real crate."
+build = "build.rs"
+
+[lib]
+path = "src/lib.rs"

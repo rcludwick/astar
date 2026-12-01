@@ -4,236 +4,134 @@ icon: lucide/key-round
 
 # Signing in
 
-astar-server's admin pages (the node page, Settings, Discord) can be used
-from anywhere, not only through an SSH tunnel: people sign in with a
-**passkey**, a **security key** or an **authenticator app**. There are no
-passwords.
+`astar-server` admin pages (the node page, Settings, Discord) can be accessed remotely without an SSH tunnel using a **passkey**, **security key**, or **authenticator app**. Passwords are not used.
 
-Sign-in is part of the single release executable (`astar-server --features`
-lists `auth`). A build from source needs `--features auth`; without it the
-public page's **Admin** link explains how to tunnel instead, and the
-`astar-server admin` command says the build has no sign-in.
+Sign-in is included in the standard release binary (`astar-server --features` lists `auth`). Source builds require `--features auth`; without it, the public page's **Admin** link displays SSH tunnel instructions and `astar-server admin` reports that sign-in is not built in.
 
 ## Where you sign in
 
-| Where | Who needs to sign in |
+| Endpoint | Sign-in requirement |
 |---|---|
-| The public page, `https://<your hostname>/admin/` | Everyone. Sign-in needs HTTPS there: until the certificate is issued the page says so. |
-| The control port on the node itself (`http://127.0.0.1:8730`) | Nobody, by default. A request from the node's own loopback address is the built-in **console** admin, which is how `curl`, scripts and the `astar-server admin` command work, and how you recover if every credential is lost. Set `[control] loopback_login = true` on a shared machine to require sign-in there too. Signing in on the control port works only from the node itself or through an SSH tunnel: the connection's own address must be loopback, whatever `Host` it sends. |
+| Public page (`https://<your hostname>/admin/`) | Required for all users. Requires HTTPS; until a TLS certificate is issued, the page states that HTTPS is required. |
+| Control port (`http://127.0.0.1:8730`) | Not required by default. Requests from loopback are treated as the built-in **console** admin, allowing `curl`, scripts, `astar-server admin`, and credential recovery. Set `[control] loopback_login = true` on shared hosts to require sign-in on loopback as well. Control-port sign-in works only from the host itself or through an SSH tunnel: the connection's peer address must be loopback regardless of the `Host` header. |
 
-Opening `/admin` on the public page takes you to sign-in, and from there back
-to the page you wanted. A link from an email or chat lands on sign-in first
-and then goes straight through if you are already signed in.
+Visiting `/admin` on the public page redirects to sign-in and then returns you to the requested page. Direct links from email or chat pass through sign-in first and proceed immediately if you already have a valid session.
 
-The same admin pages are served at `/admin/…` on both: `/admin/` (the node),
-`/admin/settings`, `/admin/discord/admin`, plus `/admin/account` and
-`/admin/users`.
+Both the public page and the control port serve the same admin routes under `/admin/`: `/admin/` (node page), `/admin/settings`, `/admin/discord/admin`, `/admin/account`, and `/admin/users`.
 
 ## The first admin
 
-Nobody can sign in until someone has an invite, and the first one comes from
-the node's console, never from the web. On the node:
+Sign-in requires an invite, and the first admin invite must be generated from the node's console rather than the web UI. On the node:
 
 ```bash
 astar-server admin invite --role admin --name W1ABC
 ```
 
-In the container:
+In a container:
 
 ```bash
 podman exec iaxnode astar-server admin invite --role admin --name W1ABC
 ```
 
-It prints a link once, valid for an hour:
+The command prints a single-use link valid for 1 hour:
 
 ```
 https://n12345.example.org/admin/invite#Zq3…
 ```
 
-Open it on the phone or computer you will sign in with, keep or change the
-name, and choose a passkey or a security key (an admin can't sign in with an
-authenticator app; see [Roles](#roles)). You are signed in as an admin as soon
-as it is set up. The link is spent.
+Open the link on the device you will use to sign in, keep or edit the display name, and register a passkey or security key (admins cannot sign in with an authenticator app; see [Roles](#roles)). Once registration completes, you are signed in as an admin and the invite link is consumed.
 
-If the node has no public page yet, the link is
-`http://localhost:8730/admin/invite#…` and the command prints the `ssh -L`
-line that makes it work from your own machine.
+If the node does not yet have a public page, the link uses `http://localhost:8730/admin/invite#…` and the command prints the `ssh -L` command needed to open it from your local machine.
 
-On the node's own page (`http://127.0.0.1:8730/` through a tunnel), a node
-with no admin shows **No admin yet** with a **Create an admin invite**
-button that does the same thing.
+On the control port (`http://127.0.0.1:8730/` via SSH tunnel), a node with no admins displays **No admin yet** with a **Create an admin invite** button that performs the same action.
 
-The `admin` command finds `node.toml` at `/etc/iaxnode/node.toml` or
-`/etc/astar/node.toml`; pass `--config <path>` otherwise. It works whether
-the node is running or not.
+`astar-server admin` locates `node.toml` at `/etc/iaxnode/node.toml` or `/etc/astar/node.toml` by default; pass `--config <path>` to specify another path. It works whether or not the node is running.
 
-| Command | Does |
+| Command | Description |
 |---|---|
-| `astar-server admin invite --role admin\|viewer [--name N] [--hours H]` | A new user's invite. Admin invites last 1 hour, listener invites 24 hours, unless `--hours` says otherwise (5 minutes to 7 days). |
-| `astar-server admin invite --user N [--hours H]` | A re-enrol link: adds a sign-in method to the existing user `N`. The way back in for someone who lost every device. |
-| `astar-server admin users` | Users, roles, and how many of each sign-in method they have. |
-| `astar-server admin revoke-sessions --user N` | Signs `N` out everywhere. |
+| `astar-server admin invite --role admin\|viewer [--name N] [--hours H]` | Create a new user invite. Defaults to 1 hour for admins and 24 hours for listeners; `--hours` accepts 5 minutes to 7 days. |
+| `astar-server admin invite --user N [--hours H]` | Create a re-enroll link to add a sign-in method to existing user `N` (used for account recovery). |
+| `astar-server admin users` | List users, roles, and sign-in method counts. |
+| `astar-server admin revoke-sessions --user N` | Sign user `N` out of all sessions. |
 
 ## Ways to sign in
 
-| Method | What it is | Notes |
+| Method | Description | Notes |
 |---|---|---|
-| **Passkey** | Face ID, Touch ID, Windows Hello, Android, or a password manager (iCloud Keychain, Google Password Manager, 1Password, Bitwarden). | The quickest and the safest: a passkey only works on the site that made it, so it cannot be phished. Synced passkeys follow you to your other devices. Use **Sign in with a passkey**, or pick it from the name field's autofill. |
-| **Security key with a PIN** | A YubiKey 5, SoloKey, Feitian or similar. | Choose **Use a security key or code**, type your name, and tap the key. |
-| **Security key without a PIN** | An older U2F-only key. Tick **My key has no PIN** when you add it and when you sign in. | Proves you hold the key, nothing more: the same weight as an authenticator app. |
-| **Authenticator app** | Google Authenticator, Authy, 1Password, Aegis, any TOTP app. Six-digit codes. | **Signs in listeners only**; for an admin it only confirms it's you (step-up) once you're signed in with a passkey or key. Works on every hostname, so it is a listener's bridge when the node's hostname changes. Codes can be phished, and five wrong codes from one address lock codes from that address out for 15 minutes (30, then an hour… up to a day); signing in from there with anything else lifts it. Wrong codes from addresses you have never signed in from hold all such addresses back for 15 minutes at most, never longer, and never the places you have signed in from — so nobody else can lock you out of your codes. The next sign-in says how many codes failed. Passkeys and keys are never locked out. |
+| **Passkey** | Face ID, Touch ID, Windows Hello, Android, or a password manager (iCloud Keychain, Google Password Manager, 1Password, Bitwarden). | Recommended. Bound to the origin that created it, making it phishing-resistant. Synced passkeys work across your devices. Use **Sign in with a passkey** or select it from the username autofill menu. |
+| **Security key with a PIN** | YubiKey 5, SoloKey, Feitian, or similar FIDO2 key. | Select **Use a security key or code**, enter your name, and tap the key. |
+| **Security key without a PIN** | Older U2F-only key. Check **My key has no PIN** when registering and signing in. | Provides possession-only verification, equivalent in assurance level to an authenticator app. |
+| **Authenticator app** | Google Authenticator, Authy, 1Password, Aegis, or any TOTP app (6-digit codes). | **Listeners only for sign-in.** Admins may use TOTP only for step-up confirmation after signing in with a passkey or security key. Works across hostnames, making it useful for listeners during hostname changes. Because codes are phishable, 5 failed codes from one address lock out code attempts from that address for 15 minutes (doubling to 30 minutes, 1 hour, up to 24 hours); signing in from that address with another method clears the lockout. Failed codes from addresses you have never signed in from throttle only unknown addresses for at most 15 minutes, never previously used addresses, so external callers cannot lock you out. The next sign-in reports the failed attempt count. Passkeys and security keys are never locked out. |
 
-Everyone can have several of each. Add, rename and remove them on
-**Account** (`/admin/account`). You can't remove your last one, and an admin
-can't remove their last passkey or security key.
+Users can register multiple methods of each type and add, rename, or remove them on **Account** (`/admin/account`). Users cannot remove their last sign-in method, and admins cannot remove their last passkey or security key.
 
 ## Roles
 
-| Role | Can |
+| Role | Permissions |
 |---|---|
-| **Admin** | Everything: the node page, keying, linking, Settings, Discord, users and invites. |
-| **Listener** (`viewer`) | Sign in to listen when the public page is private (`anonymous_status = false`). Nothing else. |
+| **Admin** | Full access: node page, keying, linking, Settings, Discord, users, and invites. |
+| **Listener** (`viewer`) | Listen-only access when the public page is private (`anonymous_status = false`). |
 
-The last admin can't be made a listener or deleted.
+The last remaining admin cannot be demoted to listener or deleted.
 
-**Admins sign in with a passkey or a security key, never with an
-authenticator-app code.** Codes are only slowed down, not stopped: someone with
-enough addresses can try about 100 a day against one name, and over months
-that adds up to a real chance of getting in. That's an acceptable risk for a
-listener, but not for an account that can key the transmitter and change the
-node. So:
+**Admins must sign in with a passkey or security key, never an authenticator-app code.** Rate limiting slows code guessing but does not eliminate it: distributed attempts across many addresses can test roughly 100 codes per day against a single account. While acceptable for read-only listeners, this risk is unacceptable for admin accounts that can key the transmitter and modify node configuration. Accordingly:
 
-- An admin invite, or a re-enrol link for an admin, offers only a passkey or a
-  security key.
-- **Make admin** needs the user to have a passkey or key already; send them a
-  re-enrol link first.
-- An admin's last passkey or key can't be removed.
-- A code typed at sign-in for an admin is refused exactly like a wrong one,
-  so the answer doesn't reveal who is an admin. Once signed in, an admin can
-  still use their app to confirm it's them.
+- Admin invites and admin re-enroll links offer only passkey or security key registration.
+- **Make admin** requires the target user to already have a passkey or security key; send a re-enroll link first if needed.
+- An admin's last passkey or security key cannot be removed.
+- Entering a TOTP code for an admin at sign-in returns the same error as an invalid code, avoiding role disclosure. Once signed in, admins can still use TOTP for step-up confirmation.
 
-An admin set up before this rule with only an authenticator app keeps signing
-in with it until they add a passkey or key. Nobody gets locked out, and the
-server logs a warning naming them at start-up. **Account** asks them to add one,
-and once they have, codes stop signing them in.
+An admin created before this policy who has only an authenticator app can continue signing in with it until they add a passkey or security key. The server logs a startup warning naming these accounts, and **Account** prompts them to add a passkey or security key; once added, codes are disabled for sign-in.
 
 ## Inviting people
 
-**Users & invites** (`/admin/users`, admins) → **New invite**: choose admin
-or listener, optionally a name, and how long the link lasts (1 hour, 24 hours
-or 7 days). The link and its QR code are shown **once**: copy it then. Send
-it however you like; it works once, until it expires, and **Revoke** ends it
-early. Used invites show who used them and when, for a week.
+From **Users & invites** (`/admin/users`, admins only), select **New invite**, choose the role (admin or listener), optionally set a name, and choose an expiration (1 hour, 24 hours, or 7 days). The link and QR code are displayed **once**. Each invite is single-use until expiration and can be canceled early with **Revoke**. Redeemed invites remain listed for 7 days, showing who used them and when.
 
-An invite is only as good as the admin who made it. Deleting them, making
-them a listener, or **Sign out everywhere** for them (here or with
-`astar-server admin revoke-sessions`) withdraws every pending invite they
-made, so a link handed out by an account you no longer trust cannot mint
-an admin later. A listener keeps any link they made to re-enrol themselves,
-except after **Sign out everywhere**, which withdraws those too.
+Pending invites are tied to the admin who created them. Deleting that admin, demoting them to listener, or triggering **Sign out everywhere** (via the UI or `astar-server admin revoke-sessions`) revokes all pending invites they created. Listeners retain self-generated re-enroll links except when **Sign out everywhere** is triggered, which revokes those as well.
 
-The same page lists users with their sign-in methods and last sign-in, with
-**Make admin/listener**, **Sign out everywhere**, **Re-enrol link**, removing
-one of their methods (never their last), and **Delete**. **Activity** is the
-last 500 sign-in events: sign-ins and failures, lockouts, invites, added and
-removed methods, role changes and every key-up from the web, with the
-user's name. Failed sign-ins are rolled up: one line per kind, user and
-address for each hour, with how many times (×N) and since when, so a flood
-of guesses cannot push the rest out of the 500.
+`/admin/users` lists all users with their sign-in methods and last sign-in timestamp, along with **Make admin/listener**, **Sign out everywhere**, **Re-enrol link**, individual method removal (never the last method), and **Delete**. **Activity** shows the last 500 events: sign-ins, failures, lockouts, invites, added/removed methods, role changes, and web key-ups with the acting username. Failed sign-ins are aggregated per kind, user, and address per hour with count (`×N`) and start time so brute-force floods cannot evict other events from the 500-entry log.
 
-Limits on sign-in attempts count an IPv6 client by its /64, not by its
-full address, so taking a new address for every try does not reset them.
+Sign-in rate limits group IPv6 clients by `/64` prefix rather than individual address so rotating interface identifiers does not bypass limits.
 
 ## Sessions and "Confirm it's you"
 
-Signing in lasts 7 days from last use, and 30 days at most
-(`session_idle_days`, `session_max_days`). **Account** lists every signed-in
-browser with **Sign out** and **Sign out everywhere else**.
+Sessions expire after 7 days of inactivity and 30 days maximum (`session_idle_days`, `session_max_days`). **Account** lists all active browser sessions with **Sign out** and **Sign out everywhere else**.
 
-A page left open does not outlive its session: the admin event feed, and on
-a private page the listener's event feed and audio, check every 5 seconds
-that the session still stands, and stop once it is signed out, expired, its
-user removed, or (for the admin feed) its user is no longer an admin. An
-open feed does not count as use, so it does not keep an idle session alive.
+Open tabs do not outlive their sessions: the admin event stream (and, on private pages, the listener event and audio streams) checks session validity every 5 seconds and disconnects if the session is signed out, expired, the user is deleted, or (for the admin stream) the user is no longer an admin. Open streams do not count as activity and do not extend idle sessions.
 
-Some actions need a sign-in method used in the last 10 minutes
-(`step_up_minutes`): setting secrets, saving settings, restarting or shutting
-down the node, and managing users, invites and your own sign-in methods. If
-it has been longer, a **Confirm it's you** sheet asks for any of your
-methods and then carries on. Keying and linking never ask: they are what an
-operator does all day, and every key is bounded by the transmit time-out and
-recorded in Activity.
+Sensitive operations require a sign-in method verified within the last 10 minutes (`step_up_minutes`): setting secrets, saving settings, restarting or shutting down the node, and managing users, invites, or your own sign-in methods. If the last verification is older, a **Confirm it's you** prompt requests any registered method before proceeding. Keying and linking never require step-up verification; transmissions are bounded by the transmit timeout and logged in **Activity**.
 
 ## Losing a device
 
-- Another sign-in method still works: sign in with it, then remove the lost
-  one on **Account**. Removing a method also signs out every browser that
-  signed in with it (other than the one you are removing it from), so a
-  lost phone's session ends with its passkey. The same goes when an admin
-  removes it for you. Browsers signed in before this release cannot say
-  which method they used, so removing any method signs those out too.
-- None left: an admin sends you a **Re-enrol link** from Users & invites.
-- You are the only admin and have nothing left: on the node,
-  `astar-server admin invite --user <your name>`.
+- **Another method is available:** Sign in with it and remove the lost method on **Account**. Removing a method signs out all other browsers authenticated with that method (excluding your current browser), terminating the lost device's session. The same applies when an admin removes a method. Sessions created before method tracking was introduced are signed out whenever any method is removed.
+- **No methods left:** Have an admin send a **Re-enrol link** from **Users & invites**.
+- **Only admin, no methods left:** Run `astar-server admin invite --user <your name>` on the node console.
 
-Removing a passkey removes the node's copy. Your browser or password manager
-may still offer it; **Account → Manage passkeys in your browser** says where
-each keeps them.
+Removing a passkey deletes only the node's record. Your browser or password manager may still retain its local entry; see **Account → Manage passkeys in your browser** for cleanup locations.
 
 ## Moving to your own domain
 
-A passkey or security key works only on the hostname it was made on (its
-*relying-party ID*). An authenticator app works on any.
+Passkeys and security keys are bound to the hostname (relying-party ID) where they were created. Authenticator apps work on any hostname.
 
-1. Add the new name to `[web] public_hostnames`, keeping the old one. Both
-   are served, and the node gets the new certificate.
-2. Everyone, signed in on the old name, uses **Account → Set up another
-   device or hostname**: it makes a 15-minute link that adds a sign-in method
-   to their own account. They open it on the new name and add a passkey
-   there. (Or a listener signs in on the new name with their authenticator
-   app and adds a passkey. Admins can't, so they use the link.)
-3. When everyone has, remove the old name.
+1. Add the new hostname to `[web] public_hostnames` while keeping the old one. The node serves both hostnames and obtains a certificate for the new one.
+2. While signed in on the old hostname, each user opens **Account → Set up another device or hostname** to generate a 15-minute link for their own account, opens it on the new hostname, and registers a passkey there. (Listeners may alternatively sign in on the new hostname with their authenticator app and add a passkey; admins must use the link.)
+3. Once all users have migrated, remove the old hostname.
 
-**Account** says when none of your passkeys works on the hostname you are
-using. Saving hostnames on the Settings page names the people whose passkeys
-would stop working and asks you to confirm; if no admin would be able to
-sign in at all afterwards, it refuses and tells you the console command.
+**Account** warns if none of your passkeys match the current hostname. Saving hostname changes on the Settings page lists affected users and prompts for confirmation; if the change would leave no admin able to sign in, the save is refused and the recovery CLI command is shown.
 
-`[web] rp_id` avoids the move entirely when you own a domain: with
-`rp_id = "example.org"`, passkeys made on `node.example.org` also work on
-`n2.example.org`. It must be a parent of every public hostname, and never a
-shared one such as `sslip.io`. Changing it is itself a move.
+If you control a parent domain, `[web] rp_id` avoids hostname migrations: setting `rp_id = "example.org"` allows passkeys created on `node.example.org` to work on `n2.example.org`. `rp_id` must be a parent domain of every public hostname and must not be a shared suffix such as `sslip.io`. Changing `rp_id` requires the same migration process as changing hostnames.
 
 ## The EchoLink card
 
-On a node with an `[echolink]` section, the node page (`/admin/`) has an
-**EchoLink** card. On a node without one the card is not there at all. It is
-the one place to call EchoLink stations into the conference by hand; the
-[EchoLink](echolink.md) page covers the section itself.
+When `[echolink]` is configured, the node page (`/admin/`) displays an **EchoLink** card for manually dialing and disconnecting EchoLink stations. Without `[echolink]`, the card is hidden. For configuration details, see [EchoLink](echolink.md).
 
-From the top down, the card shows:
+The card contains:
 
-* **The login line.** *Logged in as KX7ABC-L* once the directory has
-  accepted the node. Before that it reads *Logging in as KX7ABC-L…*,
-  *Not logged in (KX7ABC-L)* or *Login failed for KX7ABC-L*, followed by the
-  reason when there is one, such as *no password: set the echolink:KX7ABC-L
-  secret*.
-* **One row per connected station**: its callsign, its node number, its
-  state (*connecting* until it answers, then *connected*), a **talking** pill
-  while it is sending audio, a **stopped at 10 min** pill (hover for the
-  sentence) when the node has stopped sending a net that never paused, how long it has been up, and a **Disconnect**
-  button that hangs up on that station alone. With nobody connected the
-  table says *no stations*.
-* **The Dial box.** Type a node number (`9999`) or a callsign
-  (`*ECHOTEST*`) and click **Dial**. The station has to be in the directory's
-  list. If the node refuses, the reason appears under the box in one
-  sentence, for example *Not in the station list yet — refreshing…*
+* **Login status:** Displays *Logged in as KX7ABC-L* once accepted by the directory. Prior to that, it displays *Logging in as KX7ABC-L…*, *Not logged in (KX7ABC-L)*, or *Login failed for KX7ABC-L*, along with any error reason (such as *no password: set the echolink:KX7ABC-L secret*).
+* **Connected stations table:** One row per station showing callsign, node number, state (*connecting* or *connected*), a **talking** pill while receiving audio, a **stopped at 10 min** pill (with hover text) when continuous transmission was paused, uptime, and a **Disconnect** button for that station. When idle, the table displays *no stations*.
+* **Dial input:** Enter a node number (`9999`) or callsign (`*ECHOTEST*`) and click **Dial**. The target must exist in the directory list. If rejected, the reason appears below the input (for example, *Not in the station list yet — refreshing…*).
 
-Callsigns, descriptions and error text come from other stations and from
-EchoLink's directory, so the page shows them as plain text and never as
-markup. The card uses [`POST /echolink`](control-api.md#post-echolink), which
-is an admin route, so only the console and signed-in admins can dial or
-disconnect.
+Callsigns, descriptions, and error strings originating from remote stations or the EchoLink directory are rendered strictly as plain text. The card calls [`POST /echolink`](control-api.md#post-echolink), which is restricted to the console and signed-in admins.
 
 ## Settings
 
@@ -251,29 +149,24 @@ session_max_days = 30    # session_idle_days–90
 step_up_minutes = 10     # 2–60
 ```
 
-| Key | Default | Meaning |
+| Key | Default | Description |
 |---|---|---|
-| `[control] loopback_login` | `false` | `false`: a loopback peer on the control port is the console admin, with no sign-in. A request carrying `Forwarded` or `X-Forwarded-For` never is, so a reverse proxy on the node cannot make the world look local. `true`: everyone signs in, and recovery is the `astar-server admin` command only. |
-| `[web] anonymous_status` | `true` | `false` makes the listener page, its status feed and both streams need a signed-in listener or admin. On a build or page without sign-in they are then refused rather than served openly. |
-| `[web] admin_on_public` | `true` | Serve sign-in and the admin pages under `/admin/` on the public page. `false` keeps the public page read-only and its Admin link explains the tunnel. Needs `public_bind`. |
-| `[web] rp_id` | `""` | See [Moving to your own domain](#moving-to-your-own-domain). |
-| `[web] session_idle_days` | `7` | A browser unused this long signs in again. 1–30. |
-| `[web] session_max_days` | `30` | Every browser signs in again after this long. From `session_idle_days` to 90. |
-| `[web] step_up_minutes` | `10` | How recent "Confirm it's you" needs a sign-in to be. 2–60. |
+| `[control] loopback_login` | `false` | When `false`, loopback peers on the control port act as the console admin without sign-in. Requests with `Forwarded` or `X-Forwarded-For` headers are never granted loopback trust, preventing a local reverse proxy from exposing admin access. When `true`, all callers must sign in and recovery is available only via `astar-server admin`. |
+| `[web] anonymous_status` | `true` | When `false`, the listener page, status feed, and audio/event streams require a signed-in listener or admin. On builds or listeners without sign-in, these routes are refused instead of served publicly. |
+| `[web] admin_on_public` | `true` | Serve sign-in and `/admin/` routes on the public listener (requires `public_bind`). When `false`, the public page is read-only and its Admin link shows SSH tunnel instructions. |
+| `[web] rp_id` | `""` | Relying-party ID for passkeys. See [Moving to your own domain](#moving-to-your-own-domain). |
+| `[web] session_idle_days` | `7` | Idle session timeout in days (1–30). |
+| `[web] session_max_days` | `30` | Maximum session lifetime in days (`session_idle_days`–90). |
+| `[web] step_up_minutes` | `10` | Step-up verification window in minutes for "Confirm it's you" (2–60). |
 
-All of them take effect at the next restart.
+All settings in this section take effect on the next restart.
 
 ## Where it is kept
 
-`auth.json` in the state directory (`state/` beside `node.toml`, or
-systemd's `StateDirectory`), mode 0600 in a 0700 directory. It holds users,
-their passkeys' public keys, authenticator-app secrets, sessions (only a hash
-of each cookie), invites (only a hash of each link's token) and the activity
-log. If it is readable by anyone else, or unreadable, the node still runs
-but sign-in is off until it is fixed, and the node's own page says why:
+Authentication state is stored in `auth.json` inside the state directory (`state/` alongside `node.toml`, or systemd's `StateDirectory`), with mode `0600` in a `0700` directory. It stores users, passkey public keys, TOTP secrets, hashed session cookies, hashed invite tokens, and the activity log. If `auth.json` is unreadable or readable by other users, the node continues running with sign-in disabled and displays the reason on the node page:
 
 ```bash
 chmod 600 state/auth.json
 ```
 
-Nothing in it ever appears in a log, the status feed or an error message.
+Contents of `auth.json` are never written to logs, status feeds, or error messages.

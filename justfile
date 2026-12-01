@@ -27,6 +27,21 @@ build *args="--workspace --all-targets":
 test *args="--workspace --all-targets":
     cargo test {{args}}
 
+# `just ci`'s test step: the same tests as `just test`, run by cargo-nextest
+# when it is installed, which runs all the test binaries at once instead of
+# one after another (settings in .config/nextest.toml). Without nextest it
+# falls back to `just test`. NEXTEST_PROFILE=ci is the CI runner's profile.
+test-ci:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if cargo nextest --version >/dev/null 2>&1; then
+        cargo nextest run --workspace --all-targets --profile "${NEXTEST_PROFILE:-default}"
+    else
+        echo "cargo-nextest is not installed, so the tests run one binary at a time."
+        echo "  brew install cargo-nextest   (or: cargo install cargo-nextest --locked)"
+        cargo test --workspace --all-targets
+    fi
+
 # Clippy with warnings-as-errors (matches CI). Args scope it like build/test.
 clippy *args="--workspace --all-targets":
     cargo clippy {{args}} -- -D warnings
@@ -247,6 +262,7 @@ guards:
     ./ci/guard-codec2-licensing.sh
     ./ci/guard-dstar-soft-ambe.sh
     ./ci/guard-p25-imbe.sh
+    ./ci/guard-vocals.sh
     ./ci/guard-discord-feature.sh
     ./ci/guard-ble-ptt.sh
     ./ci/guard-no-tiny-http.sh
@@ -288,9 +304,17 @@ generate:
 app *args:
     apps/macos/Tools/build.sh {{args}}
 
-# Build (if needed) and launch the macOS app. `just run --no-build` relaunches.
+# Ad-hoc signed, so it works for any developer, but the Keychain asks again
+# after every rebuild. `just run --no-build` relaunches without building.
+# Build and launch the macOS app (ad-hoc; no Developer ID needed).
 run *args:
     apps/macos/Tools/run.sh {{args}}
+
+# Signed so the Keychain's "Always Allow" survives rebuilds. Fails, rather
+# than falling back to ad-hoc, when there is no Developer ID identity.
+# Build and launch the macOS app signed with your Developer ID.
+run-signed *args:
+    apps/macos/Tools/run.sh --signed {{args}}
 
 # Run the AstarCore unit tests (plain SwiftPM — no Xcode project needed).
 app-test:
@@ -300,6 +324,21 @@ app-test:
 # This is a LOCAL artifact: astar has no published release, tap, or cask.
 dmg:
     apps/macos/Tools/make-dmg.sh
+
+# Build the Intel (x86_64) DMG (→ apps/macos/build/intel/astar-intel.dmg):
+# rebuilds both xcframeworks with an x86_64 half, then signs and notarizes like
+# `just dmg`. Run `just xcframework` afterwards to drop back to the faster
+# arm64-only astar.xcframework.
+dmg-intel:
+    ASTAR_MACOS_X86=1 ./bindings/swift/build-xcframework.sh
+    ./bindings/swift-serial/build-xcframework.sh
+    ASTAR_DMG_ARCH=x86_64 apps/macos/Tools/make-dmg.sh
+
+# Attach the Intel DMG to an already-published release on the public repo, as
+# astar-intel.dmg. Checks it the way `just publish` checks astar.dmg first:
+# Gatekeeper-clean, stapled, and x86_64. Run after `just publish <version>`.
+publish-intel version:
+    ci/publish-intel.sh {{version}}
 
 # Refresh the bundled reflector and AllStar node directory snapshots
 # (apps/macos/Resources/{reflectors,allstar}.json → astar.app/Contents/Resources/).
@@ -518,7 +557,29 @@ mutants-ble-ptt:
 # is gated by `just discord-check` / ci.yml's `discord` job, not here.
 # guard-ble-ptt.sh is in the chain for the same reason: the Bluetooth PTT core
 # staying dependency-free and out of the node is a safety property.
-ci: fmt-check clippy test cbindgen version-check release-test deploy-verify-test public-check dns-check auth-check http-check gsm-check soft-ambe-check imbe-check p25-check picture-ffi-check
+#
+# Every check runs at the same time (`[parallel]`), each through
+# ci/ci-step.sh, which holds its output back and prints one line when it
+# ends, or the check's whole output if it failed. All of them run to the
+# end, so one run names every failing check. `just --jobs N ci` (or
+# JUST_JOBS=N) caps how many run at once; the default is one per CPU.
+# The checks that build with their own features build in their own target
+# directories (target/ci-server, target/ci-features, target/picture-ffi,
+# target/imbe-vocoder), because cargo lets only one build use a target
+# directory at a time. Checks sharing a directory take turns.
+#
+# The everyday Rust gate, every check at once: fmt, clippy, tests, header drift, feature checks, guards.
+[parallel]
+ci: (ci-step "fmt-check") (ci-step "clippy") (ci-step "test-ci") (ci-step "cbindgen") (ci-step "version-check") (ci-step "release-test") (ci-step "deploy-verify-test") (ci-step "public-check") (ci-step "dns-check") (ci-step "auth-check") (ci-step "http-check") (ci-step "gsm-check") (ci-step "soft-ambe-check") (ci-step "imbe-check") (ci-step "p25-check") (ci-step "picture-ffi-check") (ci-step "ci-guards")
+    @echo "✓ ci: fmt + clippy + test + cbindgen + version-check + release-test + deploy-verify-test + public-check + dns-check + auth-check + http-check + gsm-check + soft-ambe-check + imbe-check + p25-check + picture-ffi-check + discord-guard + tiny-http-guard + echolink-guard + packet-log-guard + netrec-guard + ble-ptt-guard + sstv-guard + p25-imbe-guard + vocals-guard passed"
+
+# One `just ci` check, run quietly (see ci/ci-step.sh).
+[private]
+ci-step recipe:
+    @JUST={{quote(just_executable())}} ./ci/ci-step.sh {{recipe}}
+
+# The guards `just ci` runs (a subset of `just guards`; see `ci`).
+ci-guards:
     ./ci/guard-discord-feature.sh
     ./ci/guard-no-tiny-http.sh
     ./ci/guard-echolink.sh
@@ -528,7 +589,9 @@ ci: fmt-check clippy test cbindgen version-check release-test deploy-verify-test
     ./ci/guard-sstv.sh --self-test
     ./ci/guard-sstv.sh
     ./ci/guard-p25-imbe.sh
-    @echo "✓ ci: fmt + clippy + test + cbindgen + version-check + release-test + deploy-verify-test + public-check + dns-check + auth-check + http-check + gsm-check + soft-ambe-check + imbe-check + p25-check + picture-ffi-check + discord-guard + tiny-http-guard + echolink-guard + packet-log-guard + netrec-guard + ble-ptt-guard + sstv-guard + p25-imbe-guard passed"
+    ./ci/guard-vocals.sh --self-test
+    ./ci/guard-vocals.sh
+    ./ci/test-vocals-stamp.sh
 
 # astar-server's opt-in public-tls (HTTPS, ACME, Porkbun) and stream-mp3 (LAME)
 # features, which a default-features `just clippy`/`just test` never compiles. Unlike discord it
@@ -536,8 +599,8 @@ ci: fmt-check clippy test cbindgen version-check release-test deploy-verify-test
 # Pebble tests inside skip unless podman answers and `just acme-test-images`
 # has pulled the images; with CONTAINER_CONNECTION set they run for real.
 public-check:
-    cargo clippy -p astar-server --all-targets --features public-tls,stream-mp3 -- -D warnings
-    cargo test -p astar-server --features public-tls,stream-mp3 --lib -- public:: stream::
+    cargo clippy --target-dir target/ci-server -p astar-server --all-targets --features public-tls,stream-mp3 -- -D warnings
+    cargo test --target-dir target/ci-server -p astar-server --features public-tls,stream-mp3 --lib -- public:: stream::
     @echo "✓ public-check: clippy + public::/stream:: tests with --features public-tls,stream-mp3 passed"
 
 # astar-codec's opt-in `gsm` feature (GSM 06.10 over oxideav-gsm), which a
@@ -545,8 +608,8 @@ public-check:
 # so it rides in `just ci`. tests/gsm_etsi.rs skips unless ASTAR_GSM_ETSI_DIR
 # points at the ETSI EN 300 961 vectors; tests/gsm_golden.rs always runs.
 gsm-check:
-    cargo clippy -p astar-codec --all-targets --features gsm -- -D warnings
-    cargo test -p astar-codec --features gsm
+    cargo clippy --target-dir target/ci-features -p astar-codec --all-targets --features gsm -- -D warnings
+    cargo test --target-dir target/ci-features -p astar-codec --features gsm
     @echo "✓ gsm-check: clippy + tests with --features gsm passed"
 
 # The software D-Star vocoder (astar-dstar-perens, feature `dstar-soft-ambe`,
@@ -555,13 +618,13 @@ gsm-check:
 # the selection tests, the encode/decode round trip, and the console session
 # opening a software D-Star link to 127.0.0.1 with nothing trusted.
 soft-ambe-check:
-    cargo clippy -p astar-codec -p astar-console -p astar-station -p astar-sys -p astar-server --all-targets --features astar-codec/dstar-soft-ambe,astar-console/dstar,astar-console/dstar-soft-ambe,astar-station/dstar-soft-ambe,astar-sys/dstar-soft-ambe,astar-server/dstar-soft-ambe -- -D warnings
-    cargo test -p astar-codec --features dstar-soft-ambe --lib
-    cargo test -p astar-console --features dstar,dstar-soft-ambe --lib -- software_ dstar_vocoder
-    cargo test -p astar-sys --features dstar-soft-ambe --lib -- dstar_vocoder
-    cargo test -p astar-server --features dstar-soft-ambe --lib -- vocoder
-    cargo clippy -p astar-netrec --all-targets --features release -- -D warnings
-    cargo test -p astar-netrec --features release
+    cargo clippy --target-dir target/ci-features -p astar-codec -p astar-console -p astar-station -p astar-sys -p astar-server --all-targets --features astar-codec/dstar-soft-ambe,astar-console/dstar,astar-console/dstar-soft-ambe,astar-station/dstar-soft-ambe,astar-sys/dstar-soft-ambe,astar-server/dstar-soft-ambe -- -D warnings
+    cargo test --target-dir target/ci-features -p astar-codec --features dstar-soft-ambe --lib
+    cargo test --target-dir target/ci-features -p astar-console --features dstar,dstar-soft-ambe --lib -- software_ dstar_vocoder
+    cargo test --target-dir target/ci-features -p astar-sys --features dstar-soft-ambe --lib -- dstar_vocoder
+    cargo test --target-dir target/ci-features -p astar-server --features dstar-soft-ambe --lib -- vocoder
+    cargo clippy --target-dir target/ci-features -p astar-netrec --all-targets --features release -- -D warnings
+    cargo test --target-dir target/ci-features -p astar-netrec --features release
     ./ci/guard-dstar-soft-ambe.sh
     @echo "✓ soft-ambe-check: clippy + tests with --features dstar-soft-ambe passed"
 
@@ -591,14 +654,31 @@ imbe-check:
 # which a default `just clippy`/`just test` never compiles. Later tasks add
 # their crates' tests here.
 p25-check:
-    cargo clippy -p astar-codec -p astar-p25 -p astar-console -p astar-station -p astar-sys -p astar-cli --all-targets --features astar-codec/p25-soft-imbe,astar-console/p25,astar-station/p25,astar-sys/p25,astar-cli/p25 -- -D warnings
-    cargo test -p astar-codec --features p25-soft-imbe --lib -- p25
-    cargo test -p astar-console --features p25 -- p25
-    cargo test -p astar-station --features p25 --test p25_station
-    cargo test -p astar-sys --features p25 --lib p25
-    cargo test -p astar-cli --features p25 -- p25
+    cargo clippy --target-dir target/ci-features -p astar-codec -p astar-p25 -p astar-console -p astar-station -p astar-sys -p astar-cli --all-targets --features astar-codec/p25-soft-imbe,astar-console/p25,astar-station/p25,astar-sys/p25,astar-cli/p25 -- -D warnings
+    cargo test --target-dir target/ci-features -p astar-codec --features p25-soft-imbe --lib -- p25
+    cargo test --target-dir target/ci-features -p astar-console --features p25 -- p25
+    cargo test --target-dir target/ci-features -p astar-station --features p25 --test p25_station
+    cargo test --target-dir target/ci-features -p astar-sys --features p25 --lib p25
+    cargo test --target-dir target/ci-features -p astar-cli --features p25 -- p25
     ./ci/guard-p25-imbe.sh
     @echo "✓ p25-check passed"
+
+# EXPERIMENTAL, NOT SHIPPED: Gregg Wonderly's vocals vocoder (feature
+# `vocals`, off by default), built for real through ci/vocals-overlay.sh,
+# which fetches its unlicensed source at a pinned revision. That needs the
+# network, so this is NOT part of `just ci`: plain `just ci` only proves,
+# through ci/guard-vocals.sh, that nothing committed names or fetches it.
+# Its own target directory keeps the overlay's builds from churning
+# target/debug. While it runs, Cargo.lock names the git source (the overlay puts
+# the committed one back on exit): do not commit from this checkout meanwhile.
+vocals-check:
+    ./ci/vocals-overlay.sh clippy --target-dir target/ci-vocals -p astar-codec -p astar-console -p astar-station -p astar-sys --all-targets --features astar-codec/vocals,astar-console/vocals,astar-station/vocals,astar-sys/vocals -- -D warnings
+    ./ci/vocals-overlay.sh test --target-dir target/ci-vocals -p astar-codec --features vocals --lib
+    ./ci/vocals-overlay.sh test --target-dir target/ci-vocals -p astar-console -p astar-station -p astar-sys --features astar-console/vocals,astar-station/vocals,astar-sys/vocals --lib -- vocals
+    ./ci/vocals-overlay.sh test --target-dir target/ci-vocals -p astar-console --features p25,vocals --test p25_session
+    ./ci/vocals-overlay.sh test --target-dir target/ci-vocals -p astar-station --features p25,vocals --test p25_station
+    ASTAR_VOCALS_GUARD_NET=1 ./ci/guard-vocals.sh
+    @echo "✓ vocals-check: clippy + tests with the real vocals crate passed"
 
 # The feature combinations `just ci` never builds: clippy for every crate with
 # --all-features and with each feature alone (no defaults), full tests for
@@ -614,28 +694,28 @@ feature-matrix *args:
 # tokio thread). Not in default clippy/test; its tests use only dns-update's
 # in-memory provider and challtestsrv on 127.0.0.1.
 dns-check:
-    cargo clippy -p astar-server --all-targets --features dns-providers -- -D warnings
-    cargo test -p astar-server --features dns-providers --lib -- public::
-    cargo test -p astar-server --features dns-providers --lib -- config::
+    cargo clippy --target-dir target/ci-server -p astar-server --all-targets --features dns-providers -- -D warnings
+    cargo test --target-dir target/ci-server -p astar-server --features dns-providers --lib -- public::
+    cargo test --target-dir target/ci-server -p astar-server --features dns-providers --lib -- config::
     @echo "✓ dns-check: clippy + public:: and config:: tests with --features dns-providers passed"
 
 # astar-http's opt-in features (tls, ws), which a default `just clippy`/
 # `just test` never compiles: clippy for each alone and together, tests with
 # both. (`testing` joins in, as --all-features, once it exists.)
 http-check:
-    cargo clippy -p astar-http --all-targets --features tls -- -D warnings
-    cargo clippy -p astar-http --all-targets --features ws -- -D warnings
-    cargo clippy -p astar-http --all-targets --features tls,ws -- -D warnings
-    cargo clippy -p astar-http --all-targets --all-features -- -D warnings
-    cargo test -p astar-http --all-features
+    cargo clippy --target-dir target/ci-server -p astar-http --all-targets --features tls -- -D warnings
+    cargo clippy --target-dir target/ci-server -p astar-http --all-targets --features ws -- -D warnings
+    cargo clippy --target-dir target/ci-server -p astar-http --all-targets --features tls,ws -- -D warnings
+    cargo clippy --target-dir target/ci-server -p astar-http --all-targets --all-features -- -D warnings
+    cargo test --target-dir target/ci-server -p astar-http --all-features
     @echo "✓ http-check: astar-http clippy (tls, ws, tls+ws, all features) + tests with all features passed"
 
 # astar-server's opt-in `auth` feature (passkey, security-key and TOTP
 # sign-in), which a default-features `just clippy`/`just test` never
 # compiles. Its WebAuthn tests run against software authenticators only.
 auth-check:
-    cargo clippy -p astar-server --all-targets --features auth -- -D warnings
-    cargo test -p astar-server --features auth
+    cargo clippy --target-dir target/ci-server -p astar-server --all-targets --features auth -- -D warnings
+    cargo test --target-dir target/ci-server -p astar-server --features auth
     @echo "✓ auth-check: clippy + astar-server tests with --features auth passed"
 
 # The single static release executable (Task 14): `--no-default-features

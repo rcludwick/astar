@@ -263,11 +263,11 @@
             error: Error?
         ) {
             let id = peripheral.identifier
-            let serviceUUID = service.uuid.uuidString
+            let serviceUUID = Self.fullUUIDString(service.uuid)
             let failed = error != nil
             let found: [BLEGattCharacteristic] = (service.characteristics ?? []).map {
                 BLEGattCharacteristic(
-                    service: serviceUUID, uuid: $0.uuid.uuidString,
+                    service: serviceUUID, uuid: Self.fullUUIDString($0.uuid),
                     properties: UInt8(truncatingIfNeeded: $0.properties.rawValue))
             }
             MainActor.assumeIsolated {
@@ -282,7 +282,7 @@
             error: Error?
         ) {
             let id = peripheral.identifier
-            let uuid = characteristic.uuid.uuidString
+            let uuid = Self.fullUUIDString(characteristic.uuid)
             let notifying = error == nil && characteristic.isNotifying
             MainActor.assumeIsolated {
                 self.notificationStateChanged(id, uuid: uuid, notifying: notifying)
@@ -294,7 +294,7 @@
             error: Error?
         ) {
             let id = peripheral.identifier
-            let uuid = characteristic.uuid.uuidString
+            let uuid = Self.fullUUIDString(characteristic.uuid)
             // A failed update is delivered as an empty payload. The machine
             // decodes that as Malformed, which releases and latches, so an
             // error can only ever end a transmission.
@@ -434,7 +434,7 @@
             _ id: UUID, serviceUUID: String, failed: Bool, found: [BLEGattCharacteristic]
         ) {
             guard let link = links[id], let epoch = link.liveEpoch,
-                link.service?.uuidString == serviceUUID
+                link.service.map(Self.fullUUIDString) == serviceUUID
             else { return }
             guard !failed else {
                 // As above: an error is a broken link, not a lookalike.
@@ -461,7 +461,7 @@
 
         private func notificationStateChanged(_ id: UUID, uuid: String, notifying: Bool) {
             guard let link = links[id], let epoch = link.liveEpoch,
-                link.characteristic?.uuidString == uuid
+                link.characteristic.map(Self.fullUUIDString) == uuid
             else { return }
             if notifying {
                 delegate?.centralSubscribed(id, epoch: epoch)
@@ -472,7 +472,7 @@
 
         private func valueArrived(_ id: UUID, uuid: String, bytes: [UInt8]) {
             guard let link = links[id], let epoch = link.liveEpoch,
-                link.characteristic?.uuidString == uuid
+                link.characteristic.map(Self.fullUUIDString) == uuid
             else { return }
             delegate?.centralNotified(id, epoch: epoch, bytes: bytes)
         }
@@ -505,6 +505,24 @@
         /// from the device table, so all of them are full 128-bit UUIDs.
         nonisolated private static func cbuuid(_ string: String) -> CBUUID? {
             UUID(uuidString: string).map { CBUUID(nsuuid: $0) }
+        }
+
+        /// The tail every UUID on the Bluetooth base shares.
+        nonisolated private static let bluetoothBaseSuffix = "-0000-1000-8000-00805F9B34FB"
+
+        /// The uppercase 36-character form of a CoreBluetooth UUID. CoreBluetooth
+        /// prints a UUID on the Bluetooth base in its 4- or 8-character short
+        /// form (`FFE0`), but the device table, the engine and every comparison
+        /// here use the full form, so a short one is expanded before it is
+        /// compared or leaves this file. (`CBUUID` equality already matches a
+        /// short and a full UUID; only the strings differ.)
+        nonisolated private static func fullUUIDString(_ uuid: CBUUID) -> String {
+            let text = uuid.uuidString.uppercased()
+            switch text.count {
+            case 4: return "0000" + text + bluetoothBaseSuffix
+            case 8: return text + bluetoothBaseSuffix
+            default: return text
+            }
         }
 
         /// CoreBluetooth reports 127 when no RSSI is available.

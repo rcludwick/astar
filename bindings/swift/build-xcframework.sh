@@ -78,7 +78,7 @@ build_slice() {
   # floor (.macOS(.v12)) so the object file isn't tagged "built for newer macOS
   # version" when linked into an app deploying to macOS 12/13.
   local dep_env=()
-  if [ "$target" = "$HOST_TARGET" ]; then
+  if [ "$target" = "$HOST_TARGET" ] || [ "$target" = "x86_64-apple-darwin" ]; then
     dep_env=(MACOSX_DEPLOYMENT_TARGET=12.0)
   fi
   # ASTAR_CODEC2 selects the Codec 2 backend for M17 (astar-8c4d). Default
@@ -99,7 +99,8 @@ build_slice() {
   # The software D-Star vocoder (astar-dstar-perens; Bruce Perens' AMBE
   # 3600x2400, LGPL-3.0-or-later, LICENSE-EXCEPTIONS.md section 9). Built in by
   # default — Rob, 2026-11-01: every shipped app carries it, and the operator
-  # picks dongle or software for D-Star in Settings → Vocoders (the dongle
+  # picks dongle or software (or, in an ASTAR_VOCALS=1 build only, the
+  # experimental vocals vocoder) for D-Star in Settings → Vocoders (the dongle
   # stays the default choice). LICENSING: like Codec 2 above, this links LGPL
   # code statically, which the notices and written offer in
   # LICENSE-EXCEPTIONS.md cover. ASTAR_DSTAR_SOFT_AMBE=0 builds without it;
@@ -116,7 +117,16 @@ build_slice() {
   if [ "${ASTAR_P25_SOFT_IMBE:-1}" = "1" ]; then
     codec_features+=(--features p25)
   fi
-  ( cd "$REPO" && env "${dep_env[@]}" cargo build -p astar-sys --target "$target" $cargo_profile_flag "${codec_features[@]}" )
+  # EXPERIMENTAL, NOT SHIPPED: ASTAR_VOCALS=1 builds the vocals vocoder in
+  # (Gregg Wonderly's, no licence for redistribution), through
+  # ci/vocals-overlay.sh, which swaps the committed stub crate for the real
+  # one for this one cargo run. Default 0. A library built this way is
+  # stamped VOCALS_BUILD=1 below and make-dmg.sh refuses it.
+  if [ "${ASTAR_VOCALS:-0}" = "1" ]; then
+    ( cd "$REPO" && env "${dep_env[@]}" ci/vocals-overlay.sh build -p astar-sys --target "$target" $cargo_profile_flag "${codec_features[@]}" --features vocals )
+  else
+    ( cd "$REPO" && env "${dep_env[@]}" cargo build -p astar-sys --target "$target" $cargo_profile_flag "${codec_features[@]}" )
+  fi
   echo "$REPO/target/$target/$profile_dir/$LIB_NAME"
 }
 
@@ -139,7 +149,8 @@ fi
 # .../include/module.modulemap" in any app that links both this and
 # astarserial.xcframework (the macOS app does). Keep the nesting.
 STAGE_ROOT="$(mktemp -d)"
-trap 'rm -rf "$STAGE_ROOT"' EXIT
+UNIVERSAL_DIR="$(mktemp -d)"
+trap 'rm -rf "$STAGE_ROOT" "$UNIVERSAL_DIR"' EXIT
 STAGE_HEADERS="$STAGE_ROOT/CAstarStation"
 mkdir -p "$STAGE_HEADERS"
 cp "$HEADER" "$STAGE_HEADERS/astar.h"
@@ -158,7 +169,25 @@ if ! is_installed "$HOST_TARGET"; then
   exit 1
 fi
 HOST_LIB="$(build_slice "$HOST_TARGET")"
-LIB_ARGS+=(-library "$HOST_LIB" -headers "$STAGE_ROOT")
+
+# Intel (opt-in). ASTAR_MACOS_X86=1 also builds x86_64-apple-darwin and lipos
+# it into the macOS slice, which then carries arm64 + x86_64. That is what
+# `just dmg-intel` needs. It is off by default because it doubles the Rust
+# build for every everyday `just xcframework`. (The serial xcframework is small
+# enough that it always goes universal when the target is installed.)
+MACOS_LIB="$HOST_LIB"
+if [ "${ASTAR_MACOS_X86:-0}" = "1" ]; then
+  X86_TARGET="x86_64-apple-darwin"
+  if ! is_installed "$X86_TARGET"; then
+    echo "error: ASTAR_MACOS_X86=1 but $X86_TARGET is not installed; run: rustup target add $X86_TARGET" >&2
+    exit 1
+  fi
+  X86_LIB="$(build_slice "$X86_TARGET")"
+  MACOS_LIB="$UNIVERSAL_DIR/$LIB_NAME"
+  lipo -create "$HOST_LIB" "$X86_LIB" -output "$MACOS_LIB"
+  echo ">> universal macOS slice (arm64 + x86_64)" >&2
+fi
+LIB_ARGS+=(-library "$MACOS_LIB" -headers "$STAGE_ROOT")
 
 # Optional cross slices.
 for t in "${OPTIONAL_TARGETS[@]}"; do
@@ -174,7 +203,11 @@ echo ">> assembling $OUT_XCFRAMEWORK"
 rm -rf "$OUT_XCFRAMEWORK"
 xcodebuild -create-xcframework "${LIB_ARGS[@]}" -output "$OUT_XCFRAMEWORK"
 
-echo "built: $OUT_XCFRAMEWORK"
+# The build stamp: 1 for an ASTAR_VOCALS=1 build, 0 for the plain one. Beside
+# (not inside) the xcframework, which is deleted and recreated above.
+if [ "${ASTAR_VOCALS:-0}" = "1" ]; then echo 1 >"$HERE/VOCALS_BUILD"; else echo 0 >"$HERE/VOCALS_BUILD"; fi
+
+echo "built: $OUT_XCFRAMEWORK (VOCALS_BUILD=$(cat "$HERE/VOCALS_BUILD"))"
 echo
 echo "NOTE: the xcframework bundles the astar-sys static lib + header +"
 echo "module map (module CAstarStation) per slice. When you link it into an app you"

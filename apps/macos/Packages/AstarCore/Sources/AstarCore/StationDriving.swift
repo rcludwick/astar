@@ -99,6 +99,10 @@ public protocol StationDriving {
     /// vocoder. D-Star only. Mirrors `Station.setDStarVocoder(_:)` 1:1.
     func setDStarVocoder(_ vocoder: DStarVocoder) throws
 
+    /// Choose P25 Phase 1's vocoder: OP25's IMBE (the default) or the
+    /// experimental vocals vocoder. Mirrors `Station.setP25Vocoder(_:)` 1:1.
+    func setP25Vocoder(_ vocoder: P25Vocoder) throws
+
     // MARK: D-Star (iax-4c8e)
 
     /// Connect to a D-Star reflector over DExtra and open a full-transceive
@@ -445,4 +449,7 @@ extension StationDriving {
     /// Stations that have no engine (and test fakes that do not care) accept
     /// the choice and do nothing with it. The real `Station` implements it.
     public func setDStarVocoder(_ vocoder: DStarVocoder) throws {}
+
+    /// Same arrangement as `setDStarVocoder(_:)`.
+    public func setP25Vocoder(_ vocoder: P25Vocoder) throws {}
 }

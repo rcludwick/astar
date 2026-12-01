@@ -83,7 +83,9 @@ logic in the engine, so that replacement inherits it.
 just ci          # fmt + clippy + test + C-header drift.  Must be green.
 just xcframework # builds BOTH Swift xcframeworks — always both; a stale cache
                  # lies. Required once on a fresh checkout/worktree.
-just app         # build the macOS app        just run   # build + launch
+just app         # build the macOS app        just run   # build + launch (ad-hoc)
+just run-signed  # build + launch with the Developer ID, so the Keychain stops asking
+                 # (Rob's Mac: use this one; plain `just run` re-prompts every build)
 just app-test    # AstarCore SwiftPM tests    just dmg   # local .dmg
 just gui-linux / just gui-windows             # Iced client cross-checks
 just dstar-test  # hardware-free D-Star half
@@ -196,6 +198,36 @@ licence and the patent reasoning recorded in `LICENSE-EXCEPTIONS.md` — the
 `codec2` entry is the pattern. The ThumbDV path stays the default even where a
 software backend exists, wherever a stick can do the mode at all.
 
+**The vocals vocoder: experimental, unlicensed, source builds only** (Rob,
+2026-11-28). Gregg Wonderly's clean-room MBE vocoder (see
+`ci/vocals-overlay.sh`) can do D-Star and P25 Phase 1 receive, and
+`ASTAR_VOCALS=1 just run-signed` builds the macOS app with it; Settings →
+Vocoders then offers it for D-Star and turns P25's fixed row into a picker, so
+"P25 has no switch" holds only for builds without it. Its source has no
+licence, so nobody may redistribute it, and this is the invariant:
+**no committed file names or fetches it.** The manifests carry only an empty
+stub crate `vocals` (`crates/vocals-stub`); `ci/vocals-overlay.sh` swaps the
+real crate in at a pinned `rev` for one cargo run and restores `Cargo.lock`
+(which names the git source while a run is in progress). Only the overlay and
+`ci/guard-vocals.sh` may name the source. No release, DMG (`make-dmg.sh`
+refuses it), astar-server or astar-netrec set carries it. Its AMBE+2 `hr`
+half stays off (US8359197 above), the crate's paths appear only in
+`crates/astar-codec/src/vocals_backend.rs`, and the feature checks that need
+the network run under `just vocals-check`, never in `just ci`.
+`ci/guard-vocals.sh` enforces the rest. Its rule 7 is a plain text check:
+every line of `vocals_backend.rs` that names the crate must be
+`use vocals as _;`, a comment without a path in it, a log string, or code
+whose only references are full paths into the crate's `codec` module for
+`Encoder`, `Decoder`, `Mode::Dstar` and `Mode::Imbe` (no `use`, `type`, `as`
+or `extern` on that line). It does no stripping of strings or comments, so
+nothing hides behind a quote. The barrier that actually keeps AMBE+2 out is
+that the crate's `hr` feature is never turned on (rule 8 checks the
+`default-features = false` line as text in every `just ci`; rule 2 reads the
+resolved graph under `just vocals-check`): its half-rate modes still exist in
+the enum, but `Mode::is_enabled` is false for them and `Encoder::new` / `Decoder::new` return `None`, so they
+cannot be built. When Gregg licenses it, backlog
+`astar-vocals-ship` says what to relax.
+
 **Unchanged: never reference or vendor the software AMBE work from
 `rcludwick/ambe`.** That prohibition is about that specific effort and is not
 lifted by any of the above.
@@ -220,9 +252,11 @@ they can be offered back, and its `VENDORED.md` lists them.
 
 Beta releases are published (latest: `gh release list -R rcludwick/astar`, or
 the top of `CHANGELOG.md`): each is a Developer ID-signed, notarized, stapled
-`astar.dmg` on the public repo's releases page. It is **arm64 only** (a single slice, macOS
-13+) — there is no Intel and no universal build, so an Intel Mac still builds
-from source. There is still **no** Homebrew tap or cask and no App Store
+`astar.dmg` on the public repo's releases page (arm64, macOS 13+). Since
+0.1.26-beta the release also carries `astar-intel.dmg`, the same code built
+for x86_64 (Rob, 2026-11-29): `just dmg-intel` builds it on an Apple Silicon
+Mac, and `just publish-intel <version>` attaches it after `just publish`.
+There is no universal build. There is still **no** Homebrew tap or cask and no App Store
 listing. Do not write install instructions that imply otherwise.
 
 `just dmg` reproduces that image. It discovers a "Developer ID Application"

@@ -82,6 +82,7 @@ fn a_phrase_fed_into_the_parrot_by_a_second_client_reaches_the_audio_lane() {
         &P25Config {
             host: addr.to_string(),
             callsign: "KC0ABC".into(),
+            vocoder: astar_codec::p25::P25Vocoder::default(),
         },
         CallAudio {
             tx_frames: tx_rx,
@@ -166,5 +167,45 @@ fn a_phrase_fed_into_the_parrot_by_a_second_client_reaches_the_audio_lane() {
     assert!(!snap.encrypted);
 
     link.disconnect();
+    parrot.shutdown();
+}
+
+/// Vocals chosen for P25: in a build that has it the backend is `vocals`;
+/// in any other the link decodes with OP25 IMBE and says so, never silently.
+#[test]
+fn choosing_vocals_reports_the_backend_and_any_fallback_notice() {
+    use astar_codec::p25::{P25Vocoder, VOCALS_NOT_COMPILED_P25};
+
+    let r = Reflector::bind_parrot("127.0.0.1:0".parse().expect("v4")).expect("bind parrot");
+    let addr = r.local_addr();
+    let parrot = r.run();
+
+    let (rx_tx, _rx_rx) = channel::<RxFrame>();
+    let (_mic, tx_rx) = channel::<Vec<i16>>();
+    let link = P25Link::connect_with_audio(
+        &P25Config {
+            host: addr.to_string(),
+            callsign: "KC0ABC".into(),
+            vocoder: P25Vocoder::Vocals,
+        },
+        CallAudio {
+            tx_frames: tx_rx,
+            rx_frames: rx_tx,
+            preroll_lead: Arc::new(AtomicU32::new(0)),
+        },
+    )
+    .expect("connect");
+    let snap = link.snapshot();
+    if astar_codec::vocoder_choice::vocals_compiled() {
+        assert_eq!(snap.backend, Some("vocals"));
+        assert_eq!(snap.vocoder_notice, None);
+    } else {
+        assert_eq!(snap.backend, Some("software"));
+        assert_eq!(
+            snap.vocoder_notice.as_deref(),
+            Some(VOCALS_NOT_COMPILED_P25)
+        );
+    }
+    drop(link);
     parrot.shutdown();
 }
