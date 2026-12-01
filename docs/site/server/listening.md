@@ -4,28 +4,26 @@ icon: lucide/globe
 
 # The public page
 
-`astar-server` can serve a **public, read-only page** about the node: what
-it is linked to, who is talking, today's activity, with a live spectrum and
-level graph — and, if you turn it on, the **net's audio**, live. It runs on
-its own listener, separate from the [control port](control-api.md), and it
-can do nothing but show and play things. There is no button on it that
-changes the node.
+`astar-server` can serve a **public, read-only status page** showing active
+links, current talker, daily activity, a live spectrum and level meter, and
+optional **live net audio**. It runs on a dedicated listener separate from the
+[control port](control-api.md) and exposes no controls that modify node state.
 
-It is off until `[web] public_bind` is set in `node.toml`.
+It is disabled until `[web] public_bind` is set in `node.toml`.
 
 !!! info "Two listeners, two routers"
 
-    The control port (`[control] bind`, loopback by default) keeps every
-    route, including `POST /key`. The public bind runs a **separate** router
-    with a closed list of read-only `GET` routes. Every other path is `404`
-    there, whatever the method, so no admin route can be reached from it,
-    not even by mistake.
+    The control port (`[control] bind`, loopback by default) serves all routes,
+    including `POST /key`. The public listener runs a **separate** router with a
+    closed allowlist of read-only `GET` routes. Every other path returns `404`
+    regardless of HTTP method, so admin routes cannot be reached on the public
+    port.
 
 ## Turning it on
 
-The shortest setup uses [sslip.io](https://sslip.io), a public DNS service
-that answers `108-175-15-153.sslip.io` with `108.175.15.153`. It needs no
-DNS account at all:
+The fastest setup uses [sslip.io](https://sslip.io), a public DNS service that
+resolves `108-175-15-153.sslip.io` to `108.175.15.153` with no DNS account
+required:
 
 ```toml
 [web]
@@ -33,123 +31,113 @@ public_bind = "0.0.0.0:443"
 public_hostnames = ["108-175-15-153.sslip.io"]   # your IP, dots as dashes
 ```
 
-Open TCP ports **80 and 443** to the box. Port 80 answers Let's Encrypt's
-HTTP-01 check and redirects everything else to HTTPS. Then restart the
-node: it asks Let's Encrypt for a certificate, and the page is at
-`https://108-175-15-153.sslip.io/`.
+Open TCP ports **80 and 443** to the host. Port 80 answers Let's Encrypt HTTP-01
+challenges and redirects other requests to HTTPS. Restart the node to obtain a
+certificate; the page is then served at `https://108-175-15-153.sslip.io/`.
 
-With your own domain at Porkbun the node can do the DNS too. See
-[Porkbun](#porkbun) below.
+If you manage your own domain (for example at Porkbun), the node can also handle
+DNS and DNS-01 challenges; see [Porkbun](#porkbun).
 
 ## Live audio
 
-With `[stream] enabled = true`, the page gets a play button and the node
-serves two streams of the same audio:
+Setting `[stream] enabled = true` adds a play button to the page and serves two
+live streams of the same audio:
 
-| Stream | What it is | Delay |
+| Stream | Format | Delay |
 |---|---|---|
-| The page's player | Opus over a WebSocket (`/stream.ws`), decoded in the browser | about 0.4 s |
-| `/stream.mp3` | a plain MP3 stream: open it in VLC, a phone's audio app or a scanner app | about 6 s |
+| Page player | Opus over WebSocket (`/stream.ws`), decoded in the browser | ~0.4 s |
+| `/stream.mp3` | Standard MP3 stream for VLC, mobile audio players, or scanner apps | ~6 s |
 
 ```toml
 [stream]
 enabled = true
 ```
 
-**What is in it:** the audio the node receives from its links, mixed: every
-linked node and an M17 reflector it is monitoring. **What is never in it:**
-the node's own announcements, IDs and greetings, which are played to
-members privately, and anything in parrot mode. A parrot caller is making a
-private test, so there is no stream in parrot mode whatever `enabled`
-says, and none in handset mode either; the page says "No live audio in this
-mode", and the stream comes back on its own when the node returns to
+**Included audio:** the mixed audio received from all linked nodes and any
+monitored M17 reflector. **Excluded audio:** node announcements, IDs, greetings
+(played privately to members), and all audio in parrot or handset mode. In
+parrot or handset mode, the page shows "No live audio in this mode" regardless
+of `enabled`, and streaming resumes automatically when the node returns to
 bridge or conference mode.
 
-Silence keeps flowing, so players do not drop the stream between overs.
-`max_listeners` caps both streams together; past it a listener is told
-"Full, try again shortly". A listener whose connection stalls is dropped
-after 30 seconds, and its place is freed.
+Continuous silence is streamed between transmissions so clients stay connected.
+`max_listeners` caps both streams combined; excess clients receive "Full, try
+again shortly". Stalled listeners are dropped after 30 seconds to free their
+slot.
 
-**Browsers.** The low-delay player needs HTTPS and WebCodecs (current
-Chrome, Edge, Firefox and Safari). Without WebCodecs the page falls back to
-`/stream.mp3` by itself; if the server was built without MP3 it says "Live
-audio needs a newer browser" rather than failing silently. Browsers never
-autoplay: playing is always a click. Volume and mute are remembered per
-browser.
+**Browser requirements.** The low-delay Opus player requires HTTPS and WebCodecs
+(current Chrome, Edge, Firefox, and Safari). Without WebCodecs, the page falls
+back to `/stream.mp3`; if the binary was built without MP3 support, it displays
+"Live audio needs a newer browser". Audio never autoplays; playback requires a
+click. Volume and mute state persist per browser.
 
-`/stream.mp3` needs a server built with `stream-mp3` (the static release has
-it); the Opus player is in every build.
+`/stream.mp3` requires the `stream-mp3` build feature (included in the static
+release). The Opus player is included in all builds.
 
 ## Hostnames and `{node}`
 
-`public_hostnames` is the list of names the page answers to, and the names
-its certificate covers. A request for any other name, a bare IP address
-included, gets `421 Misdirected request`. That stops DNS rebinding. A
-request with no `Host` at all gets `400 Bad Request`.
+`public_hostnames` lists the hostnames the page accepts and the names covered by
+its TLS certificate. Requests for any other hostname (including a bare IP
+address) receive `421 Misdirected request` to prevent DNS rebinding. Requests
+with no `Host` header receive `400 Bad Request`.
 
-Any entry may contain `{node}`, which is replaced with this node's number,
-the `[register] node_id`. With a `[web.dns]` section, `public_hostnames`
-can be left out altogether. It then defaults to `{node}.<domain>`:
+Entries may include `{node}`, which expands to `[register] node_id`. When
+`[web.dns]` is configured, `public_hostnames` can be omitted and defaults to
+`{node}.<domain>`:
 
-| `node_id` | `[web.dns] domain` | `host` | The page answers to |
+| `node_id` | `[web.dns] domain` | `host` | Effective hostname |
 |---|---|---|---|
 | `69586` | `example.net` | *(default `{node}`)* | `69586.example.net` |
 | `69586` | `example.net` | `"radio{node}"` | `radio69586.example.net` |
 | `69586` | `example.net` | `""` | `example.net` |
 
-Names are compared in lower case, with a trailing dot and a port ignored.
-A template that uses `{node}` on a node with no `[register]` is refused at
-start-up with a message naming `[register]`. An IP address or a `*.`
-wildcard is refused too, because no certificate can be issued for it here.
+Hostnames are matched case-insensitively, ignoring trailing dots and ports.
+Using `{node}` without a `[register]` section causes a startup error naming
+`[register]`. IP addresses and `*.` wildcards are also rejected because
+certificates cannot be issued for them here.
 
 ## HTTPS
 
-Certificates come from **Let's Encrypt**, through an ACME client built into
-the server. There is no Caddy, nginx or certbot to run.
+Certificates are obtained from **Let's Encrypt** via a built-in ACME client,
+with no external Caddy, nginx, or certbot required.
 
-- The certificate and the ACME account key are kept in the state directory,
-  under `acme/`, with mode `0600`.
-- After a restart the stored certificate is served at once.
-- It renews 30 days before it expires. If a renewal fails, the old
-  certificate keeps serving and the node retries, backing off from a minute
-  to an hour.
-- A certificate Let's Encrypt has issued is never thrown away. If the state
-  directory will not take it, it is served anyway and only the save is
-  retried. If it will not load, the node waits six hours before ordering
-  another.
-- At most **three certificates a week** are ordered for the same hostnames,
-  which keeps well inside Let's Encrypt's limit of five. The count is kept
-  in `acme/issued.json`; when it is reached, the admin status page says when
-  the next order is allowed.
-- **Until the first certificate arrives**, the page is served over plain
-  HTTP, on both ports, and the reason is shown on the admin status page.
-  Browsers allow the low-delay audio player only over HTTPS.
-- Every response over HTTPS carries `Strict-Transport-Security:
-  max-age=31536000`, so a browser that has been here once goes straight to
-  HTTPS for a year. It covers the page's own names only, not your other
-  subdomains, and it is never sent over plain HTTP.
-- `acme_staging = true` uses Let's Encrypt's staging CA while you test. Its
-  certificates are not trusted by browsers, but its rate limits are generous.
+- Certificates and the ACME account key are stored under `acme/` in the state
+  directory with mode `0600`.
+- Stored certificates are served immediately after restart.
+- Renewal runs 30 days before expiration. If renewal fails, the existing
+  certificate continues serving while retries back off from 1 minute to 1 hour.
+- Issued certificates are never discarded. If saving to the state directory fails,
+  the certificate is still served while only the save is retried. If loading
+  fails, the node waits 6 hours before ordering another.
+- Issuance is capped at **three certificates per week** for the same hostnames
+  (within Let's Encrypt's limit of five), tracked in `acme/issued.json`. When
+  the cap is reached, the admin status page shows when the next order is
+  permitted.
+- **Before the first certificate arrives**, the page is served over plain HTTP
+  on both ports, with the pending status shown on the admin page. Browsers
+  enable the low-delay Opus player only over HTTPS.
+- HTTPS responses send `Strict-Transport-Security: max-age=31536000` for the
+  configured hostnames only (no `includeSubDomains`), and never over plain HTTP.
+- `acme_staging = true` uses Let's Encrypt's staging CA for testing (untrusted
+  by browsers, with higher rate limits).
 
-HTTPS needs a server built with the `public-tls` feature (the release
-build has it; `cargo build -p astar-server --features public-tls`). Without
-it, the public page is plain HTTP, and the node says so once at start-up.
+HTTPS requires a build with the `public-tls` feature (included in release
+builds, or `cargo build -p astar-server --features public-tls`). Without it, the
+public page runs over plain HTTP and logs a startup notice.
 
 ## DNS providers
 
-Two jobs can be handed to your DNS provider. **Dynamic DNS** keeps the DNS
-record for your page pointed at this box, even when its address changes.
-**DNS-01** is how the node proves to Let's Encrypt that it owns the name: it
-writes a short-lived DNS record instead of answering on port 80, so port 80
-is not needed at all.
+`[web.dns]` integrates with your DNS provider for two tasks: **Dynamic DNS**
+(keeping your page's A record pointed at this host's IPv4 address) and
+**DNS-01** certificate validation (writing a temporary TXT record instead of
+requiring port 80).
 
-`[web.dns]` names the provider that holds your zone (the domain you manage
-there). `provider` defaults to `"porkbun"`. Every provider is driven with
-an API credential that you create in the provider's own control panel:
+`provider` defaults to `"porkbun"`. Each provider uses an API credential created
+in the provider's control panel:
 
-| `provider` | What to create at the provider | Credential key | Environment variable | Build |
+| `provider` | Credential to create | Credential key | Environment variable | Build |
 |---|---|---|---|---|
-| `"porkbun"` (the default) | API key and secret API key, with the DNS permission | `porkbun_pk`, `porkbun_sk` | `PORKBUN_API_KEY`, `PORKBUN_SECRET_API_KEY` | any build with `public-tls` |
+| `"porkbun"` (default) | API key and secret API key with DNS permission | `porkbun_pk`, `porkbun_sk` | `PORKBUN_API_KEY`, `PORKBUN_SECRET_API_KEY` | any build with `public-tls` |
 | `"cloudflare"` | Cloudflare API token (Zone → DNS → Edit) | `dns:cloudflare` | `ASTAR_DNS_CLOUDFLARE_TOKEN` | release build only |
 | `"digitalocean"` | DigitalOcean personal access token | `dns:digitalocean` | `ASTAR_DNS_DIGITALOCEAN_TOKEN` | release build only |
 | `"desec"` | deSEC token | `dns:desec` | `ASTAR_DNS_DESEC_TOKEN` | release build only |
@@ -161,49 +149,45 @@ an API credential that you create in the provider's own control panel:
 | `"bunny"` | bunny.net API key | `dns:bunny` | `ASTAR_DNS_BUNNY_TOKEN` | release build only |
 | `"gcore"` | Gcore API token | `dns:gcore` | `ASTAR_DNS_GCORE_TOKEN` | release build only |
 
-Porkbun works in any build that has `public-tls`. The others need the
-release build, which carries the `dns-providers` feature; a build without it
-refuses to start with a message saying so. Porkbun is walked through first,
-then Cloudflare as an example of the rest.
+Porkbun works in any build with `public-tls`. All other providers require the
+`dns-providers` feature (included in release builds); builds without it fail at
+startup with an error stating so.
 
 ### Porkbun
 
-If your domain is registered at [Porkbun](https://porkbun.com), the node can
-keep its DNS record pointed at itself and prove its certificate through DNS-01.
+For domains registered at [Porkbun](https://porkbun.com), the node can update
+dynamic DNS and complete DNS-01 validation.
 
 #### 1. Turn on API access for the domain
 
-API keys work only on domains that are opted in. In Porkbun's
-**Domain Management**, open the domain's details and switch on **API
-Access**. Without it, every call fails with `API_ACCESS_DISABLED`, and the
-node's log says to turn this on.
+In Porkbun's **Domain Management**, open your domain's details and enable **API
+Access**. Without it, API calls fail with `API_ACCESS_DISABLED` and the node
+logs a reminder to enable it.
 
 #### 2. Create an API key
 
-At [porkbun.com/account/api](https://porkbun.com/account/api), create a key.
-Porkbun shows two values, once:
+Create a key at [porkbun.com/account/api](https://porkbun.com/account/api).
+Porkbun displays two values once:
 
-- the **API key**, starting `pk1_`;
-- the **secret API key**, starting `sk1_`.
+- **API key**, starting with `pk1_`
+- **secret API key**, starting with `sk1_`
 
-A key limited to the **DNS** permission and to this one domain is enough.
-Porkbun lets you restrict both when you create the key.
+Restrict the key to the **DNS** permission and this single domain when creating
+it.
 
 #### 3. Give the keys to the node
 
-They are credentials, so they go wherever your `[secrets] source` keeps
-them. They never go in `[web]`.
+Store the keys in your configured `[secrets] source`, never in `[web]`:
 
-| `[secrets] source` | Where the two keys go |
+| `[secrets] source` | Where to place the keys |
 |---|---|
 | `file` | `porkbun_pk` and `porkbun_sk` in `credentials.toml`, or **Public page → Porkbun API key** on the settings page |
-| `env` | the environment variables `PORKBUN_API_KEY` and `PORKBUN_SECRET_API_KEY` |
-| `config` | `porkbun_pk = "pk1_…"` and `porkbun_sk = "sk1_…"` under `[secrets]` in `node.toml`, kept mode `0600` |
+| `env` | `PORKBUN_API_KEY` and `PORKBUN_SECRET_API_KEY` environment variables |
+| `config` | `porkbun_pk = "pk1_…"` and `porkbun_sk = "sk1_…"` under `[secrets]` in `node.toml` (mode `0600`) |
 | `control` | `POST /secrets` with usernames `porkbun_pk` and `porkbun_sk` |
 
-The node reads them at start-up. They never appear in a log line, an error
-message, the status page or the settings page, which shows only whether
-each one is set.
+Keys are read at startup and never appear in logs, error messages, the status
+page, or the settings page (which shows presence only).
 
 #### 4. Configure `[web.dns]`
 
@@ -220,23 +204,22 @@ domain = "example.net"          # the zone registered at Porkbun
 ddns = true                     # keep 69586.example.net pointed here
 ```
 
-On start-up the node asks Porkbun for this box's public IPv4 address, then
-creates the A record for `69586.example.net` or corrects it. It checks
-again every `ddns_interval_secs`, and writes only when the address has
-changed. The log line says the name and the address, nothing else.
+At startup, the node queries Porkbun for this host's public IPv4 address and
+creates or updates the A record for `69586.example.net`. It rechecks every
+`ddns_interval_secs` and writes only when the address changes, logging only the
+hostname and IP address.
 
-For the certificate it writes a TXT record at
-`_acme-challenge.69586.example.net`. It then waits until Porkbun's own
-nameservers serve that record, because that is where Let's Encrypt will
-look, and only then asks for validation. The TXT record is always deleted
-afterwards, whether issuance succeeded or failed. A TXT record of your own
-at the same name is left alone.
+For TLS issuance, the node creates a TXT record at
+`_acme-challenge.69586.example.net`, waits until Porkbun's nameservers serve it,
+and then requests Let's Encrypt validation. The challenge TXT record is always
+deleted afterward regardless of outcome; any unrelated TXT records at the same
+name are left untouched.
 
 ### Cloudflare
 
-To see the same setup with a different provider, here is a zone at
-[Cloudflare](https://www.cloudflare.com). Create an API token with
-**Zone → DNS → Edit** permission for the one zone. Then set up `[web.dns]`:
+Example configuration for [Cloudflare](https://www.cloudflare.com). Create an
+API token with **Zone → DNS → Edit** permission for the zone, then configure
+`[web.dns]`:
 
 ```toml
 [web]
@@ -249,81 +232,73 @@ ddns = true
 ip_source = "https://ip.example.org/"   # any https URL that answers with your public IPv4
 ```
 
-Give the token to the node in any one of three ways. They are credentials,
-so none of them goes in `[web]`:
+Provide the token via one of three methods (never in `[web]`):
 
-* the environment variable `ASTAR_DNS_CLOUDFLARE_TOKEN`;
-* a line `"dns:cloudflare" = "…"` in `credentials.toml`;
-* `POST /secrets` on the control port, with the username `dns:cloudflare`.
+* Environment variable `ASTAR_DNS_CLOUDFLARE_TOKEN`
+* `"dns:cloudflare" = "…"` in `credentials.toml`
+* `POST /secrets` on the control port with username `dns:cloudflare`
 
-The other providers work the same way: the credential key and environment
-variable in the table above take the place of the Cloudflare ones. There is
-no field for these tokens on the settings page or inline in `node.toml`. The
-names are never accepted as an inbound IAX2 username, so a caller cannot use
-them to probe the store.
+All other non-Porkbun providers work identically using the credential key and
+environment variable from the table above. These tokens have no settings-page
+field and cannot be placed inline in `node.toml`. Their key names are never
+accepted as inbound IAX2 usernames.
 
-When the token is missing, the node logs it and reports it in its status,
-naming both the credential key and the environment variable, and does no DNS
-work. Each call to the provider gives up after 60 seconds and is reported like
-any other provider error. Errors from the provider are logged with the token
-removed.
+If a token is missing, the node logs it, reports both the credential key and
+environment variable in status, and skips DNS operations. Provider API calls
+time out after 60 seconds, and provider error messages are logged with the token
+stripped.
 
 ### Where the public address comes from
 
-Dynamic DNS needs this box's public IPv4 address, and `ip_source` says where
-to ask:
+Dynamic DNS requires this host's public IPv4 address, controlled by `ip_source`:
 
-* Absent, or `"provider"`: Porkbun's own `/ping`. Only Porkbun can tell the
-  node its own public address, so every other provider needs a URL.
-* An `https://` URL that replies with the address as plain text, for example
-  `ip_source = "https://ip.example.org/"`. Plain `http://` is refused, both
-  at start-up and when the URL redirects: the answer decides which address
-  your DNS record points at, so it must not be forgeable on the wire.
+* Absent or `"provider"`: uses Porkbun's `/ping` endpoint (Porkbun only).
+* An `https://` URL returning the plain-text IPv4 address (e.g.,
+  `ip_source = "https://ip.example.org/"`). Plain `http://` URLs and redirects
+  to `http://` are rejected so the DNS target cannot be forged in transit.
 
-A node that is not using `ddns` does not need `ip_source`. The node refuses
-to start on any other value, and on a non-Porkbun provider that has
-`ddns = true` or `ip_source = "provider"` without a URL.
+`ip_source` is not needed when `ddns = false`. Invalid values, or non-Porkbun
+providers with `ddns = true` or `ip_source = "provider"` without an `https://`
+URL, fail at startup.
 
 ### How long DNS-01 waits
 
-After writing the challenge record, the node waits until the record is
-visible before it asks Let's Encrypt to check. For Porkbun it asks Porkbun's
-nameservers directly. For the other providers it waits until the provider
-lists the record and then 60 more seconds, because the node does not yet look
-up those providers' nameservers. Issuance with them can therefore take a
-little longer.
+After writing the challenge TXT record, the node waits for propagation before
+notifying Let's Encrypt. For Porkbun, it queries Porkbun's authoritative
+nameservers directly. For other providers, it waits until the provider API lists
+the record plus an additional 60 seconds, so issuance takes slightly longer.
 
 ## Settings
 
 | Key | Default | Meaning |
 |---|---|---|
-| `[web] public_bind` | *(absent: no page)* | Address and port of the public page, e.g. `0.0.0.0:443`. |
-| `[web] public_hostnames` | `["{node}.<domain>"]` with `[web.dns]`, else none | Names the page answers to and the certificate covers. `{node}` is the node number. Required when there is no `[web.dns]`. |
-| `[web] acme_email` | *(none)* | Optional address for Let's Encrypt's expiry notices. |
+| `[web] public_bind` | *(absent: disabled)* | Address and port for the public page (e.g., `0.0.0.0:443`). |
+| `[web] public_hostnames` | `["{node}.<domain>"]` with `[web.dns]`, else none | Accepted hostnames and certificate SANs. `{node}` expands to the node number. Required when `[web.dns]` is absent. |
+| `[web] acme_email` | *(none)* | Optional email address for Let's Encrypt expiry notices. |
 | `[web] acme_staging` | `false` | Use Let's Encrypt's staging CA. |
-| `[web] acme_challenge` | `"dns-01"` with `[web.dns]`, else `"http-01"` | How ownership of the names is proved. |
-| `[web] acme_http_bind` | `"0.0.0.0:80"` under HTTP-01; none under DNS-01 | The port-80 listener: HTTP-01 answers and the redirect to HTTPS. Set it under DNS-01 to keep the redirect. |
-| `[web.dns] provider` | `"porkbun"` | The DNS provider; see [DNS providers](#dns-providers). Anything but `"porkbun"` needs the release build. |
-| `[web.dns] domain` | — | The zone registered at the provider. Every hostname must be in it. |
-| `[web.dns] host` | `"{node}"` | The subdomain of the default hostname. `""` is the domain itself. |
-| `[web.dns] ip_source` | `"provider"` | `"provider"` (Porkbun only) or an `https://` URL that returns this box's public IPv4. Every other provider needs the URL when `ddns` is on. |
-| `[web.dns] ddns` | `false` | Keep an A record for each hostname pointed at this box. |
-| `[web.dns] ddns_interval_secs` | `300` | How often to check the address. At least 60. |
-| `[web.dns] ttl` | `600` | TTL of the records the node writes. Porkbun's minimum is 600, and the node keeps 600 as the floor for every provider. |
-| `[stream] enabled` | `false` | Serve the live streams. Never in parrot or handset mode. |
-| `[stream] max_listeners` | `25` | Listeners across both streams together, 1–200. |
-| `[stream] mp3_kbps` | `32` | `/stream.mp3` bitrate: 8, 16, 24, 32, 40, 48 or 64. |
-| `[stream] opus_kbps` | `24` | The page player's Opus bitrate, 6–128. |
+| `[web] acme_challenge` | `"dns-01"` with `[web.dns]`, else `"http-01"` | ACME domain validation method. |
+| `[web] acme_http_bind` | `"0.0.0.0:80"` under HTTP-01; none under DNS-01 | Port-80 listener for HTTP-01 challenges and HTTPS redirects. Set explicitly under DNS-01 to keep HTTP-to-HTTPS redirects. |
+| `[web.dns] provider` | `"porkbun"` | DNS provider (see [DNS providers](#dns-providers)). Providers other than `"porkbun"` require the release build. |
+| `[web.dns] domain` | — | Zone registered at the provider. All configured hostnames must fall under this zone. |
+| `[web.dns] host` | `"{node}"` | Subdomain for the default hostname. `""` uses the apex domain. |
+| `[web.dns] ip_source` | `"provider"` | `"provider"` (Porkbun only) or an `https://` URL returning public IPv4. Required as a URL for non-Porkbun providers when `ddns = true`. |
+| `[web.dns] ddns` | `false` | Maintain an A record for each hostname pointing to this host. |
+| `[web.dns] ddns_interval_secs` | `300` | IP check interval in seconds (minimum 60). |
+| `[web.dns] ttl` | `600` | Record TTL in seconds. Minimum is 600 for all providers (matching Porkbun's floor). |
+| `[stream] enabled` | `false` | Enable live audio streams (inactive in parrot and handset modes). |
+| `[stream] max_listeners` | `25` | Combined listener cap across both streams (1–200). |
+| `[stream] mp3_kbps` | `32` | `/stream.mp3` bitrate: 8, 16, 24, 32, 40, 48, or 64. |
+| `[stream] opus_kbps` | `24` | WebSocket player Opus bitrate (6–128). |
 
 ## The admin link
 
-The page's **Admin** link opens `/admin`. On a node with sign-in (the
-release build) that is the sign-in page, and after it the admin pages under
-`/admin/`: see [Signing in](admin.md). Sign-in needs HTTPS, so until the
-certificate is issued the page says so (`localhost` is the exception).
+The page's **Admin** link opens `/admin`. On builds with sign-in (release
+builds), this opens the sign-in flow and then the admin pages under `/admin/`
+(see [Signing in](admin.md)). Sign-in requires HTTPS (except on `localhost`), so
+the page notes this until a certificate is issued.
 
-On a build without sign-in, or with `[web] admin_on_public = false`, `/admin`
-explains how to reach the admin pages through an SSH tunnel instead:
+On builds without sign-in, or when `[web] admin_on_public = false`, `/admin`
+displays instructions for reaching the control port over an SSH tunnel:
 
 ```bash
 ssh -L 8730:127.0.0.1:8730 you@your-node
@@ -333,53 +308,51 @@ Then open <http://localhost:8730>.
 
 ## A private page
 
-`[web] anonymous_status = false` makes the page, its status feed and both
-streams need a signed-in **listener** or admin: invite listeners from
-**Users & invites** with the *Listener* role. Someone who is not signed in
-is sent to sign-in and back. The page's scripts and stylesheets stay
-public; they say nothing about the node. On a page without sign-in, a
-private page is refused (503) rather than served openly.
+Setting `[web] anonymous_status = false` requires a signed-in **listener** or
+admin to view the page, event feed, or audio streams. Invite listeners from
+**Users & invites** with the *Listener* role. Unauthenticated requests redirect
+to sign-in and back. Static scripts and stylesheets remain public and contain no
+node data. On builds without sign-in, a private page returns `503` rather than
+serving openly.
 
-A stream opened on a private page stops within 5 seconds of its session
-ending, whether it was signed out, expired or its user removed.
+Active streams on a private page terminate within 5 seconds of session logout,
+expiration, or user removal.
 
 ## What the page never shows
 
-The public status is built field by field from a short allowlist: the node
-number, the mode, the linked nodes and reflectors with their direction and
-uptime, the current talker, the last 20 link and key events, today's totals
-(midnight to midnight UTC; a key under half a second counts there but stays
-out of the feed), the listener count, and whether the stream is live. It
-never contains an IP address, a port, a credential, the configuration,
-Discord details, or registration state.
+Public status is constructed from an explicit allowlist: node number, mode,
+linked nodes and reflectors with direction and uptime, current talker, last 20
+link and key events, daily totals (midnight-to-midnight UTC; keys under 0.5 s
+count toward totals but are omitted from the event feed), listener count, and
+whether the stream is live. It never exposes IP addresses, ports, credentials,
+configuration, Discord details, or registration state.
 
 ## Connection limits
 
-The public bind faces the whole internet, so no one client can hold it.
-These limits are built in; there are no settings for them.
+Because the public bind is internet-facing, fixed limits are enforced with no
+configuration keys:
 
-| Limit | Value | What happens past it |
+| Limit | Value | Behavior when exceeded |
 |---|---|---|
-| Time to send a request | 10 s, for the TLS handshake, the request and its body together | The connection is closed. Sending a byte at a time gains nothing |
-| Connections open at once | 1024 on the public bind; port 80 has its own 256 | A new connection is closed at once |
-| Connections from one address | 16 on each port | A new connection from that address is closed at once |
-| Streams from one address | 4: the audio streams and the event feeds together, enough for two tabs | `429 Too many streams open from your address` |
-| Event feeds open at once | 256, for every address together | `503 Full, try again shortly` |
+| Request read timeout | 10 s (TLS handshake, request headers, and body combined) | Connection closed. |
+| Total concurrent connections | 1024 on `public_bind`; 256 on port 80 | New connections closed immediately. |
+| Concurrent connections per address | 16 per port | New connections from that address closed immediately. |
+| Concurrent streams per address | 4 (audio streams and event feeds combined; enough for two tabs) | `429 Too many streams open from your address` |
+| Total concurrent event feeds | 256 across all addresses | `503 Full, try again shortly` |
 
-One address means one IPv4 address, or one IPv6 `/64`, since an IPv6 host
-is normally given a whole `/64`. Port 80 keeps its own pool, so a public
-bind full of connections never blocks Let's Encrypt's HTTP-01 check.
-With the default `max_listeners` of 25, no one address can take every
-audio slot; set `max_listeners` above 4 to keep it that way.
+Per-address limits group by IPv4 address or IPv6 `/64`. Port 80 uses a separate
+connection pool so public traffic cannot block Let's Encrypt HTTP-01 checks.
+With the default `max_listeners` of 25 (or any value above 4), no single address
+can exhaust all audio slots.
 
 ## Ports
 
-| Port | When | What |
+| Port | When active | Purpose |
 |---|---|---|
-| `public_bind` (443) | `[web] public_bind` is set | The page and the streams: HTTPS once a certificate exists, plain HTTP before |
-| `acme_http_bind` (80) | HTTP-01, or set explicitly | Let's Encrypt's check, and a redirect to HTTPS (the page itself before there is a certificate) |
+| `public_bind` (443) | `[web] public_bind` is set | Public page and streams (HTTPS once a certificate exists, plain HTTP beforehand). |
+| `acme_http_bind` (80) | Under HTTP-01, or set explicitly | Let's Encrypt HTTP-01 validation and redirect to HTTPS (serves the page before a certificate exists). |
 
-Binding ports below 1024 needs a privilege. The
-[systemd unit the server prints](../build/server.md#deploying-it-one-executable-one-config)
-grants exactly `CAP_NET_BIND_SERVICE`; in a rootless container, set
+Binding ports below 1024 requires privilege. The
+[systemd unit printed by the server](../build/server.md#deploying-it-one-executable-one-config)
+grants `CAP_NET_BIND_SERVICE`; in a rootless container, set
 `net.ipv4.ip_unprivileged_port_start=80` on the host instead.

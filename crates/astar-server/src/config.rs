@@ -1474,7 +1474,7 @@ pub fn check_dstar_vocoder(
     };
     match astar_station::DstarVocoder::parse(value) {
         None => Err(format!(
-            "vocoder.dstar: unknown value {value:?} (expected \"dongle\" or \"software\")"
+            "vocoder.dstar: unknown value {value:?} (expected \"dongle\", \"software\" or \"vocals\")"
         )),
         Some(astar_station::DstarVocoder::Software) if !software_compiled => Err(
             "vocoder.dstar: \"software\" needs an astar-server built with the dstar-soft-ambe feature, and this one was not; use \"dongle\", or rebuild with --features dstar-soft-ambe".to_string(),

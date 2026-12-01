@@ -108,7 +108,8 @@ public final class UserDefaultsVocoderTrustStore: VocoderTrustStore {
 // MARK: - D-Star vocoder choice
 
 /// Where D-Star's vocoder choice lives: `vocoder.dstar` in this Mac's
-/// preferences, `"dongle"` or `"software"` (the engine's own spelling).
+/// preferences, `"dongle"`, `"software"` or `"vocals"` (the engine's own
+/// spelling; `"vocals"` is real only in a build made with vocals).
 ///
 /// Machine-local, like the trust list: the whole `vocoder.` prefix is kept out
 /// of exported configs (`ConfigArchive.machineLocalPrefixes`), which is right
@@ -123,6 +124,21 @@ public enum DStarVocoderPreference {
     }
 
     public static func save(_ vocoder: DStarVocoder, _ defaults: UserDefaults = .standard) {
+        defaults.set(vocoder.rawValue, forKey: key)
+    }
+}
+
+/// Where P25's vocoder choice lives: `vocoder.p25`, `"op25"` or `"vocals"`.
+/// Machine-local like `vocoder.dstar` (the `vocoder.` prefix is never
+/// exported), and absent or unreadable reads as OP25, the default.
+public enum P25VocoderPreference {
+    public static let key = "vocoder.p25"
+
+    public static func load(_ defaults: UserDefaults = .standard) -> P25Vocoder {
+        defaults.string(forKey: key).flatMap(P25Vocoder.init(rawValue:)) ?? .op25
+    }
+
+    public static func save(_ vocoder: P25Vocoder, _ defaults: UserDefaults = .standard) {
         defaults.set(vocoder.rawValue, forKey: key)
     }
 }
@@ -147,6 +163,14 @@ public enum VocoderModeRow: String, CaseIterable, Identifiable, Sendable {
     /// Only D-Star's AMBE 3600×2400 is out of patent, so only D-Star may
     /// offer the software vocoder.
     public var allowsSoftwareVocoder: Bool { self == .dstar }
+
+    /// The picker label for the experimental vocoder, D-Star and P25 alike.
+    public static let vocalsLabel = "vocals (Gregg Wonderly, experimental)"
+    /// P25's default choice, in the picker a vocals build shows.
+    public static let p25Op25Label = "OP25 IMBE (default)"
+    /// The caption under a chosen vocals vocoder.
+    public static let vocalsCaption =
+        "vocals is experimental and is not bit-exact with a DVSI chip."
 
     /// Why a mode is dongle-only, shown beside it.
     public static let ambePlus2Reason =
@@ -230,8 +254,15 @@ public final class VocoderSettings: ObservableObject {
     /// P25 row says "Software (IMBE)" when it does, "Not in this build" when
     /// it does not.
     public let p25Compiled: Bool
+    /// Whether this build contains the experimental vocals vocoder. When it
+    /// does not, the pane is exactly the plain one: no extra D-Star option and
+    /// P25's fixed row.
+    public let vocalsCompiled: Bool
+    /// P25's vocoder: OP25's IMBE unless the operator chose vocals.
+    @Published public private(set) var p25Vocoder: P25Vocoder
     private let dstarDefaults: UserDefaults
     private let onDStarVocoderChanged: (DStarVocoder) -> Void
+    private let onP25VocoderChanged: (P25Vocoder) -> Void
 
     public init(
         store: VocoderTrustStore = UserDefaultsVocoderTrustStore(),
@@ -241,7 +272,9 @@ public final class VocoderSettings: ObservableObject {
         dstarDefaults: UserDefaults = .standard,
         softwareVocoderCompiled: Bool = Station.dstarSoftwareVocoderCompiled,
         p25Compiled: Bool = Station.p25Compiled,
-        onDStarVocoderChanged: @escaping (DStarVocoder) -> Void = { _ in }
+        onDStarVocoderChanged: @escaping (DStarVocoder) -> Void = { _ in },
+        vocalsCompiled: Bool = Station.vocalsCompiled,
+        onP25VocoderChanged: @escaping (P25Vocoder) -> Void = { _ in }
     ) {
         self.store = store
         self.enroller = enroller
@@ -253,6 +286,42 @@ public final class VocoderSettings: ObservableObject {
         self.p25Compiled = p25Compiled
         self.onDStarVocoderChanged = onDStarVocoderChanged
         self.dstarVocoder = DStarVocoderPreference.load(dstarDefaults)
+        self.vocalsCompiled = vocalsCompiled
+        self.onP25VocoderChanged = onP25VocoderChanged
+        self.p25Vocoder = P25VocoderPreference.load(dstarDefaults)
+    }
+
+    /// What D-Star's picker offers: vocals only in a build that has it.
+    public var dstarOptions: [DStarVocoder] {
+        vocalsCompiled ? [.dongle, .software, .vocals] : [.dongle, .software]
+    }
+
+    /// P25 is a picker only in a build with vocals; otherwise a fixed row.
+    public var p25ShowsPicker: Bool { vocalsCompiled && p25Compiled }
+    public var p25Options: [P25Vocoder] { [.op25, .vocals] }
+
+    /// Vocals is stored for D-Star, but this build cannot honour it (a
+    /// preference written by a build that had it). The picker keeps showing it,
+    /// unavailable; D-Star refuses to connect (the engine's VOCALS_NOT_COMPILED_DSTAR)
+    /// until the operator chooses another vocoder, and the caption says so.
+    public var vocalsChosenButMissing: Bool {
+        dstarVocoder == .vocals && !vocalsCompiled
+    }
+
+    /// Vocals is stored for P25, but this build cannot honour it (a preference
+    /// written by a build that had it). The fixed P25 row has no picker, so the
+    /// pane offers a button that sets the choice back to OP25.
+    public var p25ChosenButMissing: Bool {
+        p25Vocoder == .vocals && !vocalsCompiled
+    }
+
+    /// Choose P25's vocoder. Vocals is refused in a build without it.
+    public func setP25Vocoder(_ vocoder: P25Vocoder) {
+        guard vocoder != p25Vocoder else { return }
+        if vocoder == .vocals && !vocalsCompiled { return }
+        p25Vocoder = vocoder
+        P25VocoderPreference.save(vocoder, dstarDefaults)
+        onP25VocoderChanged(vocoder)
     }
 
     /// The software choice is stored, but this build cannot honour it (a
@@ -267,6 +336,7 @@ public final class VocoderSettings: ObservableObject {
     public func setDStarVocoder(_ vocoder: DStarVocoder) {
         guard vocoder != dstarVocoder else { return }
         if vocoder == .software && !softwareVocoderCompiled { return }
+        if vocoder == .vocals && !vocalsCompiled { return }
         dstarVocoder = vocoder
         DStarVocoderPreference.save(vocoder, dstarDefaults)
         onDStarVocoderChanged(vocoder)

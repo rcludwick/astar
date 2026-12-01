@@ -5,77 +5,70 @@ icon: lucide/database
 # Reflector data
 
 astar's reflector list comes from **hamcall-db**, a static JSON directory of
-digital-voice reflectors that needs no API token and no account. This page
-records where that data comes from, the attribution it carries, and how astar
-is designed to consume it.
+digital-voice reflectors that requires no API token or account. This page
+documents the data sources, required attribution, and how astar consumes the
+directory.
 
-!!! note "Where this stands"
+!!! note "Current status"
 
-    Everything under [Where the data comes from](#where-the-data-comes-from) is
-    live — the files are built nightly and served now, and anyone can fetch
-    them.
+    The endpoints under [Where the data comes from](#where-the-data-comes-from)
+    are live: the files are built nightly and publicly fetchable.
 
-    The macOS app reads the directory: it ships with a bundled snapshot, syncs
-    on its own cadence (with a sync button in Settings), keeps a cached copy on
-    disk, and resolves a reflector typed by name before any address parser
-    runs. D-Star and System Fusion — the networks the directory was built for
-    first — are both in the app, on a DVMEGA DVstick 30 or a ThumbDV / DV3000
-    dongle. Networks the app cannot dial yet (DMR) are listed and counted, not
-    hidden. astar-server carries its own small M17 snapshot, described below.
+    The macOS app ships with a bundled snapshot, syncs on its configured
+    schedule (with a manual sync button in Settings), caches the directory on
+    disk, and resolves reflector names before address parsers run. D-Star and
+    System Fusion are both supported in the app on a DVMEGA DVstick 30 or
+    ThumbDV / DV3000 dongle. Networks the app cannot yet dial (such as DMR) are
+    still listed and counted. `astar-server` carries its own small M17 snapshot,
+    described below.
 
 ## Where the data comes from
 
-hamcall-db aggregates the upstream reflector registries once, on a schedule, and
-publishes the result as files on a CDN:
+hamcall-db aggregates upstream reflector registries on a schedule and publishes
+static files on a CDN:
 
 | Endpoint | What it is |
 |---|---|
 | `https://rcludwick.github.io/hamcall-db/api/v1/reflectors.json` | Every reflector on every covered network. The primary endpoint. |
-| `https://rcludwick.github.io/hamcall-db/api/v1/reflectors/{network}.json` | One network on its own, so a client that only speaks D-Star need not re-download the rest to learn nothing changed. |
-| `https://rcludwick.github.io/hamcall-db/api/v1/index.json` | A manifest: which networks exist, how many rows each holds, how fresh they are. |
+| `https://rcludwick.github.io/hamcall-db/api/v1/reflectors/{network}.json` | A single network's reflectors, so a client that uses only one network does not need to download the full directory. |
+| `https://rcludwick.github.io/hamcall-db/api/v1/index.json` | Manifest listing available networks, row counts, and freshness timestamps. |
 
-Coverage today is **D-Star, M17, YSF, NXDN, P25 and URF**. astar implements two
-of those; the rest are listed because the directory is not astar-specific, and
-because a network astar cannot dial is still information worth showing rather
-than hiding.
+Current coverage includes **D-Star, M17, YSF, NXDN, P25, and URF**. The
+directory is not astar-specific, so networks astar does not dial are still
+included rather than filtered out.
 
-The point of the arrangement is that the credential stays upstream. The
-registries these files are built from want an API token and a registered
-account; a client that spoke to them directly would have to ship one, which is
-exactly what their terms forbid. Fetching a static file instead means **astar
-needs no token, no account, and no per-user registration** — and that a fetch
-cannot be rate-limited, and works from a cached copy when the network does not.
+Keeping API credentials upstream means clients do not embed registry tokens
+(which upstream terms prohibit). Fetching static files allows **astar to operate
+with no token, no account, and no per-user registration**, avoids rate limiting,
+and works from a local cache when offline.
 
 ## Attribution
 
-The directory is licensed **CC BY 4.0**, which makes attribution a condition of
-use rather than a courtesy. Both lines below are required wherever astar
-presents the data, and are surfaced in the app rather than buried in a
-repository file:
+The directory is licensed **CC BY 4.0**, which requires attribution. Both lines
+below must appear wherever astar presents the data and are displayed directly in
+the app:
 
 > Reflector data provided by DVRef — <https://dvref.com/>
 
 > XLX reflector data from the XLX registry maintained by Luc Engelmann, LX1IQ
 
-DVRef covers M17, YSF, NXDN, P25, URF and XRF; the XLX registry is the source of
-record for D-Star, where it lists an order of magnitude more reflectors than any
-other public directory.
+DVRef covers M17, YSF, NXDN, P25, URF, and XRF; the XLX registry is the primary
+source for D-Star reflectors.
 
 ## The node's bundled M17 snapshot
 
-`astar-server` carries its own small, dated copy of the M17 part of this
-directory in `crates/astar-server/data/m17-reflectors.json`. It is compiled
-into the binary and is used only when the operator writes
-`directory = "bundled"` in the node's `[m17]` section (see
-[Configuration](../server/configuration.md)). That lets `/dial m17` resolve a
-reflector by name without the node ever fetching anything.
-`ci/fetch-m17-reflectors.sh` regenerates it from the primary endpoint above,
-and each row is reduced to its name, host, port and module list.
+`astar-server` bundles a dated copy of the M17 section of this directory at
+`crates/astar-server/data/m17-reflectors.json`. It is compiled into the binary
+and used only when `directory = "bundled"` is set under `[m17]` in `node.toml`
+(see [Configuration](../server/configuration.md)), allowing `/dial m17` to
+resolve reflector names without network fetches. `ci/fetch-m17-reflectors.sh`
+regenerates this file from the primary endpoint, keeping only each reflector's
+name, host, port, and module list.
 
-The file carries the directory's licence, its source URL and its attribution
-text verbatim. While a monitor is up, the node's `GET /status` reports the
-snapshot's date as `m17.directory_generated`. M17 rows come from DVRef, so the
-line that applies is:
+The file retains the directory's license, source URL, and attribution text
+verbatim. While a monitor is active, `GET /status` reports the snapshot date in
+`m17.directory_generated`. Because M17 rows come from DVRef, the applicable
+attribution is:
 
 > Reflector data provided by DVRef — <https://dvref.com/>
 
@@ -83,29 +76,23 @@ line that applies is:
 
 !!! info "Planned — see `docs/app/design/reflector-directory.md` in the repository for the full design"
 
-    None of this is implemented. It is written down here so the data's
-    obligations and refresh policy are on record before the code exists rather
-    than after.
+    This section records the directory's refresh policy and design constraints.
 
-**Caching and refresh.** Every file carries a `client_refresh_days` field —
-currently **7**. astar is designed to cache the directory for that long and to
-treat the number as data rather than a compiled-in constant: if the publisher
-changes the cadence, clients follow without a release. A manual **Sync now**
-button will exist for the impatient case, which is precisely why the automatic
-schedule never needs loosening — **astar will not poll more often than
-`client_refresh_days` says**. Reflector addresses move on a scale of weeks;
-nightly polling from every install would cost a volunteer-run service bandwidth
-and buy nothing.
+**Caching and refresh.** Each file carries a `client_refresh_days` field
+(currently **7**). Clients cache the directory for that interval and read the
+value from the data rather than hard-coding it, so publisher cadence changes take
+effect without a client release. A manual **Sync now** button handles immediate
+refreshes; automatic sync **never polls more frequently than
+`client_refresh_days`**. Reflector addresses change infrequently, so limiting
+polling avoids unnecessary bandwidth on volunteer-run infrastructure.
 
-Refreshes will be conditional requests, so an unchanged directory costs a `304`
-rather than a download, and a failed sync will keep the last good copy instead
-of emptying the list.
+Refreshes use conditional HTTP requests so an unchanged directory returns `304`
+without re-downloading, and a failed sync preserves the last valid cached copy.
 
-**Dialling and browsing.** The directory is what will let a reflector be reached
-by name — resolving it to a host, port and callsign locally, with no network
-round-trip at dial time — and what will back a searchable reflector list in the
-client.
+**Dialing and browsing.** The directory resolves reflector names to host, port,
+and callsign locally with no network round-trip at dial time, and backs the
+searchable reflector list in the client.
 
-**What it does not change.** The directory only resolves names to addresses.
-Connecting and keying remain deliberate manual actions, as described in
-[On-air safety](safety.md); nothing here dials anything on its own.
+**Safety boundary.** The directory only resolves names to addresses. Connecting
+and keying remain manual operator actions as described in
+[On-air safety](safety.md); nothing dials automatically.

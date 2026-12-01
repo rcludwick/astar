@@ -572,6 +572,8 @@ pub struct ConsoleSession {
     /// default, or the software one. D-Star only — YSF, NXDN and DMR have no
     /// such field and are always hardware.
     dstar_vocoder: astar_codec::vocoder_choice::DstarVocoder,
+    /// P25's vocoder choice, read by every later P25 connect.
+    p25_vocoder: astar_codec::vocoder_choice::P25Vocoder,
     /// The recording taps, held here rather than on any one session or
     /// engine, so a session adopted while recording picks the frame tap up
     /// and an engine built later gets heard/sent on its router. See
@@ -685,6 +687,7 @@ impl ConsoleSession {
             dtmf_digits: Vec::new(),
             vocoder_trust: astar_codec::vocoder_trust::VocoderTrust::default(),
             dstar_vocoder: astar_codec::vocoder_choice::DstarVocoder::Dongle,
+            p25_vocoder: astar_codec::vocoder_choice::P25Vocoder::default(),
             record_taps: RecordTaps::default(),
             sstv_tap: None,
             shrink_hold: Arc::new(AtomicBool::new(false)),
@@ -1079,6 +1082,19 @@ impl ConsoleSession {
     #[must_use]
     pub fn dstar_vocoder(&self) -> astar_codec::vocoder_choice::DstarVocoder {
         self.dstar_vocoder
+    }
+
+    /// Choose P25's vocoder for every later P25 connect. A live link keeps
+    /// the vocoder it opened. P25 Phase 1 only: the choice is OP25 IMBE or
+    /// the experimental vocals vocoder.
+    pub fn set_p25_vocoder(&mut self, vocoder: astar_codec::vocoder_choice::P25Vocoder) {
+        self.p25_vocoder = vocoder;
+    }
+
+    /// The current P25 vocoder choice.
+    #[must_use]
+    pub fn p25_vocoder(&self) -> astar_codec::vocoder_choice::P25Vocoder {
+        self.p25_vocoder
     }
 
     /// Select the primary-link transport (iax-5bbd; the session-level mirror
@@ -5865,6 +5881,10 @@ pub fn dstar_available_with(
         return cfg!(feature = "dstar")
             && astar_codec::vocoder_choice::software_dstar_vocoder_compiled();
     }
+    if vocoder == astar_codec::vocoder_choice::DstarVocoder::Vocals {
+        // Opens no port either; never the dongle's answer.
+        return cfg!(feature = "dstar") && astar_codec::vocoder_choice::vocals_compiled();
+    }
     #[cfg(feature = "dstar")]
     {
         thumbdv_available_cached(trust)
@@ -7435,6 +7455,7 @@ mod tests {
             &P25Config {
                 host: addr.to_string(),
                 callsign: "N0CALL".to_string(),
+                vocoder: astar_codec::vocoder_choice::P25Vocoder::default(),
             },
             audio,
         )

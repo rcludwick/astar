@@ -228,13 +228,7 @@ fn run(cli: Cli) -> Result<(), String> {
             let stop = stop_on_signal()?;
             // Held until `run` returns. A port that will not bind costs the
             // pages, not the recording.
-            let _pages = match web::serve_local(&cfg) {
-                Ok(server) => server,
-                Err(e) => {
-                    tracing::error!("cannot serve the recordings pages on {}: {e}", cfg.web.bind);
-                    None
-                }
-            };
+            let _pages = web::serve_local_or_log(&cfg);
             let make = |net: &NetCfg| -> Made { daemon::station_adapter(&cfg, net) };
             daemon::run(&cfg, ff, &live, &RealClock, &stop, &make).map_err(|e| e.to_string())
         }
@@ -261,6 +255,8 @@ fn run(cli: Cli) -> Result<(), String> {
                 return Err("--for must be longer than zero".to_string());
             }
             let stop = stop_on_signal()?;
+            // As in `run`: the pages are up while the net records.
+            let _pages = web::serve_local_or_log(&cfg);
             let make = |n: &NetCfg| -> Made { daemon::station_adapter(&cfg, n) };
             daemon::record_now(&cfg, &live, &net, length, &RealClock, &stop, &make)
                 .map(|_| ())

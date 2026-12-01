@@ -140,6 +140,9 @@ struct AstarApp: App {
             // session read the same stored choice at launch.
             onDStarVocoderChanged: { [weak self] vocoder in
                 self?.session.applyDStarVocoder(vocoder)
+            },
+            onP25VocoderChanged: { [weak self] vocoder in
+                self?.session.applyP25Vocoder(vocoder)
             })
         private var statusController: StatusItemController?
         // Posts VoiceOver announcements for call-session events (astar-b167,

@@ -26,6 +26,8 @@
 
 pub use imbe_vocoder::ImbeEncoder;
 
+pub use crate::vocoder_choice::{P25Vocoder, VOCALS_NOT_COMPILED_P25};
+
 /// Bytes in one IMBE frame on the wire (88 bits).
 pub const FRAME_BYTES: usize = imbe_vocoder::FRAME_BYTES;
 
@@ -100,7 +102,7 @@ impl ImbeVoice for SoftImbe {
 }
 
 /// One sample with [`RX_TRIM_DB`] applied, saturating at the `i16` range.
-fn trim(s: i16) -> i16 {
+pub(crate) fn trim(s: i16) -> i16 {
     // `as` saturates a float to the integer's range rather than wrapping.
     #[allow(clippy::cast_possible_truncation)]
     let out = (f32::from(s) * RX_TRIM_GAIN).round() as i16;
@@ -110,7 +112,35 @@ fn trim(s: i16) -> i16 {
 /// Opens the P25 decoder. Always the software one: P25 has no dongle path.
 #[must_use]
 pub fn open_imbe() -> Box<dyn ImbeVoice> {
-    Box::new(SoftImbe::new())
+    open_imbe_for(P25Vocoder::Op25).0
+}
+
+/// Opens the P25 decoder `choice` names: the decoder, its backend label
+/// (`"software"` for OP25, `"vocals"`), and a notice when the choice could
+/// not be honoured. Vocals chosen in a build without it falls back to OP25
+/// and says so in the notice; nothing is silent. (The same fallback and
+/// wording cover the unlikely case of a vocals build whose `Decoder::new`
+/// returns `None`: the notice then says "isn't in this build" for a decoder
+/// that failed to start, which is close enough for a case that does not
+/// arise.)
+#[must_use]
+pub fn open_imbe_for(
+    choice: P25Vocoder,
+) -> (Box<dyn ImbeVoice>, &'static str, Option<&'static str>) {
+    match choice {
+        P25Vocoder::Op25 => (Box::new(SoftImbe::new()), BACKEND, None),
+        P25Vocoder::Vocals => {
+            #[cfg(astar_vocals)]
+            if let Some(v) = crate::vocals_backend::VocalsImbe::new() {
+                return (Box::new(v), "vocals", None);
+            }
+            (
+                Box::new(SoftImbe::new()),
+                BACKEND,
+                Some(VOCALS_NOT_COMPILED_P25),
+            )
+        }
+    }
 }
 
 #[cfg(test)]
@@ -203,5 +233,27 @@ mod tests {
         for _ in 0..5 {
             assert_eq!(used.decode(&NULL_FRAME), fresh.decode(&NULL_FRAME));
         }
+    }
+
+    #[cfg(not(astar_vocals))]
+    #[test]
+    fn vocals_p25_falls_back_to_op25_and_says_so() {
+        let (mut d, label, notice) = open_imbe_for(P25Vocoder::Vocals);
+        assert_eq!(label, "software");
+        assert_eq!(notice, Some(VOCALS_NOT_COMPILED_P25));
+        assert_eq!(d.decode(&NULL_FRAME), SoftImbe::new().decode(&NULL_FRAME));
+    }
+
+    #[test]
+    fn op25_choice_has_no_notice() {
+        let (_, label, notice) = open_imbe_for(P25Vocoder::Op25);
+        assert_eq!((label, notice), ("software", None));
+    }
+
+    #[cfg(astar_vocals)]
+    #[test]
+    fn vocals_p25_opens_vocals_when_compiled() {
+        let (_, label, notice) = open_imbe_for(P25Vocoder::Vocals);
+        assert_eq!((label, notice), ("vocals", None));
     }
 }

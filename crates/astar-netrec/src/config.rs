@@ -563,7 +563,7 @@ pub fn from_toml_str(s: &str) -> Result<Config, ConfigError> {
         None => DstarVocoder::default(),
         Some(v) => DstarVocoder::parse(&v).ok_or_else(|| {
             invalid(format!(
-                "[vocoder] dstar: {v:?} is not \"dongle\" or \"software\""
+                "[vocoder] dstar: {v:?} is not \"dongle\", \"software\" or \"vocals\""
             ))
         })?,
     };

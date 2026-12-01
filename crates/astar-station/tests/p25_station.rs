@@ -155,6 +155,48 @@ mod live {
         refl.shutdown();
     }
 
+    /// A vocoder change applies to the next session only: the live link
+    /// keeps the backend it opened with, the reconnect picks up the choice.
+    #[test]
+    fn changing_p25_vocoder_applies_to_the_next_session_only() {
+        use astar_station::P25Vocoder;
+        let (refl, addr) = reflector();
+        let st = test_station();
+        assert_eq!(st.p25_vocoder(), P25Vocoder::Op25);
+        st.p25_connect(&addr.to_string(), "N0CALL")
+            .expect("connect");
+        let before = st.p25_state().expect("live");
+        assert_eq!(before.backend, Some("software"));
+        assert_eq!(before.vocoder_notice, None);
+
+        st.set_p25_vocoder(P25Vocoder::Vocals);
+        assert_eq!(st.p25_vocoder(), P25Vocoder::Vocals);
+        let still = st.p25_state().expect("live");
+        assert_eq!(
+            still.backend, before.backend,
+            "the live session is unchanged"
+        );
+        assert_eq!(still.vocoder_notice, None);
+
+        st.p25_disconnect();
+        st.p25_connect(&addr.to_string(), "N0CALL")
+            .expect("reconnect");
+        let after = st.p25_state().expect("live");
+        if astar_station::vocals_compiled() {
+            assert_eq!(after.backend, Some("vocals"));
+            assert_eq!(after.vocoder_notice, None);
+        } else {
+            // A plain build says so and falls back to OP25, never silently.
+            assert_eq!(after.backend, Some("software"));
+            assert!(
+                after.vocoder_notice.is_some(),
+                "the fallback must be announced"
+            );
+        }
+        st.p25_disconnect();
+        refl.shutdown();
+    }
+
     #[test]
     fn a_bare_host_gets_port_41000() {
         // Polls go to 127.0.0.1:41000 only; with nothing listening there the

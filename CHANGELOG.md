@@ -13,6 +13,27 @@ pre-release to the patch number, which sorts wrongly: `0.1.10beta` is newer
 than `0.1.9beta` and a string comparison says the opposite. Shipped versions
 are left as they were spelled.
 
+## 0.1.27-beta — 2026-11-30
+
+A second Bluetooth PTT button, and a download for Intel Macs.
+
+### Added
+
+- **The Pryme PTT-Z Bluetooth button.** astar now reads the button on a
+  Pryme PTT-Z as well as the Inrico B02PTT. Choose **Pryme PTT-Z** under
+  **PTT** in Quick settings' Station card. Press to transmit and release
+  to stop, just like the Spacebar, and the on-screen button, Space and VOX
+  keep working alongside it. The Pryme is only a button, with no
+  microphone or speaker, so your audio devices stay as they are. See
+  [Bluetooth PTT button](https://rcludwick.github.io/astar/macos/bluetooth-ptt/).
+- **An Intel build.** Each release now has `astar-intel.dmg` next to
+  `astar.dmg`, the same version built for Intel Macs, signed and notarized
+  in the same way. `astar.dmg` remains the one for Apple silicon.
+- **`astar-netrec now` serves the recordings page while it records.** With
+  `[web] local = true`, a net you record by hand can be watched at
+  `http://127.0.0.1:8050/nets/` as it comes in, as it already could under
+  `run`. The page closes when `now` finishes.
+
 ## 0.1.26-beta — 2026-11-27
 
 Dial an AllStarLink node at an address you choose, for the node that

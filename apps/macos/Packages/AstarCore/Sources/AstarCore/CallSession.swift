@@ -549,6 +549,15 @@ public final class CallSession: ObservableObject {
     /// only through `applyDStarVocoder(_:)`. D-Star only.
     @Published public private(set) var dstarVocoder: DStarVocoder
 
+    /// Which vocoder P25 uses (Settings → Vocoders), as last handed to the
+    /// station: OP25's IMBE unless the operator chose vocals. Read from
+    /// `P25VocoderPreference` at init; changed only through `applyP25Vocoder(_:)`.
+    @Published public private(set) var p25Vocoder: P25Vocoder
+
+    /// The engine's sentence when the chosen P25 vocoder could not be used and
+    /// the live link fell back to OP25; `nil` otherwise and with no link.
+    @Published public private(set) var p25VocoderNotice: String?
+
     /// Mic voice compression (dynamics) is engaged. Mirrors the station; toggled
     /// from the dialing page. Persisted via the audio store.
     @Published public private(set) var compression = false
@@ -1375,6 +1384,7 @@ public final class CallSession: ObservableObject {
         self.brandmeisterConsent = userDefaults.bool(forKey: Self.brandmeisterConsentKey)
         self.vocoderSerials = UserDefaultsVocoderTrustStore(userDefaults).serials()
         self.dstarVocoder = DStarVocoderPreference.load(userDefaults)
+        self.p25Vocoder = P25VocoderPreference.load(userDefaults)
         // EchoLink's own callsign, falling back to the operator's when none is
         // saved yet. Absent `autoLogin` reads false, the only safe direction.
         let storedEchoLinkCallsign = userDefaults.string(forKey: Self.echolinkCallsignKey) ?? ""
@@ -1385,6 +1395,7 @@ public final class CallSession: ObservableObject {
         // The station is built with the trust list in its config; the D-Star
         // vocoder choice is a setter, so hand it over here.
         try? station.setDStarVocoder(dstarVocoder)
+        try? station.setP25Vocoder(p25Vocoder)
         // SSTV decoding starts at launch, on by default, off the main thread.
         configureSstv()
     }
@@ -1410,6 +1421,17 @@ public final class CallSession: ObservableObject {
             try station.setDStarVocoder(vocoder)
         } catch {
             NSLog("[astar] setDStarVocoder failed: %@", String(describing: error))
+        }
+    }
+
+    /// Hand the station P25's vocoder choice (Settings → Vocoders). A live
+    /// link keeps the vocoder it opened; the next P25 connect sees the new one.
+    public func applyP25Vocoder(_ vocoder: P25Vocoder) {
+        p25Vocoder = vocoder
+        do {
+            try station.setP25Vocoder(vocoder)
+        } catch {
+            NSLog("[astar] setP25Vocoder failed: %@", String(describing: error))
         }
     }
 
@@ -1568,6 +1590,7 @@ public final class CallSession: ObservableObject {
         // credential save can never quietly forget the operator's sticks.
         try? station.setVocoderTrust(vocoderSerials)
         try? station.setDStarVocoder(dstarVocoder)
+        try? station.setP25Vocoder(p25Vocoder)
         // And a new engine numbers its pictures from scratch with the
         // decoder off: forget the old one's numbers and context, and
         // configure this one.
@@ -1730,6 +1753,9 @@ public final class CallSession: ObservableObject {
                     p25LastOverEncrypted = false
                 }
                 if p25Link != state?.link { p25Link = state?.link }
+                if p25VocoderNotice != state?.vocoderNotice {
+                    p25VocoderNotice = state?.vocoderNotice
+                }
             } else if p25Link != nil || p25LastHeard != nil || p25Receiving || p25Encrypted {
                 clearP25State()
             }
@@ -3587,6 +3613,7 @@ public final class CallSession: ObservableObject {
         p25Encrypted = false
         p25LastOverEncrypted = false
         p25Link = nil
+        if p25VocoderNotice != nil { p25VocoderNotice = nil }
         if p25Talkgroup != nil { p25Talkgroup = nil }
         if !heardHistory.isEmpty { heardHistory = [] }
         refreshLastHeard()

@@ -110,6 +110,12 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+# The experimental vocals vocoder has no licence for redistribution, so a
+# release never builds with it (make-dmg.sh refuses such a library too).
+if [ "${ASTAR_VOCALS:-0}" = "1" ]; then
+  die "ASTAR_VOCALS=1 is set. vocals has no licence for redistribution yet; unset it and rebuild with plain just xcframework before a release."
+fi
+
 [ -n "$VERSION" ] || {
   usage >&2
   die "no version given"

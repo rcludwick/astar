@@ -4,41 +4,37 @@ icon: lucide/globe
 
 # EchoLink
 
-EchoLink is a network that lets licensed amateurs talk to each other over the
-internet. Every station on it, whether a person at a computer, a radio link
-or a conference server, has a callsign and a **node number**, and the
-stations signed in at any moment are listed in EchoLink's **directory**.
+EchoLink connects licensed amateur radio operators over the internet. Each
+station (computer client, radio link, or conference server) has a callsign and a
+**node number**, and active stations are listed in EchoLink's **directory**.
 
-astar-server can sign in to that directory as a node and call EchoLink
-stations into its conference. A station you dial this way becomes one more
-member of the conference, alongside the AllStar links and the handsets:
+`astar-server` can sign in to that directory as a node and dial EchoLink
+stations into its conference alongside AllStar links and handsets:
 
-* it **hears the conference**, minus its own audio, the same mix every other
-  member hears;
-* the conference **hears it**: what the station says is mixed in for
-  everyone else.
+* The EchoLink station **hears the conference** (mix-minus, excluding its own
+  audio).
+* The conference **hears the EchoLink station**, mixed in for all other members.
 
-Several EchoLink stations can be connected at once. Calls only go one way:
-the node calls stations, and a station that calls the node is ignored.
+Multiple EchoLink stations can be connected simultaneously. Calls are outbound
+only: the node dials stations, and inbound EchoLink calls are ignored.
 
-The EchoLink leg is built into every astar-server, but it does nothing until
-`node.toml` has an `[echolink]` section. A node without one never contacts
-EchoLink at all.
+EchoLink support is compiled into every `astar-server` binary but remains
+inactive unless `node.toml` contains an `[echolink]` section.
 
 ## Before you start: a `-L` or `-R` callsign
 
-EchoLink gives nodes their own callsigns. A node's callsign is yours with
-**`-L`** on the end for a simplex link (a radio on one frequency), or
-**`-R`** for a repeater. EchoLink treats each one as a separate callsign that
-has to be registered and validated on its own, even if your plain callsign is
-already validated. Register it by signing in once with EchoLink's own
-software as the `-L` or `-R` callsign, then validate it on EchoLink's
-[validation page](https://www.echolink.org/validation/). The
-[app's EchoLink page](../macos/echolink.md#before-you-start-register-and-validate-your-callsign)
-walks through both steps. astar never registers or validates anything.
+EchoLink requires a suffixed callsign for nodes: **`-L`** for a simplex link
+or **`-R`** for a repeater. EchoLink treats each suffixed callsign as a separate
+account that must be registered and validated independently, even if your base
+callsign is already validated. Register it by signing in once with official
+EchoLink software using the `-L` or `-R` callsign, then complete validation on
+EchoLink's [validation page](https://www.echolink.org/validation/). See the
+[macOS app EchoLink guide](../macos/echolink.md#before-you-start-register-and-validate-your-callsign)
+for step-by-step instructions. `astar` does not perform registration or
+validation.
 
-EchoLink sends the password across the internet unencrypted, so give the
-node's callsign a password you use nowhere else.
+EchoLink transmits passwords unencrypted, so use a unique password for the
+node's callsign.
 
 ## The `[echolink]` section
 
@@ -52,138 +48,128 @@ location = "Anytown, ST"
 
 | Key | Default | Meaning |
 |---|---|---|
-| `callsign` | required | The node's EchoLink callsign. It must end in `-L` or `-R`, and it is uppercased when the file loads. Without a suffix the node refuses to start: `echolink.callsign: "KX7ABC" has no -L or -R suffix; EchoLink requires one for a node`. |
-| `servers` | the four above | EchoLink's directory servers, tried in turn. If one does not answer, the node moves to the next, waiting a little longer between tries, up to ten minutes. An empty list is refused: `echolink.servers: at least one server is needed`. |
-| `location` | `""` | A short line other stations see beside your callsign in the directory, such as your town. |
+| `callsign` | required | Node's EchoLink callsign. Must end in `-L` or `-R`; uppercased on load. Missing suffixes fail startup with `echolink.callsign: "KX7ABC" has no -L or -R suffix; EchoLink requires one for a node`. |
+| `servers` | the four above | Directory servers tried in order, backing off up to 10 minutes on failure. An empty list fails startup with `echolink.servers: at least one server is needed`. |
+| `location` | `""` | Short description displayed beside your callsign in the directory (e.g., city/state). |
 
-Any other key in the section is a start-up error, so a typo cannot pass
-silently. `deploy/node.toml.example` carries the same section, commented out.
+Unknown keys in `[echolink]` cause a startup error. `deploy/node.toml.example`
+contains a commented-out template for this section.
 
 ## The password
 
-The password is a **secret**, so it never goes in `node.toml` and never
-appears on the settings page. The node keeps it under the name
-`echolink:<CALL>`, where `<CALL>` is the callsign from the section, for
-example `echolink:KX7ABC-L`. There are three ways to give it to the node:
+The password is a **secret**: it never goes in `node.toml` and never appears on
+the settings page. It is stored under the key `echolink:<CALL>`, where `<CALL>`
+is the configured callsign (for example `echolink:KX7ABC-L`). Provide it in one
+of three ways:
 
-* **The environment.** Set `ASTAR_ECHOLINK_PASSWORD` before the node starts.
-  It works under any `[secrets] source`.
-* **The credentials file.** Add a line to `credentials.toml`:
+* **Environment variable:** set `ASTAR_ECHOLINK_PASSWORD` before startup (works
+  under any `[secrets] source`).
+* **Credentials file:** add a line to `credentials.toml`:
 
     ```toml
     "echolink:KX7ABC-L" = "…"
     ```
 
-* **The control port**, while the node runs:
+* **Control port** at runtime:
 
     ```bash
     curl -X POST http://127.0.0.1:8730/secrets \
          -d '{"username":"echolink:KX7ABC-L","secret":"<password>"}'
     ```
 
-The node logs in to the directory once, at start-up, when it has both the
-section and the password. With no password it logs nothing in, and the
-EchoLink card on the node page says *no password: set the echolink:KX7ABC-L
-secret*. Setting the secret through `POST /secrets` then starts the login
-straight away, with no restart. Changing the password of a node that is
-already logged in takes effect at the next restart.
+The node logs in to the directory at startup when both `[echolink]` and the
+password are present. Without a password, it does not log in and the EchoLink
+card on the admin page displays *no password: set the echolink:KX7ABC-L secret*.
+Setting the secret via `POST /secrets` triggers login immediately without a
+restart. Updating the password while already logged in takes effect at the next
+restart.
 
-Logging in only puts the node on EchoLink's list. It never calls a station
-by itself.
+Logging in lists the node in the EchoLink directory; it does not dial any
+station automatically.
 
 ## Calling a station
 
-An admin dials a station from the **EchoLink card** on the node page
-(`/admin/`), by node number or callsign. The card shows the login state, the
-connected stations, and a **Disconnect** button for each one; see
-[Signing in](admin.md#the-echolink-card) for what each part shows. Scripts
-can do the same with [`POST /echolink`](control-api.md#post-echolink).
+Admins dial stations from the **EchoLink card** on `/admin/` by node number or
+callsign. The card shows login state, connected stations, and a **Disconnect**
+button for each (see [Signing in](admin.md#the-echolink-card)). Scripts can dial
+via [`POST /echolink`](control-api.md#post-echolink).
 
-A dial can only name a station the directory lists. Nothing in a request can
-name an address: the station's address comes from the directory the node
-logged in to.
+Dials only accept stations present in the EchoLink directory. Requests cannot
+specify raw IP addresses; addresses come exclusively from the directory.
 
 While at least one EchoLink station is connected:
 
-* **`POST /key` is refused**, with *refusing to key: an EchoLink session is
-  active and EchoLink transmit is not remotely keyable*. The node's own radio
-  cannot be keyed from the control port while EchoLink stations are on.
-* **A restart from the settings page is refused**, the way it is for live
-  AllStar links, and the refusal counts the EchoLink stations among the
-  reasons ("1 EchoLink station").
+* **`POST /key` is refused** with *refusing to key: an EchoLink session is
+  active and EchoLink transmit is not remotely keyable*. The node's radio cannot
+  be keyed from the control port while EchoLink stations are connected.
+* **Settings-page restarts are refused** unless confirmed, counting connected
+  EchoLink stations alongside active AllStar links (e.g., "1 EchoLink station").
 
-**A net that never pauses is cut off at 10 minutes.** Each station on the
-node hears the rest of the net through the node, and the node stops sending
-to a station after 10 minutes of continuous audio, the way a stuck key is
-let go on every other network. It sends again as soon as the net pauses. The
-station's row on the EchoLink card shows a **stopped at 10 min** pill, the
-log says *Stopped sending the net to … after 10 minutes of continuous talk*,
-and no setting turns it off.
+**10-minute continuous-audio cutoff.** If conference audio plays continuously to
+an EchoLink station for 10 minutes without a pause, the node stops sending audio
+to that station until the net pauses. The station's row on the EchoLink card
+shows a **stopped at 10 min** pill, and the log records *Stopped sending the net
+to … after 10 minutes of continuous talk*. This limit cannot be disabled.
 
-If the station you dial is not in the station list the node has, which can be
-up to ten minutes old, the dial is refused with *Not in the station list yet —
-refreshing…* and the node asks the directory for a fresh list, so a station
-that has just logged in can be dialled a moment later. The directory is asked
-at most once every 30 seconds.
+If a dialed station is not in the cached station list (which may be up to 10
+minutes old), the dial returns *Not in the station list yet — refreshing…* and
+requests a fresh list from the directory so you can retry shortly. Directory
+refreshes are rate-limited to once every 30 seconds.
 
-A password the directory's login line cannot carry (one with a line break, or
-a non-ASCII character such as `¬`) is refused before anything is sent, and
-the card says so; set the secret again with a plain one.
+Passwords containing line breaks or non-ASCII characters (such as `¬`) are
+rejected before transmission and reported on the card; replace the secret with a
+plain ASCII password.
 
-The bridge has to be a conference for a station to join it. The default
-`[bridge] mode = "bridge"` is one; handset and parrot modes are not, and a
-dial in either is refused.
+The bridge must be in conference mode (`[bridge] mode = "bridge"` or
+`"conference"`). Dials in `"handset"` or `"parrot"` mode are refused.
 
-When the node shuts down, it hangs up every EchoLink station and then logs
-out of the directory, last of all and for at most ten seconds, so a slow
-directory never holds up the AllStar hang-ups.
+On shutdown, the node hangs up all EchoLink stations and then logs out of the
+directory last, with a 10-second timeout so a slow directory does not delay
+AllStar disconnects.
 
 ## Ports
 
 EchoLink uses three fixed ports:
 
-| Port | Direction | What for |
+| Port | Direction | Purpose |
 |---|---|---|
-| TCP 5200 | out | The directory: logging in, the station list, logging out. |
-| UDP 5198 | out, and the replies | Voice. |
-| UDP 5199 | out, and the replies | Call control: who is on the call, keepalives, chat. |
+| TCP 5200 | outbound | Directory login, station list, and logout. |
+| UDP 5198 | outbound + replies | Voice audio. |
+| UDP 5199 | outbound + replies | Call control (participant list, keepalives, chat). |
 
-Because the node only calls out, nothing has to be forwarded in. A firewall
-that allows those connections out and lets their replies back in is enough.
+Because calls are outbound only, no inbound port forwarding is required. A
+stateful firewall allowing these outbound connections and their replies is
+sufficient.
 
-**One EchoLink login per public IP address.** EchoLink allows one signed-in
-station for each public address, so nothing else behind the node's address
-may log in to EchoLink while the node does: not the EchoLink app on a phone
-on the same network, and not a second node.
+**One login per public IP address.** EchoLink permits only one signed-in station
+per public IPv4 address. Do not run another EchoLink client (such as a phone app
+or a second node) behind the same public IP while this node is logged in.
 
 ## Why EchoLink can't run beside Discord or the public listener
 
 EchoLink's [access policy](https://secure.echolink.org/access_policies.htm)
-forbids connecting it to other voice-over-internet systems that people can
-reach directly from a computer. The [Discord bridge](discord.md), the
-[public listener page](listening.md) and `/stream.mp3` are exactly that kind
-of system: anyone with a browser or a Discord account can hear them, licensed
-or not.
+prohibits linking EchoLink to VoIP systems accessible directly from a computer.
+The [Discord bridge](discord.md), the [public listener page](listening.md), and
+`/stream.mp3` allow direct computer/browser access by unlicensed users.
 
-So the node refuses to load `[echolink]` beside any of them:
+Therefore, `astar-server` refuses to load `[echolink]` alongside them:
 
-* beside `[discord]`: *echolink: can't run with [discord] — EchoLink's access
+* With `[discord]`: *echolink: can't run with [discord] — EchoLink's access
   policy forbids linking it to VoIP systems people reach directly from a
   computer; remove one of the two sections*
-* beside `[web] public_bind` or `[stream] enabled = true`: *echolink: can't
-  run with the public listener ([web] public_bind or [stream] enabled) —
-  EchoLink's access policy forbids linking it to VoIP systems people reach
-  directly from a computer; remove one of them*
+* With `[web] public_bind` or `[stream] enabled = true`: *echolink: can't run
+  with the public listener ([web] public_bind or [stream] enabled) — EchoLink's
+  access policy forbids linking it to VoIP systems people reach directly from a
+  computer; remove one of them*
 
-The same check runs on every save from the settings page, so turning one of
-them on while the other is configured is refused there too, with the same
-sentence.
+The settings page enforces the same check on save and rejects conflicting
+changes with the same error message.
 
 ## What it does not do yet
 
-* **No incoming calls.** A station that calls the node is ignored, and audio
-  from any station the node did not call is dropped without a reply.
-* **No EchoLink Proxy.** A node behind carrier-grade NAT, where many
-  customers share one public address, may not get EchoLink audio through.
-* **No restart memory.** Connected stations are not redialled after a
-  restart; the login itself comes back if the password is set.
+* **No incoming calls.** Inbound calls are ignored, and audio from stations this
+  node did not dial is dropped silently.
+* **No EchoLink Proxy.** Nodes behind carrier-grade NAT (shared public IPv4) may
+  not receive EchoLink audio.
+* **No restart memory.** Connected stations are not redialed after a restart;
+  only the directory login resumes if the password is set.

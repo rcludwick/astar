@@ -19,6 +19,12 @@
 #
 # Usage:
 #   Tools/make-dmg.sh
+#   Tools/make-dmg.sh --check-only   # run the pre-flight checks, then stop
+#
+# The pre-flight refuses an xcframework built with ASTAR_VOCALS=1 (the
+# experimental vocals vocoder has no licence for redistribution); see
+# Tools/vocals-stamp.sh. ASTAR_SWIFT_DIR / ASTAR_SWIFT_SERIAL_DIR point the
+# checks at other xcframework folders (the tests use fakes).
 #
 # ---------------------------------------------------------------------------
 # SIGNING (astar-43eb). What comes out depends on what this machine has, and
@@ -58,17 +64,56 @@ SCHEME="astar (macOS)"
 CONFIG="Release"
 DD="build/DD"
 APP_NAME="astar.app"
-DMG_PATH="build/astar.dmg"
 VOL_NAME="astar"
 
-# 1. Preflight: both xcframeworks must exist (gitignored, regenerable).
+# Which CPU the app is built for. Default: this Mac's (arm64 on Apple Silicon),
+# which is the published astar.dmg. ASTAR_DMG_ARCH=x86_64 builds the Intel app
+# instead (`just dmg-intel`) into build/intel/astar-intel.dmg, so it never
+# overwrites the arm64 image. (Not build/astar-*.dmg: clean-builds.sh sweeps
+# that pattern as older releases' DMGs.) The release asset has the same name. It needs both xcframeworks to carry an x86_64 half:
+# ASTAR_MACOS_X86=1 for astar.xcframework, and the x86_64-apple-darwin rustup
+# target for astarserial (which goes universal by itself when it is installed).
+ARCH="${ASTAR_DMG_ARCH:-$(uname -m)}"
+case "$ARCH" in
+  arm64|x86_64) ;;
+  *) echo "!! ASTAR_DMG_ARCH must be arm64 or x86_64 (got '$ARCH')" >&2; exit 1 ;;
+esac
+if [ "$ARCH" = "$(uname -m)" ]; then
+  DMG_PATH="build/astar.dmg"
+else
+  DMG_PATH="build/intel/astar-intel.dmg"
+  [ "$ARCH" = x86_64 ] || DMG_PATH="build/$ARCH/astar-$ARCH.dmg"
+fi
+
+# 1. Preflight: both xcframeworks must exist (gitignored, regenerable), and the
+#    astar one must be the plain build, never an ASTAR_VOCALS=1 one.
 REPO="$(cd "$HERE/../.." && pwd)"
+SWIFT_DIR="${ASTAR_SWIFT_DIR:-$REPO/bindings/swift}"
+SERIAL_DIR="${ASTAR_SWIFT_SERIAL_DIR:-$REPO/bindings/swift-serial}"
+# shellcheck source=vocals-stamp.sh
+source "$HERE/Tools/vocals-stamp.sh"
 missing=0
-[ -e "$REPO/bindings/swift/astar.xcframework" ] || { echo "!! missing bindings/swift/astar.xcframework" >&2; missing=1; }
-[ -e "$REPO/bindings/swift-serial/astarserial.xcframework" ] || { echo "!! missing bindings/swift-serial/astarserial.xcframework" >&2; missing=1; }
+[ -e "$SWIFT_DIR/astar.xcframework" ] || { echo "!! missing $SWIFT_DIR/astar.xcframework" >&2; missing=1; }
+[ -e "$SERIAL_DIR/astarserial.xcframework" ] || { echo "!! missing $SERIAL_DIR/astarserial.xcframework" >&2; missing=1; }
 if [ "$missing" -ne 0 ]; then
   echo "!! run \`just xcframework\` (builds BOTH) and try again." >&2
   exit 1
+fi
+vocals_refuse_for_dmg "$SWIFT_DIR" || exit 1
+# Every macOS static library in both xcframeworks must carry the slice we are
+# about to link, or the link fails late with a pile of "undefined symbol"s.
+for xcf in "$SWIFT_DIR/astar.xcframework" "$SERIAL_DIR/astarserial.xcframework"; do
+  while IFS= read -r lib; do
+    if ! lipo -archs "$lib" 2>/dev/null | tr ' ' '\n' | grep -qx "$ARCH"; then
+      echo "!! $lib has no $ARCH slice (it has: $(lipo -archs "$lib" 2>/dev/null))." >&2
+      echo "   for Intel: ASTAR_MACOS_X86=1 just xcframework (or just dmg-intel, which does it)" >&2
+      exit 1
+    fi
+  done < <(find "$xcf" -path '*macos*' -name '*.a')
+done
+if [ "${1:-}" = "--check-only" ]; then
+  echo ">> pre-flight ok"
+  exit 0
 fi
 
 # 2. Regenerate the Xcode project from project.yml.
@@ -81,12 +126,9 @@ xcodegen generate
 
 # 3. Build the Release macOS app (ad-hoc signed so it runs locally).
 #
-# Pin ARCHS to the host arch: the vendored astarserial.xcframework carries only a
-# macOS host slice (arm64 on Apple Silicon) — there is no x86_64 slice unless the
-# upstream build was lipo'd universal — so an unpinned build that resolves to
-# x86_64 (or tries universal) fails to link libastar_serial_sys.a. The
-# resulting .app therefore matches the build host's architecture.
-ARCH="$(uname -m)"
+# Pin ARCHS to one architecture ($ARCH, above): the xcframeworks carry an
+# x86_64 half only when built for it, so an unpinned build that resolves to
+# universal fails to link. The pre-flight above checked the slice is there.
 echo ">> building astar (macOS) [$CONFIG, $ARCH]…"
 if ! xcodebuild -project astar.xcodeproj -scheme "$SCHEME" -configuration "$CONFIG" \
       -derivedDataPath "$DD" -destination "platform=macOS,arch=$ARCH" \

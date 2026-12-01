@@ -76,8 +76,9 @@ is an infrastructure change, not a pipeline change.
 `just` is **not** installed and the pipeline does not use it — recipes are
 spelled out as cargo invocations. Keep the two in step by hand.
 
-Network access is needed for `cargo install cbindgen` (once, then cached in the
-persistent `CARGO_HOME`) and for the one `pip install` in the docs build.
+Network access is needed for `cargo install cbindgen` and
+`cargo install cargo-nextest` (once each, then cached in the persistent
+`CARGO_HOME`) and for the one `pip install` in the docs build.
 Everything else is `--locked --offline`-clean because the tree has no git
 dependencies.
 
@@ -175,8 +176,11 @@ there.
 
 The runner image carries the toolchain (`rcludwick/gh-runners`,
 `runner/Containerfile`), so jobs install nothing except `cbindgen`, which is
-pinned to the version the drift check expects and cached in the container's
-`CARGO_HOME` after the first run. The X11 runtime libraries and `xvfb` that
+pinned to the version the drift check expects, and `cargo-nextest`, which the
+`rust` job's test step runs with `--profile ci` (four tests at a time; see
+`.config/nextest.toml`). Both are cached in the container's `CARGO_HOME`
+after the first run. Baking nextest into the image would save that first
+build. The X11 runtime libraries and `xvfb` that
 `gui-linux` needs were added to that image for this pipeline; the list mirrors
 `apps/gui/check-linux.sh`, and the two must stay in step.
 

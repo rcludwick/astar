@@ -4,51 +4,50 @@ icon: lucide/hammer
 
 # Building astar
 
-There is one published binary: a Developer ID-signed, notarized `astar.dmg` for
-the macOS app, on the [releases page](https://github.com/rcludwick/astar/releases/latest).
-It is a single `arm64` slice for macOS 13 or later. Everything else — the
-engine, `astar-server`, the Iced client, and the macOS app on an Intel Mac — is
-built from source.
+The macOS app is published prebuilt on the
+[releases page](https://github.com/rcludwick/astar/releases/latest), Developer
+ID-signed and notarized, for macOS 13 or later: `astar.dmg` for Apple Silicon
+Macs and `astar-intel.dmg` for Intel Macs. Everything else (the engine,
+`astar-server` and the Iced client) must be built from source.
 
 There is no Homebrew tap, no cask, and no App Store listing.
 
-`just` is the command palette; run it with no arguments to list every recipe.
+`just` is the task runner; run `just` with no arguments to list all recipes.
 
 ## Pick what you are building
 
-One repository, three deliverables, and they have very different requirements.
-Build only the one you want.
+This repository contains multiple deliverables with different prerequisites.
+Build only what you need.
 
 <div class="grid cards" markdown>
 
 -   __[The engine](engine.md)__
 
-    **astar-lib** — the Rust crates under `crates/`. Protocol, codecs, audio,
-    PTT, the C ABI. Needs nothing but a Rust toolchain, builds on macOS, Linux
-    and Windows.
+    **astar-lib**: the Rust crates under `crates/` covering protocol, codecs,
+    audio, PTT, and the C ABI. Requires only a Rust toolchain and builds on
+    macOS, Linux, and Windows.
 
     `cargo build --workspace`
 
 -   __[Building the macOS app](macos-app.md)__
 
-    The SwiftUI menu-bar client. The heaviest set of prerequisites — a full
-    Xcode, XcodeGen, and one mandatory extra step (`just xcframework`) that a
-    fresh checkout must not skip.
+    The SwiftUI menu-bar client. Requires full Xcode, XcodeGen, and building the
+    Swift xcframeworks (`just xcframework`) before the first app build.
 
     `just xcframework && just run`
 
 -   __[The Windows / Linux client](clients.md)__
 
-    The Iced client, `apps/gui`. Builds and runs natively on both, and is
-    **not finished** — treat it as a work in progress rather than something to
-    install.
+    The Iced client (`apps/gui`). Builds and runs natively on Linux and Windows,
+    but is **not finished**; treat it as a work in progress rather than a
+    ready-to-install client.
 
     `cargo run -p astar-gui`
 
 -   __[astar-server](server.md)__
 
-    The headless node daemon. A plain cargo binary plus a config file; the
-    easiest thing here to build and the only one meant to run unattended.
+    The headless node daemon. A standard Cargo binary with a configuration file,
+    designed to run unattended.
 
     `just node`
 
@@ -56,7 +55,7 @@ Build only the one you want.
 
 ## The 60-second version
 
-If you only want to know whether the tree is healthy on your machine:
+To verify that the workspace builds and passes checks on your machine:
 
 ```bash
 git clone https://github.com/rcludwick/astar
@@ -65,8 +64,8 @@ cargo build --workspace
 just ci                 # fmt + clippy + test + C-header drift
 ```
 
-That needs a Rust toolchain and nothing else (plus two dev packages on Linux —
-see [Prerequisites](prerequisites.md)). No Xcode, no Swift, no Python.
+This requires a Rust toolchain (plus two development packages on Linux; see
+[Prerequisites](prerequisites.md)). It does not require Xcode, Swift, or Python.
 
 ## Toolchain at a glance
 
@@ -80,10 +79,10 @@ see [Prerequisites](prerequisites.md)). No Xcode, no Swift, no Python.
 | The Python binding | ✅ | — | `python3` |
 | These docs | — | — | `uv` (or any `pip`) |
 
-**MSRV is 1.89**, edition 2024. That floor comes from the Iced client's
-dependency graph; the engine crates on their own build on 1.86. The repository
-pins a toolchain in `rust-toolchain.toml`, so `rustup` will fetch the right one
-without being asked.
+**MSRV is 1.89**, edition 2024. That minimum comes from the Iced client's
+dependency graph; the engine crates alone build on 1.86. The repository
+configures the toolchain channel and components in `rust-toolchain.toml`, so
+`rustup` installs them automatically.
 
 ## Where things end up
 
@@ -95,10 +94,10 @@ without being asked.
 | The Swift xcframeworks | `bindings/swift/astar.xcframework`, `bindings/swift-serial/astarserial.xcframework` |
 | The documentation site | `docs/.site/` |
 
-All of those are gitignored and fully regenerable. Deleting `target/` or an
-xcframework costs you a rebuild and nothing else.
+All of these outputs are gitignored and regenerable. Deleting `target/` or an
+xcframework only requires a rebuild.
 
 ## Next steps
 
-* [Prerequisites](prerequisites.md) — the toolchains, per operating system.
-* [Verifying a build](verifying.md) — the gates, and what to do when one is red.
+* [Prerequisites](prerequisites.md) — required toolchains by operating system.
+* [Verifying a build](verifying.md) — CI gates and troubleshooting failures.

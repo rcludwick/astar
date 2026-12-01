@@ -291,6 +291,10 @@ pub enum AmbeBackend {
     /// `dstar-soft-ambe`). D-Star only — see [`software_backend_permitted`].
     /// Opens no port, so vocoder trust does not apply to it.
     Software,
+    /// Gregg Wonderly's vocals vocoder (EXPERIMENTAL, not shipped; D-Star
+    /// only; real crate linked only in an overlay build). Opens no port, so
+    /// vocoder trust does not apply to it.
+    Vocals,
 }
 
 /// `true` only for the one mode a software backend may serve: D-Star.
@@ -316,6 +320,7 @@ impl AmbeBackend {
         match self {
             AmbeBackend::Hardware => "thumbdv",
             AmbeBackend::Software => "software",
+            AmbeBackend::Vocals => "vocals",
         }
     }
 }
@@ -668,6 +673,11 @@ pub fn open_ambe(
     // backend it asked for (see this function's doc comment).
     // The software vocoder only when asked for by name — never as a
     // substitute for a dongle that is not there.
+    // The stop-and-wait interface has no vocals adapter; asking for it
+    // yields nothing, never the dongle.
+    if prefer == Some(AmbeBackend::Vocals) {
+        return None;
+    }
     if prefer == Some(AmbeBackend::Software) {
         #[cfg(feature = "dstar-soft-ambe")]
         {
@@ -728,6 +738,19 @@ pub fn open_ambe_stream(
     // The software vocoder only when asked for by name, and only for D-Star
     // (`ambe_soft::open_stream` checks `software_backend_permitted`). Never a
     // substitute for a missing dongle, and never for an AMBE+2 mode.
+    // Vocals likewise only by name, D-Star only, and never a dongle fallback.
+    if prefer == Some(AmbeBackend::Vocals) {
+        #[cfg(feature = "vocals")]
+        {
+            return crate::vocals_backend::open_stream(mode)
+                .map(|stream| (stream, AmbeBackend::Vocals));
+        }
+        #[cfg(not(feature = "vocals"))]
+        {
+            let _ = mode;
+            return None;
+        }
+    }
     if prefer == Some(AmbeBackend::Software) {
         #[cfg(feature = "dstar-soft-ambe")]
         {
@@ -766,11 +789,17 @@ pub fn open_dstar_stream(
     choice: crate::vocoder_choice::DstarVocoder,
     trust: &VocoderTrust,
 ) -> Result<(Box<dyn AmbeStream>, AmbeBackend), String> {
-    use crate::vocoder_choice::{DstarVocoder, SOFTWARE_DSTAR_VOCODER_NOT_COMPILED};
+    use crate::vocoder_choice::{
+        DstarVocoder, SOFTWARE_DSTAR_VOCODER_NOT_COMPILED, VOCALS_NOT_COMPILED_DSTAR,
+    };
     match choice {
         DstarVocoder::Software => {
             open_ambe_stream(Some(AmbeBackend::Software), VocoderMode::Dstar, trust)
                 .ok_or_else(|| SOFTWARE_DSTAR_VOCODER_NOT_COMPILED.to_string())
+        }
+        DstarVocoder::Vocals => {
+            open_ambe_stream(Some(AmbeBackend::Vocals), VocoderMode::Dstar, trust)
+                .ok_or_else(|| VOCALS_NOT_COMPILED_DSTAR.to_string())
         }
         DstarVocoder::Dongle => {
             open_ambe_stream(Some(AmbeBackend::Hardware), VocoderMode::Dstar, trust).ok_or_else(
@@ -4307,8 +4336,31 @@ mod backend_selection_tests {
         );
     }
 
+    #[cfg(not(astar_vocals))]
+    #[test]
+    fn vocals_choice_without_the_crate_refuses_with_the_sentence() {
+        let none = VocoderTrust::none();
+        let err = open_dstar_stream(DstarVocoder::Vocals, &none)
+            .err()
+            .expect("no vocals crate, no stream");
+        assert_eq!(err, crate::vocoder_choice::VOCALS_NOT_COMPILED_DSTAR);
+        // Never a quiet substitute either.
+        assert!(open_ambe_stream(Some(AmbeBackend::Vocals), VocoderMode::Dstar, &none).is_none());
+        assert!(open_ambe(Some(AmbeBackend::Vocals), &none).is_none());
+    }
+
+    #[cfg(astar_vocals)]
+    #[test]
+    fn vocals_choice_with_the_crate_opens_without_a_dongle() {
+        let none = VocoderTrust::none();
+        let (_, backend) = open_dstar_stream(DstarVocoder::Vocals, &none).expect("opens");
+        assert_eq!(backend, AmbeBackend::Vocals);
+        assert!(open_ambe_stream(Some(AmbeBackend::Vocals), VocoderMode::Dmr, &none).is_none());
+    }
+
     #[test]
     fn backend_abi_strings_are_fixed() {
+        assert_eq!(AmbeBackend::Vocals.as_str(), "vocals");
         assert_eq!(AmbeBackend::Hardware.as_str(), "thumbdv");
         assert_eq!(AmbeBackend::Software.as_str(), "software");
     }

@@ -4,369 +4,179 @@ icon: lucide/rocket
 
 # First run: from download to your first contact
 
-This is the short path from a freshly downloaded `astar.dmg` to hearing a
-repeater and being heard back. It should take about ten minutes, most of it
-spent on audio levels.
+This guide covers the steps from downloading `astar.dmg` to hearing a repeater and transmitting back. Setup takes about ten minutes, mostly for configuring audio levels.
 
 !!! danger "You must be a licensed amateur"
 
-    Everything below ends with a real transmitter keying on a real band.
-    **An appropriate amateur radio licence for your jurisdiction is
-    required**, and as control operator you are responsible for every
-    transmission your station makes — including the ones a computer
-    initiated on your behalf.
+    These steps key a real transmitter on an amateur band. **An appropriate amateur radio license for your jurisdiction is required**, and as control operator you are responsible for every transmission your station makes, including those initiated by software on your behalf.
 
-    astar does not know your licence class, your band and mode privileges,
-    or your local identification rules. Those stay yours.
-    [On-air safety](../about/safety.md) is the full version and is not
-    optional reading.
+    astar does not know your license class, band and mode privileges, or local identification rules. Read [On-air safety](../about/safety.md) before transmitting.
 
 !!! info "What you need"
 
-    * **An amateur radio licence**, and a callsign you are entitled to use.
-    * A Mac running **macOS 13 (Ventura) or later**, Apple silicon.
-    * An **AllStarLink account** on [allstarlink.org](https://www.allstarlink.org/)
-      with at least one node number assigned to your callsign.
-    * A **headset** — USB or Bluetooth. Not required, but it makes everything
-      below easier, for reasons the [Audio](#3-set-your-audio-levels) section
-      explains.
+    * **An amateur radio license** and a callsign you are authorized to use.
+    * A Mac running **macOS 13 (Ventura) or later**, Apple Silicon (`astar.dmg`) or Intel (`astar-intel.dmg`).
+    * An **AllStarLink account** on [allstarlink.org](https://www.allstarlink.org/) with at least one node number assigned to your callsign.
+    * A **headset** (USB or Bluetooth). Optional, but recommended for the reasons in [Set your audio levels](#3-set-your-audio-levels).
 
 ## 1. Install
 
-Download **astar.dmg** from the
-[releases page](https://github.com/rcludwick/astar/releases/latest), open it,
-and drag `astar.app` to Applications. The app is signed and notarized, so it
-opens on a double-click — no right-click-Open dance, no Gatekeeper override.
+Download **astar.dmg** from the [releases page](https://github.com/rcludwick/astar/releases/latest), open it, and drag `astar.app` to Applications. The app is signed and notarized, so it opens with a standard double-click without a Gatekeeper override.
 
-On first launch astar asks for **microphone access**. Say yes; without it the
-mic reads digital silence and you will transmit dead air. If you dismissed the
-prompt by accident, grant it in *System Settings → Privacy & Security →
-Microphone*.
+On first launch, astar requests **microphone access**. Allow it; without microphone permission, the input reads digital silence and you will transmit dead air. If you dismissed the prompt, enable it in *System Settings → Privacy & Security → Microphone*.
 
-Look for the **rainbow asterisk** in the menu bar. Left-click it to open the
-client. That popover *is* the whole app.
+Click the **rainbow asterisk** in the menu bar to open the client popover.
 
 ## 2. Enter your AllStarLink account
 
-Settings opens by itself the first time, because nothing works until this is
-filled in. If it did not, click the gear in the lower left of the popover.
+Settings opens automatically on first launch. You can also open it from the gear icon in the lower-left corner of the popover.
 
-At the **top** of the Settings page is the *AllStarLink account* box. Three
-fields:
+At the **top** of the Settings page, fill in the *AllStarLink account* section:
 
 | Field | What goes in it |
 | --- | --- |
-| **Callsign** | Yours, e.g. `N0CALL`. |
-| **Node number** | A node number registered to you. |
+| **Callsign** | Your callsign, e.g. `N0CALL`. |
+| **Node number** | A node number registered to your callsign. |
 | **Account password** | Your **allstarlink.org website password**. |
 
 !!! warning "This is the website password, not the node password"
 
-    This trips up nearly everyone. astar logs in to the AllStarLink *portal* to
-    mint a connection token — the same password you type into the website, not
-    the per-node secret out of your node's config. If you have a hardware node
-    (a ClearNode, a Pi running app_rpt), its node password is **not** what goes
-    here.
+    astar logs in to the AllStarLink *portal* to mint a connection token. Enter the password you use on the allstarlink.org website, not the per-node secret from a node configuration file. If you run a hardware node (such as a ClearNode or a Raspberry Pi running app_rpt), do **not** enter its node password here.
 
-**Which node number?** Any node registered to your callsign. If you already
-have a hardware node on the air, request a **second** node number for astar and
-use that. Two things logging in as the same node will fight over the
-registration.
+**Which node number to use:** Any node registered to your callsign. If you already run a hardware node on the air, request a **second** node number for astar. Two clients logging in as the same node will conflict over registration.
 
-Press **Test**. You want *Token minted ✓ — credentials valid*. Until that
-succeeds, the dial field stays locked and Settings will keep telling you that
-AllStarLink is unavailable — that is the app refusing to let you dial into a
-failure, not a bug.
+Click **Test**. Wait for *Token minted ✓ — credentials valid*. Until validation succeeds, the dial field remains locked and Settings reports that AllStarLink is unavailable.
 
-If Test fails, it is almost always the password. Log in to allstarlink.org in a
-browser to confirm it, and check the callsign and node number for typos.
+If **Test** fails, verify your password by logging in to allstarlink.org in a browser, and check the callsign and node number for typos.
 
 ## 3. Set your audio levels
 
-Levels are where most of the setup time goes. Open **Quick settings** in the
-popover.
+Open **Quick settings** in the popover to configure audio devices and levels.
 
 ### Pick the devices
 
-**Mic** and **Speaker** each default to *System Default*, which follows whatever
-macOS is using. That is a fine starting point. Choosing your headset explicitly
-is better once you have one you like, because then astar keeps using it even if
-macOS switches the system default out from under you.
+**Mic** and **Speaker** default to *System Default*, which follows the active macOS audio device. Selecting your headset explicitly is recommended so astar continues using it even if macOS changes the system default.
 
 ### Turn voice compression OFF while you set levels
 
-Leave **Voice compression** off for now.
+Leave **Voice compression** off while adjusting gain.
 
-Compression is an automatic leveller: it pushes quiet audio up and holds loud
-audio down until everything fits the transmit range. That is useful on the air
-and confusing on the bench — you turn a knob, and compression quietly undoes it.
-Set your raw levels first, then turn compression back on if you want it.
+Compression automatically raises quiet audio and limits loud audio to fit the transmit range. While useful on the air, it counteracts manual gain adjustments during setup. Set your raw levels first, then enable compression afterward if needed.
 
 ### Watch the meters, not the numbers
 
-Talk normally into the mic and watch the **Audio Level** bar.
+Speak normally into the microphone and watch the **Audio Level** bar:
 
-* **Mic Level** sets the input gain. Aim for the bar living in the upper-middle
-  of its range on normal speech, with the loudest peaks short of the top. The
-  default is 90%, deliberately backed off to leave headroom.
-* **TX Gain** is the final stage after compression — think of it as *TX boost*.
-  If compression alone will not get you loud enough, this is the control that
-  will. It is also the one to pull down if a hot mic is making you too loud.
-* **Vol** is astar's own speaker gain, from 100% up to 400%. It only ever
-  boosts; it will not attenuate below unity. Use it when a station comes in weak.
+* **Mic Level** sets the input gain. Adjust it so normal speech stays in the upper-middle range with the loudest peaks below the top. The default is 90%, leaving headroom for peaks.
+* **TX Gain** is the final gain stage after compression. Increase it if compression alone does not give enough transmit level, or lower it if a hot microphone makes your audio too loud.
+* **Vol** controls astar's speaker gain from 100% to 400%. It only boosts and does not attenuate below unity. Use it for weak incoming stations.
 
 !!! tip "astar never touches your Mac's volume"
 
-    Every control above is astar's own software gain. astar does not read or
-    change the macOS output volume, the menu-bar slider, or anything in *Audio
-    MIDI Setup*. If your headset's master volume slider is greyed out in Audio
-    MIDI Setup, that is the headset's own USB descriptor not exposing a master
-    control — normal, harmless, and unrelated to astar. Set levels in astar.
+    All controls above are software gains inside astar. astar does not read or modify macOS output volume, the menu-bar volume slider, or *Audio MIDI Setup*. If a headset's master volume slider is grayed out in Audio MIDI Setup, the headset's USB descriptor does not expose a master control; this is normal and unrelated to astar. Adjust levels in astar instead.
 
 ### Jitter buffer — leave it on
 
-**Jitter buffer** is on by default, and for almost everyone that is the end of
-it. Audio arrives from the network in 20 ms pieces that do not arrive evenly
-spaced; the buffer holds a small cushion of them back so the speaker always has
-the next piece ready. Without it, every gap in the network's timing is an
-audible hole — the choppiness people describe as "it was stuttering until I
-disconnected and reconnected".
+**Jitter buffer** is enabled by default and should remain on for normal operation. Network audio arrives in 20 ms packets with uneven timing. The buffer holds a small cushion of packets so playback stays continuous; without it, network timing gaps cause audible stuttering.
 
-The cushion costs latency, which is what the two sliders under the switch
-control. They are the depth the buffer may adapt between, in milliseconds:
+The two sliders under the switch set the adaptive buffer range in milliseconds:
 
-* **Min** (default 40) is the slack it keeps over the jitter it has measured —
-  the floor it will not go below.
-* **Max** (default 200) is the ceiling. It will not hold back more than this no
-  matter how bad the path gets.
+* **Min** (default 40) is the minimum cushion kept above measured jitter.
+* **Max** (default 200) is the upper limit the buffer will not exceed, regardless of network conditions.
 
-Those defaults are Asterisk's, deliberately: the node at the other end of an
-AllStarLink call is Asterisk, so matching its buffer makes astar sound the way
-operators already expect. The same buffer, with the same Min and Max, plays an
-[EchoLink](echolink.md#voice-quality) call's audio. **Raise Max** — 300, 400 — when audio is still choppy
-on a path you cannot fix: a satellite link, hotel wifi, a distant node. **Lower
-Min** toward 0 when the path is clean and you would rather have the
-conversation feel immediate; you will hear the difference in how quickly
-somebody's first syllable arrives. Turning the buffer off entirely is a
-diagnostic, not a setting to live on.
+These defaults match Asterisk's jitter buffer so astar behaves consistently with AllStarLink nodes. The same buffer and Min/Max settings apply to [EchoLink](echolink.md#voice-quality) audio. **Raise Max** (for example, to 300 or 400 ms) if audio remains choppy on high-jitter paths such as satellite links, hotel Wi-Fi, or distant nodes. **Lower Min** toward 0 on clean paths if you want lower latency on the start of each transmission. Disable the buffer only for diagnostics.
 
-While you are connected, the line under the meters tells you what it is
-actually doing — `jitter 12 ms · buffer 60 ms · lost 0 · late 0`. A growing
-`underruns` count appears on the end when the speaker ran dry mid-transmission,
-which is the number to watch if you are raising **Max** to chase choppy audio.
+While connected, the status line under the meters shows live buffer statistics: `jitter 12 ms · buffer 60 ms · lost 0 · late 0`. An `underruns` counter appears at the end if the speaker runs dry mid-transmission; watch this number when raising **Max** to troubleshoot choppy audio.
 
 ### Full duplex — headphones only
 
-**Full duplex** lets you hear the channel while you are transmitting, which is
-how you find out that someone is doubling with you.
+**Full duplex** lets you hear the channel while transmitting, so you can tell if another station is doubling with you.
 
-On a laptop with the **built-in speaker and built-in mic**, turn it off. The
-speaker feeds straight back into the mic and you get a feedback loop. Full
-duplex is a headphones feature.
+Turn full duplex **off** when using a laptop's built-in speaker and microphone, because speaker output feeds back into the microphone and creates a feedback loop. Use full duplex only with headphones.
 
-With headphones on and full duplex enabled, watch for the green **RX** meter
-spiking while you are transmitting. That means someone else is talking over
-you — back off and let them finish.
+With headphones and full duplex enabled, watch for the green **RX** meter spiking while you transmit. That indicates another station is talking over you.
 
 ## 4. Choose how you key up
 
-astar gives you five ways to transmit. Any of them can be your main one, and
-they combine: astar stays on air while any of them holds, so letting go of one
-never cuts off another.
+astar provides five ways to transmit. They combine: astar stays on air as long as any source is active, so releasing one source does not cut off another.
 
-* **The TX button** in the popover — press and hold.
-* **The Spacebar** — hold to talk. The astar window has to have keyboard focus;
-  astar deliberately does not grab the Spacebar system-wide. If you are typing
-  in a text field, Space types a space and does not key.
-* **VOX** — voice-activated. Turn on *VOX* in Quick settings. Two knobs:
-  **VOX** threshold (default −50 dB; drag left, down to −58, for more
-  sensitivity) and
-  **Hang Timeout** (default 500 ms — how long transmit stays up through the
-  natural gaps between words). Press **Test** and the **Audio Level** bar
-  shows the same loudness VOX compares with the threshold: it turns green
-  when it reaches the orange mark, which is exactly when VOX would key. Stay
-  quiet for a moment first and set the threshold well above where the bar
-  sits; a threshold at your room's noise floor means the room keys your
-  transmitter. [How VOX hears you](#how-vox-hears-you) explains what the
-  number measures.
-* **A hardware PTT switch** on a USB radio interface — see
-  [Hardware](hardware.md).
-* **A Bluetooth PTT button** — the button on an Inrico B02PTT speaker-mic.
-  Pick it in Quick settings → Station → **PTT**, then press it once to confirm
-  it is yours. See [Bluetooth PTT button](bluetooth-ptt.md).
+* **The TX button** in the popover: press and hold.
+* **The Spacebar**: hold to talk. The astar window must have keyboard focus; astar does not capture the Spacebar globally. When typing in a text field, Space inserts a space and does not key.
+* **VOX**: voice-activated transmit. Enable *VOX* in Quick settings. Two controls apply: **VOX** threshold (default −50 dB; drag left down to −58 for higher sensitivity) and **Hang Timeout** (default 500 ms, controlling how long transmit stays active during pauses between words). Click **Test** to view the **Audio Level** bar with the same loudness measurement VOX uses: the bar turns green when it reaches the orange threshold marker, which is the exact point where VOX keys. Stay silent first and set the threshold well above your room's noise floor so background noise does not key the transmitter. See [How VOX hears you](#how-vox-hears-you) for details.
+* **A hardware PTT switch** on a USB radio interface: see [Hardware](hardware.md).
+* **A Bluetooth PTT button**: the button on an Inrico B02PTT speaker-mic. Select it in Quick settings → Station → **PTT**, then press it once to confirm it. See [Bluetooth PTT button](bluetooth-ptt.md).
 
-A config has one PTT device: a USB radio interface or the Bluetooth button,
-never both. The TX button, the Spacebar and VOX work with either.
+Each config supports one PTT device: a USB radio interface or the Bluetooth button, never both. The TX button, Spacebar, and VOX work alongside either.
 
-**The TX button and the Spacebar are also the stop.** Press either while
-something else holds the key — the Bluetooth button, the radio's PTT switch,
-VOX — and astar stops transmitting. Whatever was holding has to be released
-before it can key again. With VOX on, the TX button is replaced by the VOX indicator,
-which is not a button: press Space (with the astar window in front) or turn on
-**TX disabled — listening only** instead.
+**The TX button and the Spacebar also act as a stop.** Pressing either while another source holds transmit (Bluetooth button, radio PTT switch, or VOX) stops transmission immediately. The held source must be released before it can key again. When VOX is enabled, the TX button is replaced by the non-clickable VOX indicator; press Space (with the astar window focused) or enable **TX disabled — listening only** to stop transmitting.
 
 ### How VOX hears you
 
-VOX has to tell your voice from everything else the mic picks up: the fan, a
-keyboard click, a pop from a Bluetooth headset's radio link. It does that with
-two rules.
+VOX distinguishes speech from background noise (fans, key clicks, Bluetooth pops) using two rules:
 
-**It listens to loudness, not to the loudest instant.** Every 10 ms or so the
-Mac hands astar a small batch of mic samples. The loudest single sample in a
-batch is its *peak*. A click lasts a few milliseconds but its peak can be as
-high as a spoken word's, so a VOX that went by peaks would key on a click.
-astar's VOX instead takes the average power of the last 50 ms of sound (its
-*RMS* loudness, in dB below full scale). A 5 ms click lands in that window as
-a tenth of its energy, about 10 dB quieter than its peak, and 50 ms later it is
-out of the window entirely. Your voice keeps the window full for as long as you
-talk.
+**It measures RMS loudness, not instantaneous peaks.** Every ~10 ms, macOS delivers a batch of microphone samples. A short click can have a peak as high as speech, so peak-based VOX would false-trigger. Instead, astar calculates the average power over the last 50 ms (*RMS* loudness, in dB below full scale). A 5 ms click contributes only a tenth of its energy to that window (about 10 dB quieter than its peak) and clears after 50 ms, while speech sustains the level.
 
-**The sound has to last.** The loudness has to stay at or above the threshold
-for 120 ms before VOX keys, and if it dips below in that time the count starts
-again. Together with the 50 ms window, that means any sound shorter than about
-70 ms can never key the radio, however loud it is, while even a short "yes"
-easily lasts long enough.
+**The sound must be sustained.** Loudness must remain at or above the threshold for 120 ms before VOX keys; dipping below resets the timer. Combined with the 50 ms window, sounds shorter than about 70 ms cannot trigger VOX regardless of volume, while short spoken words still key reliably.
 
-Waiting 120 ms would normally cost you the start of your first word. It
-doesn't, because while VOX is on astar keeps the last quarter of a second of
-mic audio in a *pre-roll* buffer, and when VOX keys it sends that buffer first.
-The far end hears you from the beginning of the word; your transmission just
-starts a fraction of a second later than you began talking. The buffer belongs
-to the microphone, not to VOX, so while VOX is on every key-up sends it: press
-Space, the TX button, a radio's PTT switch or the Bluetooth button, and the
-quarter second before the press goes out first too. Turn VOX off and keying
-goes back to sending only what comes after the press.
+To avoid clipping the first syllable during the 120 ms hold-in, astar keeps the last 250 ms of microphone audio in a *pre-roll* buffer while VOX is enabled and sends it first when keying. The far end hears the start of the word, delayed by a fraction of a second. Because this buffer belongs to the microphone rather than VOX alone, all keying methods (Space, TX button, radio PTT, and Bluetooth PTT) send the 250 ms pre-roll while VOX is enabled. Turning VOX off returns to sending only audio captured after key-up.
 
-The bottom of the threshold slider is −58, not −60. astar's meters read −60
-for silence and anything quieter, so a threshold of −60 would be met by a
-silent room and VOX would key and never let go. A reading of −60 never counts
-as loud, whatever the threshold.
+The threshold slider stops at −58 dB instead of −60 dB. astar's meters read −60 dB for silence and anything quieter; a −60 dB threshold would stay continuously keyed in a silent room. Readings of −60 dB never trigger VOX.
 
-**If you set a VOX threshold in astar 0.1.20-beta or earlier.** Those versions compared
-the threshold with the peak, and the same sound reads about 10 dB lower as RMS
-loudness (speech, and room noise, both peak about 10 dB above their average).
-So the first time a newer astar starts, it moves your saved threshold down by
-10 dB, once: −40 becomes −50, and anything that would land below −58 lands on
-−58. Thresholds inside saved configs and in imported
-`.astarconfig` files from older versions are converted the same way. If VOX
-now feels a little more or less eager than before, nudge the slider and press
-**Test** to check.
+**Upgrading from astar 0.1.20-beta or earlier:** Earlier versions compared the threshold against peak levels, which read about 10 dB higher than RMS for both speech and room noise. On first launch, newer versions automatically shift saved thresholds down by 10 dB once (−40 becomes −50, clamped at −58). Thresholds in saved configs and imported `.astarconfig` files from older versions are converted the same way. If VOX sensitivity feels different after upgrading, adjust the slider and check with **Test**.
 
-**Transmit time-out.** However you key, astar stops transmitting after a set
-time on air: 2 minutes unless you change it. It is one clock for the whole
-over, so handing over from Space to the Bluetooth button does not restart it.
-Set it in Settings → **Transmit**, from 1 to 10 minutes; it cannot be turned
-off. It is one value for every config, and it travels in config exports. It is
-not the VOX **Hang Timeout** above: Hang Timeout is how long VOX waits after
-you stop talking, and the transmit time-out is how long you may stay on air.
-The setting's caption puts it in the app's words:
+**Transmit timeout.** Regardless of keying method, astar stops transmitting after a configured limit (2 minutes by default). One timer governs the entire transmission, so switching from Space to the Bluetooth button does not reset it. Configure the limit in Settings → **Transmit** (1 to 10 minutes; it cannot be disabled). This setting applies across all configs and is included in config exports. It is separate from VOX **Hang Timeout** (which controls how long VOX holds after you stop speaking). In the app, the setting caption reads:
 
 > Stops transmitting after this long on air, whatever is keying: on-screen button, Space, serial, Bluetooth or VOX. Release, or stop talking, to transmit again.
 
-See [How keying is limited](../about/safety.md#how-keying-is-limited) for the
-whole set of rules.
+See [How keying is limited](../about/safety.md#how-keying-is-limited) for the full set of safety limits.
 
-And one way to *not* transmit: **TX disabled — listening only** hard-mutes
-transmit no matter what else is set, the Bluetooth button included. Turning it
-on mid-over stops every source at once, and turning it off again keys nothing
-until you press again. It is the right setting for monitoring a net, and it
-pairs well with VOX while you are still tuning the threshold.
+**Listen-only mode.** Enabling **TX disabled — listening only** hard-mutes transmit across all sources, including the Bluetooth button. Enabling it mid-transmission stops all active keying immediately, and disabling it does not resume transmitting until you key again. Use it when monitoring a net or tuning VOX thresholds.
 
 ## 5. Make a contact
 
-Back in the popover, type a node number into the dial field and press
-**Connect**. A local repeater or hub node is the usual first target; the
-AllStarLink [node list](https://www.allstarlink.org/nodelist) is where to find
-one near you.
+In the popover, enter a node number in the dial field and click **Connect**. You can find a local repeater or hub on the AllStarLink [node list](https://www.allstarlink.org/nodelist).
 
-Nodes you connect to are saved automatically as **recents**, and you can star
-one to make it a **favorite** and give it your own name — "Local 2m", not
-`51234`. Favorites are unlimited; the recents list shows the ten most recent.
-Both live in the list button beside the dial field, for every network at once;
-see [Favorites and recents](favorites.md).
+Connected nodes are saved automatically under **recents** (up to ten). Click the star icon to save a node as a **favorite** with a custom name (such as "Local 2m" instead of `51234`). Favorites are unlimited. Both lists are accessible from the list button beside the dial field across all networks; see [Favorites and recents](favorites.md).
 
 Listen first, then key up and identify.
 
 ### Dialing a node at its address
 
-Normally astar asks AllStarLink where a node is, and dials the address it gets
-back. Sometimes that address is the wrong one from where you sit. The usual
-case is your own node on your home network: AllStarLink knows only your
-router's public address, and many home routers won't pass a call from inside
-the network back in through that public address (the feature that does this is
-called *NAT hairpinning*, and plenty of routers lack it).
+Normally, astar queries AllStarLink for a node's address and dials the returned IP. This can fail when calling your own node on a local network if your router does not support *NAT hairpinning* (routing internal traffic back through the public IP).
 
-For that, type the node number, an `@`, and the address you can reach it at:
+In that case, enter the node number, `@`, and the reachable address:
 
 | You type | What happens |
 |---|---|
-| `55553` | astar asks AllStarLink where node 55553 is and dials that. |
-| `55553@192.168.1.50` | astar dials node 55553 at 192.168.1.50, on the usual AllStarLink port, 4569. |
-| `55553@mynode.example.com:4570` | astar dials node 55553 at that hostname, on port 4570. |
+| `55553` | astar looks up node 55553 on AllStarLink and dials that address. |
+| `55553@192.168.1.50` | astar dials node 55553 at 192.168.1.50 on the default AllStarLink port (4569). |
+| `55553@mynode.example.com:4570` | astar dials node 55553 at that hostname on port 4570. |
 
-Both halves matter. The address says where to send the call, and the node
-number tells the node which of its nodes you are calling; one AllStarLink
-server can host several. If you type only an address, astar still dials it, and
-a caption under the field suggests adding the number. A stock AllStarLink node
-answers a call with no node number, plays its greeting and hangs up, because it
-can't find a node to connect you to. (An astar-server node doesn't need the
-number and takes the call either way.)
+Both parts are needed: the address specifies the host, and the node number identifies which node on that server to connect to (one AllStarLink server can host multiple nodes). If you enter only an address, astar still dials it and displays a caption suggesting that you add the node number. A stock AllStarLink node answers a call without a node number, plays its greeting, and hangs up. An astar-server node accepts the call either way.
 
-A node dialed this way is saved in recents and favorites exactly as you typed
-it, so dialing it again goes to the same address.
+Nodes dialed with `@address` are saved in recents and favorites exactly as typed, so redialing uses the same address.
 
 ## Things worth knowing early
 
-**Where your settings live.** Preferences — devices, gains, VOX, favorites,
-audio configs — are in `~/Library/Preferences/com.aj7hr.astar.plist`. Your
-portal password is not in there; it is in the login Keychain under
-`com.astar.app`, which is what you want.
+**Where your settings live.** Preferences (devices, gains, VOX, favorites, audio configs) are stored in `~/Library/Preferences/com.aj7hr.astar.plist`. Your portal password is stored separately in the login Keychain under `com.astar.app`.
 
-Settings can be exported to a file and imported back, in whole or in part, so
-a second Mac does not mean re-entering everything — see
-[Audio configs, backup and transfer](configs.md). Your portal password is never
-in an export; it stays in the Keychain, so the account is the one thing you
-enter again. There is still no "put my config on a network drive and sync it"
-option.
+You can export and import settings in whole or in part to transfer them to another Mac; see [Audio configs, backup and transfer](configs.md). Your portal password is never exported and must be entered again on the new Mac. Cloud or network-drive sync is not supported.
 
-**Mic profiles.** The **+** next to Mic Profile in Quick settings characterizes
-a microphone — measuring its noise floor and notching out whine and hum — and
-saves the result as a named profile you can pick per config. Worth doing once
-for each mic you use regularly.
+**Mic profiles.** Click **+** next to Mic Profile in Quick settings to characterize a microphone (measuring its noise floor and notching out hum and whine) and save the result as a named profile. Run this once for each microphone you use regularly.
 
-**Configs.** A config bundles a device pair, gains, and a mic profile under a
-name. **System Default** is the built-in one you start on. Save your headset
-setup as its own config and switching rigs becomes one menu pick.
+**Configs.** A config groups a device pair, gains, and a mic profile under a name. **System Default** is the built-in default config. Save your headset setup as its own config to switch between rigs from a single menu.
 
-**Other networks.** The network picker appears once astar has more than one
-network available. **M17** needs nothing installed and dials reflectors as
-`host[:port]/module`. It transmits your callsign, so set it before you key;
-AllStarLink identifies by node number instead.
+**Other networks.** The network picker appears once more than one network is available. **M17** requires no extra hardware and dials reflectors as `host[:port]/module`. Set your callsign before keying on M17; AllStarLink identifies by node number instead.
 
-**D-Star** uses a hardware vocoder dongle by default, so it appears in the
-network picker only while one is attached, and only once you have added it in
-[Settings → Vocoders](vocoders.md). No dongle? Choose **Software** for D-Star
-on the same page and it appears without one. See
-[Digital voice](hardware.md#digital-voice).
+**D-Star** uses a hardware vocoder dongle by default, so it appears in the network picker only while a configured dongle is attached (see [Settings → Vocoders](vocoders.md)). Without a dongle, select **Software** for D-Star on that same page to enable it. See [Digital voice](hardware.md#digital-voice).
 
-**Bluetooth and AirPods.** They work — they appear in the Mic and Speaker menus
-like any other device. Two caveats. First, the moment macOS starts using a
-Bluetooth headset's *microphone*, it drops the link into a voice mode and
-playback quality falls off noticeably; this is a macOS/Bluetooth behaviour, not
-an astar one, and it affects every app. If you care about receive audio, a
-wired or USB headset is better. Second, Bluetooth adds latency, so if you use
-VOX give yourself a longer **Hang Timeout** than you would on USB.
+**Bluetooth and AirPods.** Bluetooth headsets appear in the Mic and Speaker menus like any other audio device, with two limitations. First, when macOS activates a Bluetooth headset's microphone, it switches the link to hands-free voice mode, which lowers playback audio quality; this is standard macOS/Bluetooth behavior and affects all apps. For better receive audio, use a wired or USB headset. Second, Bluetooth adds latency, so set a longer **Hang Timeout** for VOX than you would on USB.
 
-AirPods stem presses are not available to astar as a PTT button — macOS does not
-hand third-party apps those events. On AirPods, use **VOX**.
+AirPods stem presses cannot be used as PTT because macOS does not expose those events to third-party apps. Use **VOX** with AirPods.
 
-A Bluetooth speaker-mic with its own PTT button is different: astar supports
-the **Inrico B02PTT**, whose button reaches astar over Bluetooth LE while its
-mic and speaker pair like any Bluetooth headset. See
-[Bluetooth PTT button](bluetooth-ptt.md).
+For a dedicated Bluetooth PTT button, astar supports the **Inrico B02PTT** speaker-mic. Its button communicates over Bluetooth LE while its mic and speaker pair as a standard Bluetooth headset. See [Bluetooth PTT button](bluetooth-ptt.md).
 
-**Getting help.** Bugs and feature requests are welcome at
-[github.com/rcludwick/astar/issues](https://github.com/rcludwick/astar/issues).
+**Getting help.** Report bugs and request features at [github.com/rcludwick/astar/issues](https://github.com/rcludwick/astar/issues).
 
 ---
 

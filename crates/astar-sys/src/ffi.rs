@@ -5189,9 +5189,10 @@ pub unsafe extern "C" fn iax_station_vocoder_trust(
     .unwrap_or(IAX_ERR_PANIC)
 }
 
-/// Choose D-Star's vocoder (astar-dstar-perens): `"dongle"` (the default) or
-/// `"software"`, exactly. Applies to every later D-Star connect and to the
-/// snapshot's `dstar_available`; a live session keeps the vocoder it opened.
+/// Choose D-Star's vocoder (astar-dstar-perens): `"dongle"` (the default),
+/// `"software"` or `"vocals"`, exactly. Applies to every later D-Star connect
+/// and to the snapshot's `dstar_available`; a live session keeps the vocoder
+/// it opened.
 ///
 /// **D-Star only.** There is no such call for System Fusion, NXDN or DMR:
 /// their AMBE+2 vocoder is hardware-only (US 8,359,197 until 2028-05-20).
@@ -5199,7 +5200,8 @@ pub unsafe extern "C" fn iax_station_vocoder_trust(
 /// `"software"` is accepted in every build; in one without the
 /// `dstar-soft-ambe` feature (see [`astar_dstar_software_vocoder_compiled`])
 /// the next D-Star connect fails with a sentence saying so, rather than
-/// quietly using the dongle.
+/// quietly using the dongle. `"vocals"` (the experimental vocals vocoder,
+/// see [`astar_vocals_compiled`]) is accepted the same way.
 ///
 /// Returns [`IAX_OK`], [`IAX_ERR_NULL`] (NULL `st` or `vocoder`),
 /// [`IAX_ERR_UTF8`], [`IAX_ERR_UNSUPPORTED`] (any other string), or
@@ -5229,9 +5231,9 @@ pub unsafe extern "C" fn iax_station_set_dstar_vocoder(
     .unwrap_or(IAX_ERR_PANIC)
 }
 
-/// Write the station's D-Star vocoder choice (`"dongle"` or `"software"`)
-/// into `buf` (NUL-terminated, truncate-safe). Returns the bytes the name
-/// needs (excluding the NUL), or a negative `IAX_ERR_*`.
+/// Write the station's D-Star vocoder choice (`"dongle"`, `"software"` or
+/// `"vocals"`) into `buf` (NUL-terminated, truncate-safe). Returns the bytes
+/// the name needs (excluding the NUL), or a negative `IAX_ERR_*`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn iax_station_dstar_vocoder(
     st: *mut IaxStation,
@@ -5255,6 +5257,68 @@ pub unsafe extern "C" fn iax_station_dstar_vocoder(
 #[unsafe(no_mangle)]
 pub extern "C" fn astar_dstar_software_vocoder_compiled() -> c_int {
     c_int::from(astar_station::software_dstar_vocoder_compiled())
+}
+
+/// Choose P25 Phase 1's vocoder for the next P25 connect: `"op25"` (the
+/// default) or `"vocals"` (experimental; see [`astar_vocals_compiled`]). A
+/// live link keeps the vocoder it opened. `"vocals"` is accepted in every
+/// build; without it compiled in, the next link falls back to OP25 and the
+/// P25 snapshot's `vocoder_notice` says so.
+///
+/// Returns [`IAX_OK`], [`IAX_ERR_NULL`] (NULL `st` or `vocoder`),
+/// [`IAX_ERR_UTF8`], [`IAX_ERR_UNSUPPORTED`] (any other string), or
+/// [`IAX_ERR_PANIC`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_station_set_p25_vocoder(
+    st: *mut IaxStation,
+    vocoder: *const c_char,
+) -> c_int {
+    if st.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let station = unsafe { &*st };
+    catch_unwind(AssertUnwindSafe(|| {
+        let name = match unsafe { req_str(vocoder) } {
+            Ok(s) => s,
+            Err(code) => return code,
+        };
+        match astar_station::P25Vocoder::parse(name) {
+            Some(v) => {
+                station.inner.set_p25_vocoder(v);
+                IAX_OK
+            }
+            None => IAX_ERR_UNSUPPORTED,
+        }
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// Write the station's P25 vocoder choice (`"op25"` or `"vocals"`) into
+/// `buf` (NUL-terminated, truncate-safe). Returns the bytes the name needs
+/// (excluding the NUL), or a negative `IAX_ERR_*`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_station_p25_vocoder(
+    st: *mut IaxStation,
+    buf: *mut c_char,
+    len: usize,
+) -> c_int {
+    if st.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let station = unsafe { &*st };
+    catch_unwind(AssertUnwindSafe(|| {
+        let name = station.inner.p25_vocoder().as_str();
+        unsafe { fill_buf(name, buf, len) }
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// `1` when this build contains the experimental vocals vocoder, `0` when it
+/// does not (every shipped build). A front-end greys the Vocals choice out
+/// on `0`.
+#[unsafe(no_mangle)]
+pub extern "C" fn astar_vocals_compiled() -> c_int {
+    c_int::from(astar_station::vocals_compiled())
 }
 
 /// List the vocoder-class USB serial ports that could be enrolled, as a JSON
@@ -5365,6 +5429,90 @@ mod dstar_vocoder_tests {
             IAX_ERR_NULL
         );
         unsafe { iax_station_free(st) };
+    }
+
+    fn new_station() -> *mut IaxStation {
+        let cfg = IaxConfig {
+            input: std::ptr::null(),
+            output: std::ptr::null(),
+            portal_user: std::ptr::null(),
+            portal_pass: std::ptr::null(),
+            portal_node: std::ptr::null(),
+            secret: std::ptr::null(),
+            codec_policy: std::ptr::null(),
+        };
+        let st = unsafe { iax_station_new(std::ptr::from_ref(&cfg)) };
+        assert!(!st.is_null());
+        st
+    }
+
+    fn read_p25(st: *mut IaxStation) -> String {
+        let mut buf = [0 as c_char; 32];
+        let n = unsafe { iax_station_p25_vocoder(st, buf.as_mut_ptr(), buf.len()) };
+        assert!(n > 0);
+        unsafe { CStr::from_ptr(buf.as_ptr()) }
+            .to_str()
+            .unwrap()
+            .to_string()
+    }
+
+    #[test]
+    fn p25_vocoder_round_trips_through_the_c_abi() {
+        let st = new_station();
+        assert_eq!(read_p25(st), "op25");
+        for (name, after) in [("vocals", "vocals"), ("op25", "op25")] {
+            let c = CString::new(name).unwrap();
+            assert_eq!(
+                unsafe { iax_station_set_p25_vocoder(st, c.as_ptr()) },
+                IAX_OK
+            );
+            assert_eq!(read_p25(st), after);
+        }
+        unsafe { iax_station_free(st) };
+    }
+
+    #[test]
+    fn unknown_p25_vocoder_name_is_unsupported() {
+        let st = new_station();
+        for name in ["software", "dongle", "VOCALS", ""] {
+            let c = CString::new(name).unwrap();
+            assert_eq!(
+                unsafe { iax_station_set_p25_vocoder(st, c.as_ptr()) },
+                IAX_ERR_UNSUPPORTED,
+                "{name:?}"
+            );
+            assert_eq!(read_p25(st), "op25");
+        }
+        assert_eq!(
+            unsafe { iax_station_set_p25_vocoder(st, std::ptr::null()) },
+            IAX_ERR_NULL
+        );
+        let c = CString::new("op25").unwrap();
+        assert_eq!(
+            unsafe { iax_station_set_p25_vocoder(std::ptr::null_mut(), c.as_ptr()) },
+            IAX_ERR_NULL
+        );
+        unsafe { iax_station_free(st) };
+    }
+
+    #[test]
+    fn dstar_vocals_name_is_accepted() {
+        let st = new_station();
+        let c = CString::new("vocals").unwrap();
+        assert_eq!(
+            unsafe { iax_station_set_dstar_vocoder(st, c.as_ptr()) },
+            IAX_OK
+        );
+        assert_eq!(read(st), "vocals");
+        unsafe { iax_station_free(st) };
+    }
+
+    #[test]
+    fn vocals_compiled_matches_the_feature() {
+        assert_eq!(
+            astar_vocals_compiled(),
+            c_int::from(astar_station::vocals_compiled())
+        );
     }
 
     #[test]
@@ -6293,8 +6441,12 @@ pub unsafe extern "C" fn iax_station_p25_disconnect(st: *mut IaxStation) -> c_in
 /// ```json
 /// {"link":"linked","reflector":"p25.example.net:41000","last_heard":"1234567",
 ///  "last_heard_id":1234567,"talkgroup":10200,"frames_rx":36,"receiving":true,
-///  "encrypted":false,"backend":"software","ptt":false,"rx_db":-18.5}
+///  "encrypted":false,"backend":"software","vocoder_notice":null,
+///  "ptt":false,"rx_db":-18.5}
 /// ```
+///
+/// `vocoder_notice` is a sentence when the chosen vocoder could not be used
+/// and the link fell back to OP25, otherwise `null`.
 ///
 /// `link` is one of `idle`/`linking`/`linked`/`unlinking`/`failed`. A link
 /// that heard nothing for 120 s, or hit a receive error, stays `failed` until
@@ -6358,6 +6510,7 @@ fn p25_snapshot_json(s: &astar_station::P25Snapshot) -> serde_json::Value {
         "receiving": s.receiving,
         "encrypted": s.encrypted,
         "backend": s.backend,
+        "vocoder_notice": s.vocoder_notice,
         "ptt": s.ptt,
         "rx_db": s.rx_dbfs,
     })
@@ -6467,6 +6620,7 @@ mod p25_tests {
             receiving: true,
             encrypted: true,
             backend: Some("software"),
+            vocoder_notice: None,
             ptt: false,
             tx_dbfs: -60.0,
             rx_dbfs: -18.5,
@@ -6483,6 +6637,7 @@ mod p25_tests {
             "receiving",
             "encrypted",
             "backend",
+            "vocoder_notice",
             "ptt",
             "rx_db",
         ] {

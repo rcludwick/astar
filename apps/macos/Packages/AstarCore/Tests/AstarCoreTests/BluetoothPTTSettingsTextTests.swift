@@ -81,13 +81,17 @@ final class BluetoothPTTSettingsTextTests: XCTestCase {
             PTTHardwareChoice.bluetooth(deviceID: "inrico-b02ptt"))
     }
 
-    func testOptionsAreTheFourChoicesInOrder() {
+    func testOptionsAreTheFiveChoicesInOrder() {
         let options = PTTHardwarePickerModel.options(selection: PTTHardwareChoice.none)
         XCTAssertEqual(
             options,
-            [.none, .uci150, .customSerial, .bluetooth(deviceID: "inrico-b02ptt")])
+            [
+                .none, .uci150, .customSerial, .bluetooth(deviceID: "inrico-b02ptt"),
+                .bluetooth(deviceID: "pryme-ptt-z"),
+            ])
         XCTAssertEqual(
-            options.map(\.title), ["None", "AllScan UCI150", "Custom serial", "Inrico B02PTT"])
+            options.map(\.title),
+            ["None", "AllScan UCI150", "Custom serial", "Inrico B02PTT", "Pryme PTT-Z"])
     }
 
     /// A config naming a device this build's table lacks still shows what it
@@ -99,7 +103,7 @@ final class BluetoothPTTSettingsTextTests: XCTestCase {
             options,
             [
                 .none, .uci150, .customSerial, .bluetooth(deviceID: "inrico-b02ptt"),
-                .bluetooth(deviceID: "retired-button"),
+                .bluetooth(deviceID: "pryme-ptt-z"), .bluetooth(deviceID: "retired-button"),
             ])
     }
 

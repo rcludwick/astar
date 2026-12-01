@@ -163,6 +163,24 @@ The release itself is created with:
 Afterwards it reads `repos/rcludwick/astar/releases/latest` back and checks the
 tag, rather than assuming the flag took.
 
+## The Intel DMG
+
+Each release also carries `astar-intel.dmg`, the same tagged code built for
+Intel Macs. `just publish` does not build it; run these two after it, from a
+checkout at the release tag:
+
+1. `just dmg-intel` rebuilds both xcframeworks with an `x86_64` half and makes
+   `apps/macos/build/intel/astar-intel.dmg`, signed, notarized and stapled.
+   It needs the `x86_64-apple-darwin` rustup target. Run `just xcframework`
+   afterwards to go back to the faster arm64-only library.
+2. `just publish-intel <version>` checks the DMG the way `just publish` checks
+   `astar.dmg` (Gatekeeper accepts it, a ticket is stapled), checks the app
+   inside is `x86_64` and `<version>`, and uploads it to the existing release.
+   It refuses if the release already has an `astar-intel.dmg`.
+
+It lives in `build/intel/`, not `build/astar-*.dmg`, because the clean below
+sweeps that pattern as older releases' DMGs.
+
 ## Cleaning up afterwards
 
 Once GitHub confirms the release is live, `just publish` runs

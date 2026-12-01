@@ -5,7 +5,7 @@ icon: lucide/settings-2
 # Configuration
 
 `astar-server` reads one TOML file, conventionally `node.toml`. Start from the
-template in the repository:
+repository template:
 
 ```bash
 cp deploy/node.toml.example node.toml
@@ -13,16 +13,16 @@ cp deploy/node.toml.example node.toml
 
 !!! danger "Keep credentials out of this file unless it is private"
 
-    `[secrets]` declares *where* the credentials come from. By default they
-    live in `credentials.toml` beside this file (mode `0600`, written by the
+    `[secrets]` declares *where* credentials come from. By default they live in
+    `credentials.toml` beside this file (mode `0600`, written by the
     [settings page](#the-settings-page)), in environment variables, or are
     POSTed to the loopback control port at runtime. The one exception is
-    `source = "config"`, for a one-file deploy: the credentials sit under
-    `[secrets]` in this file, which must then be mode `0600` — the node warns
-    at start-up when it is not. See [Secrets](#secrets) below.
+    `source = "config"` for a single-file deployment, where credentials sit
+    under `[secrets]` in `node.toml`, which must be mode `0600` (the node warns
+    at startup if it is not). See [Secrets](#secrets).
 
-Two sections are required — `[listener]` and `[control]` — plus `[secrets]`,
-which says where the node's credentials live. Everything else is optional.
+Two sections are required (`[listener]` and `[control]`), along with `[secrets]`
+to specify where credentials live. All other sections are optional.
 
 ## A minimal config
 
@@ -45,20 +45,19 @@ bind = "127.0.0.1:8730"
 source = "file"
 ```
 
-1.  Every inbound caller is MD5-challenged against the secret you provisioned
-    for that node id — a bare `"<NODE>"` key in `credentials.toml`, or
-    `ALLSTAR_PEER_<NODE>` under `source = "env"`; see [Secrets](#secrets).
-    An unknown username is rejected.
-2.  A second, independent gate: a caller whose node id is not on the list is
-    rejected at call setup, before answer. Fill it in — a placeholder left in
-    place admits nobody, which is the safe way to fail.
+1.  Every inbound caller is MD5-challenged against the secret provisioned for
+    that node ID: a bare `"<NODE>"` key in `credentials.toml`, or
+    `ALLSTAR_PEER_<NODE>` under `source = "env"` (see [Secrets](#secrets)).
+    Unknown usernames are rejected.
+2.  An independent gate: callers whose node ID is not on the list are rejected
+    at call setup before answer. Replace the placeholder; leaving it as-is
+    rejects all callers.
 
 !!! danger "`auth = "off"` with no allowlist is an open node"
 
-    That combination — which is what an omitted `allowed_nodes` plus
-    `auth = "off"` gives you — admits **every caller on the internet**, subject
-    only to `max_calls`. It is a deliberate opt-in for a closed lab network or a
-    loopback bind, never a starting point:
+    Omitting `allowed_nodes` while setting `auth = "off"` admits **every caller
+    on the internet**, limited only by `max_calls`. Use this only for a closed
+    lab network or a loopback bind:
 
     ```toml
     [listener]
@@ -66,21 +65,21 @@ source = "file"
     auth = "off"
     ```
 
-    If you want an open node on a public bind, that is your call.
+    Use it on a public bind only if you explicitly intend to run an open node.
 
 ## `[listener]` — the inbound socket
 
 | Key | Values | Meaning |
 |---|---|---|
-| `bind` | `"0.0.0.0:4569"` | Where the IAX2 socket listens. UDP 4569 must be forwarded from the internet for inbound calls to land. |
+| `bind` | `"0.0.0.0:4569"` | Address and port for the IAX2 socket. Forward UDP 4569 from the internet for inbound calls. |
 | `answer` | `"auto"` \| `"manual"` | Answer inbound calls automatically, or wait for `POST /answer`. |
 | `max_calls` | integer | Cap on simultaneous inbound calls. |
 | `auth` | `"required"` \| `"optional"` \| `"off"` | Authentication policy for **inbound** callers. |
-| `allowed_nodes` | list of node ids | Optional allowlist. **Omitted or empty means every caller is admitted**, subject to `auth` and `max_calls`. A caller not on a non-empty list is rejected at call setup, before answer. Set it unless you mean to run an open node. |
+| `allowed_nodes` | list of node IDs | Optional allowlist. **Omitted or empty admits all callers**, subject to `auth` and `max_calls`. Callers not on a non-empty list are rejected at call setup, before answer. Set this unless you intend to run an open node. |
 
 ## `[register]` — register with a registrar
 
-Optional. Omit the whole section if the node should not register.
+Optional. Omit the section if the node should not register.
 
 ```toml
 [register]
@@ -88,9 +87,10 @@ peer    = "<registrar-ip>:4569"
 node_id = "<your node number>"
 ```
 
-`peer` is the registrar's address; take the host from your existing `rpt.conf`
-`register => <node>:<pw>@<HOST>` line. `node_id` is your node number and is also
-the register username. **The password is not here** — see [Secrets](#secrets).
+`peer` is the registrar address (take the host from your existing `rpt.conf`
+`register => <node>:<pw>@<HOST>` line). `node_id` is your node number and the
+registration username. **The password does not go here**; see
+[Secrets](#secrets).
 
 ## `[control]` — the control channel
 
@@ -99,18 +99,18 @@ the register username. **The password is not here** — see [Secrets](#secrets).
 bind = "127.0.0.1:8730"
 ```
 
-Keep it on loopback. This is where commands and secrets are POSTed, and it can
+Keep this bound to loopback. Commands and secrets are POSTed here, and it can
 key the transmitter. See [Control API](control-api.md).
 
-A wildcard `bind` (`0.0.0.0` or `[::]`) is a start-up error: it would put the
-keying port on every interface. A container whose published port arrives on
-its own network interface rather than its loopback — the nodebench rig, the
-smoke-test image — sets `allow_wildcard_bind = true` alongside it. That key is
-for sealed containers only; the settings page never offers it, and never
-accepts a wildcard bind either.
+A wildcard `bind` (`0.0.0.0` or `[::]`) is a startup error because it exposes
+the keying port on every interface. Containers whose published port arrives on
+their own network interface rather than loopback (such as the nodebench rig or
+smoke-test image) set `allow_wildcard_bind = true` alongside `bind`. That key is
+for sealed containers only; the settings page never offers it and never accepts
+a wildcard bind.
 
-`loopback_login` (default `false`): whether a peer at a loopback address must
-sign in too. By default it is the built-in console admin; see
+`loopback_login` (default `false`): requires peers on loopback addresses to sign
+in. By default loopback is treated as the built-in console admin; see
 [Signing in](admin.md#settings).
 
 ## `[bridge]` — audio topology
@@ -120,26 +120,23 @@ Absent means `mode = "bridge"`.
 | Key | Default | Meaning |
 |---|---|---|
 | `mode` | `"bridge"` | `"handset"` (1:1 with the local radio), `"bridge"` (pure conference, local radio off), or `"conference"` (the same mix-minus engine). |
-| `mix_minus` | `true` | Each member hears everyone but itself. `false` gives a full mix, so members hear themselves — useful for loopback testing. |
+| `mix_minus` | `true` | Each member hears everyone except itself. `false` gives a full mix where members hear themselves (useful for loopback testing). |
 | `include_local_radio` | `false` | Add the local microphone as a conference source and feed the local speaker the sum of all members. |
 
-The topology can be re-wired live with `POST /bridge`.
+The topology can be changed live with `POST /bridge`.
 
-**Each member's audio is held back 40 ms before it is mixed.** The bridge
-mixes once every 20 ms. Packets from a linked node or a caller don't arrive
-exactly 20 ms apart: a few milliseconds early or late is normal on any
-network. So that a late packet still makes its turn in the mix, the bridge
-keeps a small cushion for each AllStarLink and IAX2 member, two packets deep,
-and plays them in the order the sender's timestamps give. Audio through the
-bridge arrives 40–60 ms later than it otherwise would, and a packet up to
-40 ms late is heard in its place, with no hiccup. If a member's packets keep
-arriving later than that, its cushion deepens one packet at a time, to at
-most 80 ms, and it shrinks back a packet after each transmission that had no
-late packet. Every transmission lines up afresh on its own first packet, so
-delay never builds up from one over to the next. A packet that never arrives is
-20 ms of silence in its place. There is nothing to configure. The parrot
-(`mode = "parrot"`) records each caller as their packets arrive, without the
-cushion.
+**Jitter buffer (40 ms base delay).** The bridge mixes every 20 ms. Because
+packets from linked nodes or callers arrive with network jitter, the bridge
+maintains a per-member reorder buffer for each AllStarLink and IAX2 member,
+starting at two packets (40 ms) deep and playing packets in sender timestamp
+order. Audio passes through the bridge 40–60 ms later, absorbing up to 40 ms of
+late arrival without glitches. If packets continue arriving later, the buffer
+grows by one packet at a time up to 80 ms, and shrinks by one packet after each
+transmission with no late packets. Each transmission resets alignment on its
+first packet so latency does not accumulate across overs. Missing packets play
+as 20 ms of silence. This buffer has no configuration keys. Parrot mode
+(`mode = "parrot"`) records callers directly as packets arrive without this
+buffer.
 
 ## `[audio]` — device selection
 
@@ -152,70 +149,61 @@ output  = "USB"
 backend = "cpal"    # or "none" for a headless host with no audio devices
 ```
 
-`backend = "none"` selects a hardware-free null backend, which is what a
-container or a headless VPS wants.
+`backend = "none"` selects a hardware-free null backend for containers or
+headless servers.
 
 ## `codec_policy` — codec negotiation
 
-A top-level key, not a section, and **`"prefer_slin16"` is the default** — omit
-it entirely and the node negotiates wideband:
+A top-level key, not a section. **`"prefer_slin16"` is the default**; omit it
+to negotiate wideband:
 
 ```toml
 codec_policy = "prefer_slin16"
 ```
 
-| Value | Accepts on a call it answers, best first | Offers on a call it places |
+| Value | Accepts on answered calls (best first) | Offers on placed calls |
 |---|---|---|
-| `"ulaw_only"` | µ-law, A-law, GSM — the pre-slin wire behaviour | µ-law, A-law |
-| `"allow_slin"` | µ-law, A-law, slin (slin only if the peer asks for it), GSM | µ-law, A-law, slin |
+| `"ulaw_only"` | µ-law, A-law, GSM (pre-slin wire behavior) | µ-law, A-law |
+| `"allow_slin"` | µ-law, A-law, slin (slin only if peer requests it), GSM | µ-law, A-law, slin |
 | `"prefer_slin"` | slin, µ-law, A-law, GSM | slin, µ-law, A-law |
-| `"prefer_slin16"` | slin16, slin, µ-law, A-law, GSM — **the default** | slin16, slin, µ-law, A-law |
+| `"prefer_slin16"` | slin16, slin, µ-law, A-law, GSM (**default**) | slin16, slin, µ-law, A-law |
 
 `prefer_slin` negotiates 8 kHz 16-bit linear audio (~128 kbps) with peers that
-permit it (ASL3: `allow = slin`) and falls back to µ-law. `prefer_slin16` adds
-16 kHz wideband linear (~256 kbps) above that, and switches the station's own
-audio pipeline — capture, playback and mixing — to 16 kHz.
+allow it (ASL3: `allow = slin`) and falls back to µ-law. `prefer_slin16` adds
+16 kHz wideband linear (~256 kbps) and switches the station's capture, playback,
+and mixing pipeline to 16 kHz.
 
-**A µ-law-only node is still answered in µ-law.** Negotiation honours whatever
-FORMAT a caller asks for whenever the node can carry it, so a ClearNode or an
-ASL3 peer that only speaks µ-law gets µ-law on a `prefer_slin16` node, and it
-can share a conference with a wideband client — each leg resamples at its own
-codec edge. A caller that asks for µ-law gets µ-law even if it lists slin16 in
-its CAPABILITY — the peer's stated FORMAT wins when it is in the common set,
-because listing a codec says the peer *can* transcode it, not that it wants it
-on this link. What the default changes is the caller that actually *asks* for
-slin16 (the astar clients always do): it is answered in slin16 instead of being
-quietly downgraded.
+**µ-law-only nodes are still answered in µ-law.** Negotiation honors the
+caller's requested FORMAT whenever the node supports it. A ClearNode or ASL3
+peer that speaks only µ-law gets µ-law on a `prefer_slin16` node and can share a
+conference with wideband clients (each leg resamples at its codec edge). A
+caller requesting µ-law receives µ-law even if it lists `slin16` in its
+CAPABILITY, because CAPABILITY indicates transcoding support rather than
+preference for the link. Callers that explicitly request `slin16` (including
+astar clients) are answered in `slin16`.
 
-Set `codec_policy = "ulaw_only"` to pin the old behaviour — worth doing on a
-bandwidth-constrained link, since each wideband leg costs roughly twice a slin
-leg and eight times a µ-law one.
+Set `codec_policy = "ulaw_only"` on bandwidth-constrained links; each wideband
+leg uses roughly twice the bandwidth of `slin` and eight times that of µ-law.
 
-**GSM is accepted on calls the node answers, and never offered on calls it
-places.** GSM 06.10 is the narrowband codec some older AllStar nodes are set
-to use alone (`disallow=all / allow=gsm`). When such a node dials in, every
-policy accepts GSM after everything else, so it is the node's own last
-choice, and the caller is answered in GSM rather than turned away; the
-FORMAT rule above still applies, so a caller that asks for GSM gets GSM.
-When this node dials out, no policy offers GSM, not even `"ulaw_only"`, so
-a node it calls can never pick GSM over a better codec both ends have. The
-catch is that a GSM-only node cannot be dialled from here; it has to dial
-in. The node
-expects one 20 ms GSM frame (33 bytes) in each voice packet; a peer that packs
-two frames into one packet is not understood yet, and those packets are
-dropped with a warning.
+**GSM is accepted on inbound calls and never offered on outbound calls.** Some
+older AllStar nodes allow only GSM 06.10 (`disallow=all / allow=gsm`). Every
+policy accepts GSM as its last choice on inbound calls so those nodes can
+connect, and the FORMAT rule still applies if the caller requests GSM. No policy
+offers GSM on outbound calls (including `"ulaw_only"`), so a remote node cannot
+select GSM over a better shared codec. Consequently, GSM-only nodes must dial
+in; they cannot be dialed from here. The node expects one 20 ms GSM frame
+(33 bytes) per voice packet; packets containing two frames are not supported and
+are dropped with a warning.
 
-A peer with *no* codec in common with the policy is rejected at call setup with
-CAUSE `Unable to negotiate codec` and CAUSECODE 65, the same as Asterisk. astar
-implements µ-law, A-law, slin, slin16 and GSM and no others, so a peer that
-offers only, say, G.729 lands here. The same applies in the other
-direction: if a node this server dials answers with a format the policy never
-offered, the link is hung up with that cause rather than transmitting outside
-the operator's cap.
+A peer with no codec in common with the policy is rejected at call setup with
+CAUSE `Unable to negotiate codec` and CAUSECODE 65 (matching Asterisk). astar
+implements µ-law, A-law, slin, slin16, and GSM only; a peer offering only G.729
+is rejected. Likewise, if a dialed node answers with a format the policy did not
+offer, the link is hung up with the same cause.
 
 ## `[announce]` — voice and CW announcements
 
-Optional. Covers a periodic station ID and per-event announcements.
+Optional. Configures periodic station ID and per-event announcements.
 
 ```toml
 [announce]
@@ -238,24 +226,24 @@ enabled     = true
 destination = "to_air"       # "to_air" or "to_monitor"
 ```
 
-Event names are `incoming_call`, `hangup`, `registered`, `register_failed` and
+Event names are `incoming_call`, `hangup`, `registered`, `register_failed`, and
 `answered`.
 
-`[announce.tts] binary` is a program the node runs, so the settings page
-treats it like `[m17] codec_dirs`: it accepts only the absolute path of a file
-that exists (a bare name such as `"piper"`, found through the daemon's `PATH`,
-can be written only in the file itself), and setting it to a new program asks
-first. Clearing it on the page goes back to the default, `"piper"`.
+Because `[announce.tts] binary` executes an external program, the settings page
+applies the same restrictions as `[m17] codec_dirs`: it accepts only an absolute
+path to an existing file (a bare name like `"piper"`, resolved via `PATH`, can
+only be set directly in `node.toml`), and changing it requires confirmation.
+Clearing it in the settings page restores the default `"piper"`.
 
 !!! warning "`cw_keys_when_idle` transmits"
 
-    A periodic station ID that keys the transmitter is still a transmission.
+    A periodic station ID that keys the transmitter is an RF transmission.
     Configure it as the licensed operator responsible for the station, and know
     what your node is connected to.
 
 ## `[dtmf]` — DTMF command execution
 
-Off by default, deliberately.
+Disabled by default.
 
 ```toml
 [dtmf]
@@ -265,9 +253,8 @@ inter_digit_timeout_ms = 3000
 
 !!! warning "Enabling this lets any connected member command your links"
 
-    DTMF `*` sequences map to link commands (`*1`/`*2`/`*3`). Turn it on only if
-    you are comfortable with everyone on the conference being able to connect
-    and disconnect links.
+    DTMF `*` sequences map to link commands (`*1`/`*2`/`*3`). Enable this only
+    if every conference member should be able to connect and disconnect links.
 
 ## `[links]` — per-target dial profiles
 
@@ -276,13 +263,13 @@ inter_digit_timeout_ms = 3000
 shape = "standard"    # or "wt-guest"
 ```
 
-`"wt-guest"` is the AllStarLink web-transceiver guest shape, needed for app
-nodes whose guest context only exposes the WT extension. It requires a
+`"wt-guest"` uses the AllStarLink web-transceiver guest shape, required for app
+nodes whose guest context exposes only the WT extension. It requires a
 `[portal]` section.
 
 ## `[portal]` — AllStarLink portal account
 
-Only needed for `wt-guest` link dials, which require a freshly minted
+Required only for `wt-guest` link dials, which need a freshly minted
 web-transceiver token.
 
 ```toml
@@ -293,9 +280,9 @@ credential_env = "ALLSTAR_PORTAL_PASS"
 ```
 
 `credential_env` is the **name of an environment variable**, not the password.
-The value is resolved once at startup and never logged.
+Its value is resolved once at startup and never logged.
 
-Under `[secrets] source = "file"` the password is the `portal` key in
+Under `[secrets] source = "file"`, the password comes from the `portal` key in
 `credentials.toml` and `credential_env` is not read.
 
 ## `[wireguard]` — link transport
@@ -305,31 +292,30 @@ WireGuard tunnel.
 
 ## `[m17]` — receive-only M17 reflector monitor
 
-Optional, and **off unless present**. With it, `/dial m17` from
-[Discord](discord.md) and [`POST /m17`](control-api.md) can link the node to
-one module of an M17 reflector as a **receive-only monitor**. The reflector's
-audio is mixed into the conference, and the only packets the node ever sends
-the reflector are the ones that hold a link open: connect, the keepalive reply
-and disconnect.
+Optional and **disabled unless present**. When configured, `/dial m17` from
+[Discord](discord.md) and [`POST /m17`](control-api.md) can link the node to one
+module of an M17 reflector as a **receive-only monitor**. Reflector audio is
+mixed into the conference; the only packets sent to the reflector are link
+control packets (connect, keepalive reply, and disconnect).
 
 !!! warning "What the reflector carries goes out on the air"
 
-    The monitor is receive-only toward the reflector: it never sends voice to
-    it. But what it hears there is mixed into this node's conference, and the
-    conference relays it to every AllStar node linked to this one and every
-    EchoLink station on it. A linked node with a radio puts it on the air.
+    The monitor is receive-only toward the reflector and never transmits voice
+    to it. However, received audio is mixed into this node's conference and
+    relayed to every linked AllStar node and EchoLink station. Any linked node
+    with a radio puts that audio on the air.
 
-    So link only reflectors whose traffic you would rebroadcast yourself, and
-    mind your licence's rules on retransmission.
+    Link only reflectors whose traffic you are authorized to rebroadcast, and
+    follow your license's retransmission rules.
 
-    In detail: a node or handset that dialled in to this one is sent the mix
-    all the time, so it hears the reflector the moment it speaks. A link this
-    node dialled in transceive, and an EchoLink station, are sent the mix
-    while someone else on the conference is talking, and the reflector is in
-    that mix. A link dialled as a monitor only (`*2`) is never sent anything.
-    The admin page, the settings page, `POST /m17` and Discord's `/dial m17`
-    all say this, with a count of who is connected at that moment, and the
-    node logs a line with the same count when the reflector accepts the link.
+    Specifically: a node or handset that dialed in receives the conference mix
+    continuously and hears the reflector immediately. A link this node dialed in
+    transceive, and an EchoLink station, receive the mix whenever someone else
+    on the conference is talking (including the reflector). A link dialed as
+    monitor-only (`*2`) never receives audio. The admin page, settings page,
+    `POST /m17`, and Discord's `/dial m17` all display this warning along with
+    the current connected count, and the node logs the same count when the
+    reflector accepts the link.
 
 ```toml
 [m17]                    # OPTIONAL. Absent = M17 off. Receive-only: no key here can transmit.
@@ -342,58 +328,57 @@ codec_dirs = []          # extra libcodec2 directories, default empty — restar
 
 | Key | Default | Meaning |
 |---|---|---|
-| `enabled` | `true` | `false` keeps the section and refuses every dial. |
-| `directory` | absent | Where reflector names are looked up after the table. `"bundled"` is the snapshot compiled into this build; an absolute path is a JSON file in the same format. Absent means only the names in `[m17.reflectors]` can be dialled. |
-| `codec_dirs` | `[]` | Extra directories searched for `libcodec2` before the defaults. It decides where the node loads code from, so it is read once at start-up. |
-| `[m17.reflectors]` | empty | Your own names: `"NAME" = "host[:port]"`, with port `17000` when omitted. Checked first, so an entry here overrides the directory. A name is 3 to 8 letters, digits and `-`, and two names that differ only in case are the same name. IPv6 literals are refused. Entries here carry no module list, so any module letter is allowed. |
+| `enabled` | `true` | `false` keeps the section present but refuses all dials. |
+| `directory` | absent | Fallback lookup for reflector names after `[m17.reflectors]`. `"bundled"` uses the compiled-in snapshot; an absolute path loads a JSON file in the same format. Absent restricts dialing to `[m17.reflectors]`. |
+| `codec_dirs` | `[]` | Extra directories searched for `libcodec2` before system defaults. Read once at startup because it controls library loading. |
+| `[m17.reflectors]` | empty | Operator-defined reflectors: `"NAME" = "host[:port]"` (default port `17000`). Checked first, overriding the directory. Names are 3–8 letters, digits, or `-`, case-insensitive. IPv6 literals are rejected. Entries here have no module list, so any module letter is allowed. |
 
-A bad entry in `[m17.reflectors]` is a start-up error. So is a `directory` that
-is neither `"bundled"` nor an absolute path, and a `codec_dirs` entry that is
-not an absolute path. A directory **file** that is missing or does not parse is
-not: the node logs one line and carries on with the table alone.
+Invalid entries in `[m17.reflectors]`, a `directory` value that is neither
+`"bundled"` nor an absolute path, or a non-absolute `codec_dirs` entry cause a
+startup error. A missing or unparseable directory **file** does not: the node
+logs one line and continues with `[m17.reflectors]` alone.
 
-**On the settings page.** The **M17** card (`/settings#m17`) edits this
-section. The switch and `[m17.reflectors]` apply at the next dial, with no
-restart; a monitor that is already up stays up until it is hung up.
-`directory` and `codec_dirs` wait for a restart, and adding a `codec_dirs`
-entry asks first, because it decides which library the node loads and runs.
-The section is the opt-in: a save that would create it has to say whether
-M17 is on, so adding a reflector on a node without one leaves M17 off until
-the switch is turned on.
+**On the settings page.** The **M17** card (`/settings#m17`) edits this section.
+The enable switch and `[m17.reflectors]` apply on the next dial without a
+restart (an active monitor remains up until hung up). `directory` and
+`codec_dirs` require a restart, and adding a `codec_dirs` entry prompts for
+confirmation because it controls which shared library the node loads. Saving a
+new `[m17]` section requires explicitly setting the enable state, so adding a
+reflector on a node without M17 enabled leaves M17 off until switched on.
 
 !!! danger "No key here can transmit"
 
-    The section has no `callsign`, `transmit`, `ptt`, `contributes`, `arm`,
-    `secret`, `token` or `password` key, and `deny_unknown_fields` turns an
-    invented one into a start-up error. The callsign is not a setting: a
-    Discord dial presents the dialler's registered callsign, and `POST /m17`
-    must carry one in its body.
+    This section has no `callsign`, `transmit`, `ptt`, `contributes`, `arm`,
+    `secret`, `token`, or `password` key, and `deny_unknown_fields` makes any
+    unknown key a startup error. Callsigns are not configured here: a Discord
+    dial uses the dialer's registered callsign, and `POST /m17` requires one in
+    the request body.
 
-**Codec 2.** Decoding M17 audio needs the LGPL `libcodec2` library, which
-`astar-server` loads at run time rather than linking. The node's container
-image installs Debian's package; anywhere else, install it or point
-`codec_dirs` at it. Without it every dial is refused up front, and the status
-page shows an **M17: no codec** badge.
+**Codec 2.** Decoding M17 audio requires the LGPL `libcodec2` library, loaded at
+runtime by `astar-server` rather than linked statically. The container image
+installs Debian's package; elsewhere, install `libcodec2` or point `codec_dirs`
+to it. Without it, all dials are refused and the status page shows an
+**M17: no codec** badge.
 
-**The bundled directory** is a dated snapshot of the M17 rows of the
+**The bundled directory** is a dated snapshot of the M17 rows from the
 [hamcall-db](../about/reflector-data.md) reflector list, compiled into the
-binary. The node never fetches the list itself. `GET /status` reports the
-snapshot's date as `m17.directory_generated` while a monitor is up, and
-`ci/fetch-m17-reflectors.sh` regenerates it. Each row is reduced to its name,
-host, port and module list. The data is licensed CC BY 4.0:
+binary. The node never fetches the list over the network. `GET /status` reports
+the snapshot date as `m17.directory_generated` while a monitor is active;
+`ci/fetch-m17-reflectors.sh` regenerates it. Each row stores only name, host,
+port, and module list. Data license is CC BY 4.0:
 
 > Reflector data provided by DVRef — <https://dvref.com/>
 
-**What it does not do yet.** There is no jitter or reorder buffer, so audio
-over a poor path sounds choppy. There is no automatic reconnect: a failed link
-is torn down and reported once, with the reason. A restart of the node ends the
-monitor. One monitor runs at a time.
+**Current limitations.** There is no jitter or reorder buffer, so poor network
+paths produce choppy audio. There is no automatic reconnect: a failed link is
+torn down and reported once with its reason. Node restarts end the monitor. Only
+one monitor can run at a time.
 
 ## `[vocoder]` — trusted AMBE vocoder sticks
 
-Optional. Lists the AMBE vocoder sticks (DVstick, ThumbDV, DV3000) this node
-may open, by **USB serial number**. Absent or empty means none: the node opens
-no vocoder port at all, and never scans for one.
+Optional. Lists the AMBE vocoder sticks (DVstick, ThumbDV, DV3000) this node is
+permitted to open, by **USB serial number**. Absent or empty means the node
+opens no vocoder port and never scans for one.
 
 ```toml
 [vocoder]                          # OPTIONAL. Absent = no vocoder is ever opened.
@@ -403,87 +388,80 @@ dstar = "dongle"                   # OPTIONAL. "dongle" (default) or "software"
 
 | Key | Default | Meaning |
 |---|---|---|
-| `trusted_serials` | `[]` | The serials of the sticks the node may open. Each is 1 to 64 printable ASCII characters with no spaces or commas, written exactly. Repeats are ignored. Read at start-up. |
-| `dstar` | `"dongle"` | Which vocoder D-Star uses. `"dongle"` is a trusted stick from `trusted_serials`. `"software"` is Bruce Perens' software AMBE vocoder, which needs no stick and opens no port. Exactly one of those two words; read at start-up. |
+| `trusted_serials` | `[]` | Exact USB serial numbers of sticks the node may open. Each is 1–64 printable ASCII characters with no spaces or commas. Duplicates are ignored. Read at startup. |
+| `dstar` | `"dongle"` | Vocoder backend for D-Star. `"dongle"` uses a trusted stick from `trusted_serials`. `"software"` uses Bruce Perens' software AMBE vocoder, which requires no stick and opens no port. Read at startup. |
 
-A malformed serial is a start-up error, and so is any other key in the
-section: there is deliberately no `port`, `scan` or `any` key, because nothing
-may widen the list beyond the serials written down.
+A malformed serial or any unknown key in this section is a startup error. There
+is no `port`, `scan`, or `any` key, so nothing can widen access beyond the
+explicit serial list.
 
-**The D-Star vocoder.** D-Star's voice codec, AMBE 3600×2400, is out of patent,
-so astar can do it in software. `dstar = "software"` picks that instead of a
-stick. It is built into the static release (`just server-release`), so on a
-released node the switch is just this key; a plain `cargo build` leaves it out
-unless you add `--features dstar-soft-ambe`. In a build without it,
-`dstar = "software"` is a start-up error that names the feature: the node never
-quietly falls back to a stick you did not choose. The dongle stays the default
-when the key is absent.
+**The D-Star vocoder.** D-Star's AMBE 3600×2400 codec is out of patent and can
+run in software via `dstar = "software"`. It is included in the static release
+(`just server-release`); a plain `cargo build` requires
+`--features dstar-soft-ambe`. In a build without that feature,
+`dstar = "software"` is a startup error naming the feature rather than falling
+back to a dongle. `"dongle"` remains the default when the key is omitted.
 
-There is no such key for System Fusion, NXDN or DMR. Their codec, AMBE+2, is
-covered by US patent 8,359,197 until 2028-05-20, so they always use a stick.
-Writing `ysf = …`, `nxdn = …` or `dmr = …` here is a start-up error like any
-other unknown key.
+System Fusion, NXDN, and DMR use AMBE+2 (covered by US patent 8,359,197 until
+2028-05-20), so they always require a hardware stick. Setting `ysf`, `nxdn`, or
+`dmr` here is a startup error.
 
-!!! danger "Why the node will not just find your stick"
+!!! danger "Why the node does not auto-detect sticks"
 
-    A DVstick and a radio's USB CAT/PTT cable often use the same FTDI chip,
-    and they look identical on USB (`0403:6015`). Opening a serial port
-    raises its DTR and RTS lines, and on a cable wired to a radio that keys
-    the transmitter. So the node opens only the serials you have listed
-    here. `IAX_THUMBDV_PORT` can narrow the choice to one of them, but it
-    cannot add a port that is not listed.
+    A DVstick and a radio's USB CAT/PTT cable often share the same FTDI chip and
+    USB ID (`0403:6015`). Opening a serial port raises DTR and RTS, which keys a
+    radio's transmitter on a wired CAT/PTT cable. Therefore, the node opens only
+    serials listed here. `IAX_THUMBDV_PORT` can narrow selection to one listed
+    serial, but cannot add an unlisted port.
 
-**Adding a stick.** Run these on the node, with the stick plugged in:
+**Adding a stick.** Run these commands on the node with the stick plugged in:
 
 ```bash
 astar-server vocoder list --config node.toml
 astar-server vocoder add <serial> --config node.toml
 ```
 
-`vocoder list` shows each vocoder-class USB device with its serial, its port
-and whether it is trusted, and any trusted serial that is not plugged in. It
-opens nothing.
+`vocoder list` displays each vocoder-class USB device with its serial, port, and
+trust status, plus any trusted serial currently unplugged. It opens no ports.
 
-`vocoder add` first asks you to confirm that the device is not a radio's
-CAT/PTT cable. Type `yes`, or pass `--yes` in a script. It then opens that one
-port with DTR and RTS held low, sends the AMBE reset and product-ID requests
-with a short timeout, and closes it. The serial is written to `node.toml`
-only when an AMBE-3000 answers:
+`vocoder add` first asks you to confirm the device is not a radio CAT/PTT cable
+(type `yes`, or pass `--yes` in a script). It opens that port with DTR and RTS
+held low, sends AMBE reset and product-ID requests with a short timeout, and
+closes the port. The serial is written to `node.toml` only if an AMBE-3000
+responds:
 
 | Reply | Result |
 |---|---|
 | `AMBE3000…` (DVstick 30, ThumbDV-class) | Added to `trusted_serials`. Restart the node to use it. |
-| `AMBE3003…` (DVstick 33) | Recognised but not supported yet, so it is **not** added. |
-| Anything else, or no reply | Refused, with the reason. It may be a cable. |
+| `AMBE3003…` (DVstick 33) | Recognized but not yet supported; **not** added. |
+| Anything else, or no reply | Refused with reason (may be a radio cable). |
 
-A serial that is already trusted is reported as such, and nothing is opened.
-The write goes through the same path as the settings page, so comments and
-every other key in `node.toml` are kept.
+Already-trusted serials are reported without opening the port. Writing uses the
+same path as the settings page, preserving comments and other keys in
+`node.toml`.
 
-`vocoder list` and `vocoder add` need the vocoder driver, which is the
-`vocoder` cargo feature (`cargo build -p astar-server --features vocoder`).
-It is off by default because on Linux it needs `libudev`, and the published
-container image is built without it. Without it, `list` finds nothing and
-`add` answers "This build has no hardware vocoder support".
+`vocoder list` and `vocoder add` require the `vocoder` cargo feature
+(`cargo build -p astar-server --features vocoder`), which is off by default
+because it requires `libudev` on Linux and is omitted from the published
+container image. Without it, `list` finds nothing and `add` responds
+"This build has no hardware vocoder support".
 
-**On the settings page.** The **Vocoders** card (`/settings#vocoder`) shows
-the list, and you can remove a stick from it. You can also type a serial in,
-but the page cannot probe it, so it asks you to confirm first. Use
-`vocoder add` where you can. The same card has a **D-Star vocoder** picker
-for `dstar`; choosing Software in a build without it is refused when you
-save. Changes wait for a restart.
+**On the settings page.** The **Vocoders** card (`/settings#vocoder`) lists
+trusted serials and allows removing them or typing a serial manually (with a
+confirmation prompt, since the page cannot probe USB ports; prefer
+`vocoder add`). The card also has a **D-Star vocoder** selector for `dstar`;
+selecting Software in a build without it is rejected on save. Changes take
+effect after restart.
 
-**What uses it today.** `astar-server` has no D-Star leg of its own yet, so
-today the list only decides what the node *may* open, and `dstar` only decides
-which vocoder a D-Star connect would use. The station reads both at start-up,
-so any vocoder use that comes later follows them.
+**Current usage.** `astar-server` does not yet have a D-Star leg, so `vocoder`
+settings currently govern what the station *may* open and which vocoder a future
+D-Star connection will use. Both keys are read at startup.
 
 ## `[discord]` — a Discord voice channel as a conference member
 
-Optional, and behind the `discord` cargo feature. Mirrors this node's
-conference into a Discord voice channel, **listen-only**, and — once
-`approvers` is filled in — adds slash commands, an approvals system, a shared
-mic and an admin page.
+Optional, behind the `discord` cargo feature. Mirrors this node's conference
+into a Discord voice channel (**listen-only**). When `approvers` is set, it also
+enables slash commands, an approval workflow, a shared mic, and an admin page.
 
 ```toml
 [discord]
@@ -493,21 +471,20 @@ approvers  = ["123456789012345678"]
 state_file = "/var/lib/astar/discord-approvals.json"
 ```
 
-The bot token is **not** a key here: set it on the
-[settings page](#the-settings-page) (Discord card), or under the other
-sources as `DISCORD_BOT_TOKEN` in the environment or `POST /secrets` under
-the username `discord`.
+The bot token is **not** set here: configure it on the
+[settings page](#the-settings-page) (Discord card), via `DISCORD_BOT_TOKEN` in
+the environment, or via `POST /secrets` with username `discord`.
 
-See **[Discord bridge](discord.md)** for the permissions to invite it with, the
-four tiers, every command, the mic and its timers, and the limits of a
-guild-wide server mute.
+See **[Discord bridge](discord.md)** for invite permissions, user tiers,
+commands, mic timers, and server-mute behavior.
 
 ## `[echolink]` — EchoLink stations in the conference
 
-Optional, and **off unless present**. With it, the node logs in to EchoLink's
-directory at start-up, and an admin can call EchoLink stations into the
-conference from the node page or with [`POST /echolink`](control-api.md#post-echolink).
-Calling out only: the node never accepts an incoming EchoLink call.
+Optional and **disabled unless present**. When configured, the node logs in to
+the EchoLink directory at startup and admins can dial EchoLink stations into the
+conference from the node page or via
+[`POST /echolink`](control-api.md#post-echolink). Outbound only: incoming
+EchoLink calls are ignored.
 
 ```toml
 [echolink]
@@ -517,21 +494,21 @@ servers  = ["servers.echolink.org", "naeast.echolink.org",
 location = "Anytown, ST" # shown beside the callsign in the directory
 ```
 
-The password is **not** a key here: it is the secret `echolink:<CALL>`, set
-with `ASTAR_ECHOLINK_PASSWORD`, a line in `credentials.toml`, or
-`POST /secrets`, and it never appears on the settings page.
+The password is **not** set here: it is stored under secret `echolink:<CALL>`
+via `ASTAR_ECHOLINK_PASSWORD`, `credentials.toml`, or `POST /secrets`, and never
+appears on the settings page.
 
-**It refuses to load beside `[discord]`, `[web] public_bind` or
-`[stream] enabled = true`**, at start-up and on every settings-page save,
-because EchoLink's access policy forbids linking it to systems people reach
-directly from a computer.
+**`[echolink]` refuses to load alongside `[discord]`, `[web] public_bind`, or
+`[stream] enabled = true`**, both at startup and on settings-page saves, because
+EchoLink's access policy prohibits linking to systems reachable directly from a
+computer.
 
-See **[EchoLink](echolink.md)** for each key, the password, the ports the
-node needs, and the full reasoning behind that refusal.
+See **[EchoLink](echolink.md)** for key details, passwords, required ports, and
+the full policy explanation.
 
 ## `[parrot]` — parrot tuning
 
-Only consulted when the bridge is in parrot mode; harmless otherwise.
+Used only when the bridge is in parrot mode; ignored otherwise.
 
 ```toml
 [parrot]
@@ -540,25 +517,22 @@ silence_gap_ms    = 800
 vox_threshold_db  = -40.0
 ```
 
-In parrot mode the node records each caller's over and plays it back to that
-caller alone, then speaks a short signal report.
+In parrot mode, the node records each caller's transmission, plays it back to
+that caller alone, and speaks a short signal report.
 
-* `vox_threshold_db` is the level, in dBFS, that counts as talking. A
-  caller that sends push-to-talk key signals is recorded while keyed
-  instead.
-* `silence_gap_ms` is how long the caller must be quiet before the over
-  counts as finished. A pause shorter than this, between words, stays in
-  the recording in its place.
-* `playback_delay_ms` is the wait between the end of the over and the
-  playback.
+* `vox_threshold_db`: audio level in dBFS that counts as speech. Callers sending
+  push-to-talk key signals are recorded while keyed instead.
+* `silence_gap_ms`: duration of silence required to end the recording. Shorter
+  pauses between words are kept in the recording.
+* `playback_delay_ms`: delay between the end of the transmission and playback.
 
-After the report, a caller from the app or a plain IAX2 client is hung up.
-An AllStarLink node that linked to the parrot stays linked, so it can key
-up and talk again; it leaves when it unlinks.
+After the report, app callers and plain IAX2 clients are hung up. Linked
+AllStarLink nodes stay connected so they can key up again until they unlink.
 
 ## Secrets
 
-The `[secrets]` section declares the **source**, never the material.
+The `[secrets]` section declares the credential **source**, not the secret
+values (except under `source = "config"`).
 
 ```toml
 [secrets]
@@ -567,19 +541,17 @@ source = "file"     # "file" | "env" | "control" | "config"
 
 === "`file` (recommended)"
 
-    Every credential — the registration password, the portal password, the
-    Discord bot token, per-node link secrets, per-peer inbound secrets — lives
-    in `credentials.toml` beside `node.toml`, or at the path in
-    `[secrets] file` (relative paths resolve against `node.toml`'s directory,
-    never the working directory). The [settings page](#the-settings-page)
-    writes it; you never have to.
+    All credentials (registration password, portal password, Discord bot token,
+    per-node link secrets, per-peer inbound secrets) live in `credentials.toml`
+    beside `node.toml`, or at the path in `[secrets] file` (relative paths
+    resolve against `node.toml`'s directory, not the working directory). The
+    [settings page](#the-settings-page) writes this file automatically.
 
-    The settings page can move the file, but only to a file directly in
-    `node.toml`'s directory or in the state directory (`$STATE_DIRECTORY`, or
-    `state/` beside `node.toml`). It refuses a path with a `..` in it, a path
-    whose directory does not exist, and any spelling of `node.toml` itself,
-    symlinks included. A path you write into `node.toml` by hand is not
-    restricted.
+    The settings page can relocate the file only to `node.toml`'s directory or
+    the state directory (`$STATE_DIRECTORY`, or `state/` beside `node.toml`). It
+    rejects paths containing `..`, non-existent directories, and any path or
+    symlink resolving to `node.toml` itself. Paths edited directly in
+    `node.toml` are unrestricted.
 
     ```toml
     # astar-server credentials — written by the settings page. Mode 0600.
@@ -590,27 +562,26 @@ source = "file"     # "file" | "env" | "control" | "config"
     allstar-public = "…"  # bare username = inbound peer secret
     ```
 
-    `node` is a named key, not your node number, so renumbering the node in
-    the settings page never orphans its password. A bare username is the
-    inbound peer secret for that caller — the home for names like
-    `allstar-public`, which cannot be spelled as an environment variable.
-    Under this source the `[portal]` password is the `portal` key;
-    `credential_env` is not consulted.
+    `node` is a fixed key rather than your node number so renumbering the node
+    in the settings page does not orphan its password. Bare usernames store
+    inbound peer secrets (supporting names like `allstar-public` that are not
+    valid environment variable names). Under this source, the `[portal]`
+    password comes from the `portal` key and `credential_env` is ignored.
 
-    The file is created with mode `0600`, and **a file that group or others
-    can read is not loaded.** The node still boots — a permissions slip must
-    not become a crash loop under `--restart=always` — and logs one line:
+    The file is created with mode `0600`, and **files readable by group or
+    others are not loaded**. The node still starts (so a permissions error does
+    not cause a crash loop under `--restart=always`) and logs:
 
     ```
     astar-server: credentials file /etc/iaxnode/credentials.toml is readable by group or others (mode 0o644); the node did not load it — run: chmod 600 /etc/iaxnode/credentials.toml
     ```
 
-    Until the mode is fixed every credential on the settings page reads
-    `not set`, which is the truth.
+    Until the permissions are fixed, every credential on the settings page shows
+    `not set`.
 
 === "`env`"
 
-    The daemon reads the credentials from the environment at startup:
+    Credentials are read from environment variables at startup:
 
     ```bash
     export ALLSTAR_NODE=<your node number>    # must match [register].node_id
@@ -621,130 +592,122 @@ source = "file"     # "file" | "env" | "control" | "config"
     astar-server serve --config node.toml
     ```
 
-    The portal password is the variable named by `[portal] credential_env`.
-    A credential saved on the settings page under this source applies until
-    the next restart (except the portal password, which a node on this
-    source never picks up from the page: the running node read it at
-    startup, and the next start reads the environment variable again — move
-    to `credentials.toml` first), and the page offers **Move credentials to
-    credentials.toml**, which copies everything the running node can see —
-    the portal password included — into the file and switches
-    `source = "file"`.
+    The portal password comes from the variable named in
+    `[portal] credential_env`. Credentials saved on the settings page under this
+    source apply until the next restart, except the portal password (which is
+    read only at startup from the environment; move to `credentials.toml`
+    first). The settings page provides **Move credentials to credentials.toml**,
+    which copies all credentials visible to the running node (including the
+    portal password) into the file and switches `source = "file"`.
 
 === "`control`"
 
-    Nothing is read at startup; you POST the credential to the loopback control
-    port after the daemon is up:
+    Nothing is read at startup; POST credentials to the loopback control port
+    after the daemon starts:
 
     ```bash
     curl -X POST http://127.0.0.1:8730/secrets \
          -d '{"username":"<node>","secret":"<password>"}'
     ```
 
-    The reply is a bare `ok` — the secret has no path back out. The settings
-    page's credential rows do the same thing with `POST /settings/credential`,
-    and offer the same move to `credentials.toml`.
+    The reply is `ok`; secrets cannot be read back. The settings page's
+    credential rows use `POST /settings/credential` and offer the same migration
+    to `credentials.toml`.
 
 === "`config`"
 
-    An inline `secret` key, for a deployment where the operator mounts a
-    private `node.toml` (for example `/etc/iaxnode/node.toml`) with restricted
-    permissions. It covers the registration password and nothing else.
-    **Repo-tracked templates ship this empty**, and it should stay that way.
+    Uses an inline `secret` key for single-file deployments where `node.toml`
+    (for example `/etc/iaxnode/node.toml`) is mounted with restricted
+    permissions. It covers the registration password only. **Repo-tracked
+    templates keep this empty.**
 
-    A node still on this source can be moved off it from the settings page:
-    the first credential you save there offers **Move credentials to
-    credentials.toml**, which imports the inline secret into the file, flips
-    `source = "file"` and blanks `secret = ""` — in that order, so a crash
-    between steps leaves a node that still authenticates.
+    To migrate off this source from the settings page, save a credential and use
+    **Move credentials to credentials.toml**, which imports the inline secret
+    into `credentials.toml`, sets `source = "file"`, and clears `secret = ""` in
+    that order so a crash between steps leaves authentication intact.
 
-!!! danger "Never commit, paste or screenshot a node secret"
+!!! danger "Never commit, paste, or screenshot a node secret"
 
-    The daemon goes to some length to keep credentials out of `Debug` output,
-    logs, snapshots, events and error messages. That effort is wasted the moment
-    a password lands in a config file you push, or in a bug report.
+    The daemon excludes credentials from `Debug` output, logs, snapshots,
+    events, and error messages. Placing a password in a committed config file or
+    bug report defeats those safeguards.
 
 ## The settings page
 
-`http://127.0.0.1:8730/settings` edits every section on this page
-except `[wireguard]`, which it shows read-only, and holds every
-credential — from a browser. Reach it the
-way you reach the rest of the control port: on the node itself, or over an
-SSH tunnel:
+`http://127.0.0.1:8730/settings` edits every section on this page except
+`[wireguard]` (shown read-only) and manages credentials in a browser. Access it
+locally on the node or through an SSH tunnel:
 
 ```bash
 ssh -N -L 8730:127.0.0.1:8730 <user>@<node-host>
 ```
 
-then open `http://localhost:8730/settings`.
+Then open `http://localhost:8730/settings`.
 
-**What it edits.** `node.toml`, in place: comments, ordering and any key the
-page does not know about are preserved, so a hand-maintained file stays
-yours. One card per section — Identity, Listener, Audio & bridge,
-Announcements, Discord, Linking, M17, Vocoders, Advanced — each with its own **Save**, so a
-half-edited Discord card is never swept up by saving Identity. Credentials
-are write-only password fields beside a `set` / `not set` chip; nothing the
-page ever receives is echoed back, and `GET /settings/state` reports
-presence only.
+**In-place editing.** Saves update `node.toml` in place while preserving
+comments, key order, and unknown keys. Each section has its own card (Identity,
+Listener, Audio & bridge, Announcements, Discord, Linking, M17, Vocoders,
+Advanced) with an independent **Save** button. Credentials use write-only
+password inputs beside a `set` / `not set` chip; `GET /settings/state` reports
+presence only and never echoes secret values.
 
-**Live and restart.** Every field carries a tag. `live` — bridge mode,
-mix-minus, local radio, parrot tuning, the audio devices, M17 on or off and
-this node's own M17 reflectors, the packet log, and every credential except
-the portal password — takes effect when you save. The portal password is read at
-startup; under `source = "file"` a saved one is used from the next restart,
-and **Test the running credentials** then checks it. Under the other
-sources, save it after **Move credentials to credentials.toml**. `restart` —
-everything else: node number, registration, the listener, announcements,
-DTMF, links, portal and Discord ids, the control bind, the codec policy, the
-M17 directory and Codec 2 directories, the trusted vocoders — is written to the file and waits. The header counts what is waiting (`2 changes waiting for a
-restart`) and a field whose running value differs shows that value in grey
-underneath. A `live` field that differs on disk because someone edited the
-file by hand shows a blue `apply` tag with an Apply button, not a false
-`restart`.
+**Live vs. restart fields.** Each field is tagged:
 
-**Restart node.** The button in the restart bar restarts the daemon in
-place: the process re-executes itself with the same arguments and the same
-PID, so `podman`, `systemd` and `just node` all see one continuous process.
-It refuses while the node is on a net — calls up, links up, or the Discord
-bridge joined — until you confirm that they may drop. If teardown wedges, a
-30 s watchdog performs the restart anyway. The page then polls `/status` and
-reports `Back`, or after a minute that the node did not come back: a config
-that fails at startup exits non-zero, so read the log.
+* `live` fields take effect immediately on save: bridge mode, mix-minus, local
+  radio, parrot tuning, audio devices, M17 enable and `[m17.reflectors]`, packet
+  log, and all credentials except the portal password.
+* The portal password is read at startup. Under `source = "file"`, a saved value
+  takes effect after the next restart and can then be checked with **Test the
+  running credentials**. Under other sources, use **Move credentials to
+  credentials.toml** first.
+* `restart` fields are written to disk and take effect on restart: node number,
+  registration, listener, announcements, DTMF, links, portal and Discord IDs,
+  control bind, codec policy, M17 directory and Codec 2 directories, and trusted
+  vocoders.
 
-**The `file` badge.** The header's `file` badge turns red, with the path,
-when the daemon cannot write to `node.toml`'s directory (an atomic write
-needs to rename into it). The fix is to give the user the daemon runs as
-write access to that directory. In a container that is the uid inside it —
-1000 in the published image — so the host directory mounted as the config
-directory must be writable by whichever host uid that maps to. The page
-cannot do it for you.
+The header shows pending changes (`2 changes waiting for a restart`), and any
+field whose running value differs displays the running value in gray underneath.
+If a `live` field differs on disk due to a manual file edit, it shows a blue
+`apply` tag with an Apply button instead of `restart`.
 
-**A templated `node.toml`.** If a provisioning tool (ansible, a Helm chart, a
-config-management run) renders `node.toml` from a template, its next run
-overwrites whatever the page saved, and a move to `credentials.toml` with it.
-Make the changes you want to keep in the template, or stop templating the
-file and let the page own it.
+**Restart node.** The restart bar button re-executes the daemon in place with
+the same arguments and PID, so `podman`, `systemd`, and `just node` see one
+continuous process. It refuses while calls, links, or the Discord bridge are
+active unless you confirm dropping them. A 30 s watchdog forces the restart if
+teardown hangs. The page polls `/status` and reports `Back`, or reports after
+one minute if the node did not return (a config error at startup exits non-zero;
+check the log).
 
-**Conflicts.** The page remembers the file it loaded. If `node.toml` changes
-underneath it — `sudo -e`, a deploy — the next save answers
+**The `file` badge.** The header's `file` badge turns red with the path when the
+daemon cannot write to `node.toml`'s directory (required for atomic rename).
+Grant write permission on that directory to the daemon user (in the published
+container image, container UID 1000 mapped on the host).
+
+**Templated `node.toml`.** If a provisioning tool (Ansible, Helm, etc.) renders
+`node.toml` from a template, its next run overwrites settings-page edits and any
+migration to `credentials.toml`. Either keep changes in your template or stop
+templating the file.
+
+**Conflict detection.** The page tracks the file state it loaded. If `node.toml`
+changes on disk (via manual edit or deploy), the next save returns
 `node.toml changed since the page loaded — reload to see the current file.`
-instead of overwriting the edit.
+instead of overwriting the change.
 
-!!! danger "Two of the confirmations are worth reading before you click through"
+!!! danger "Confirmations for high-risk settings"
 
-    Binding `[control]` to a non-loopback address and turning `auth = "off"`
-    with no `allowed_nodes` each stop the page with a confirm that quotes the
-    consequence. A wildcard control bind (`0.0.0.0`, `::`) is refused
-    outright: it would expose an unauthenticated keying port on every
-    interface while the port's own `Host` check refuses the LAN name anyway.
+    Binding `[control]` to a non-loopback address or setting `auth = "off"` with
+    no `allowed_nodes` both trigger a confirmation dialog stating the risk. A
+    wildcard control bind (`0.0.0.0`, `::`) is rejected outright: it would
+    expose an unauthenticated keying port on every interface while the port's
+    `Host` check rejects LAN hostnames anyway.
 
 ## `[web]`, `[web.dns]` and `[stream]` — the public page
 
-The public read-only listener page, its HTTPS (built-in Let's Encrypt), Porkbun
-dynamic DNS and the live audio streams have a page of their own:
-[The public page](listening.md). Sign-in on it (`anonymous_status`,
-`admin_on_public`, `rp_id`, `session_idle_days`, `session_max_days`,
-`step_up_minutes`) is described in [Signing in](admin.md#settings).
+The public read-only listener page, built-in Let's Encrypt HTTPS, dynamic DNS,
+and live audio streams are documented in [The public page](listening.md).
+Sign-in settings (`anonymous_status`, `admin_on_public`, `rp_id`,
+`session_idle_days`, `session_max_days`, `step_up_minutes`) are documented in
+[Signing in](admin.md#settings).
 
 ## `[netrec]` — the net recordings pages
 
@@ -753,16 +716,15 @@ dynamic DNS and the live audio streams have a page of their own:
 archive = "/var/lib/astar/netrec"    # the folder astar-netrec records into
 ```
 
-With `[netrec]` present, the node serves the recordings pages at `/nets/` on
-the folder `astar-netrec` writes. Without it, `/nets/` answers 404. The key
-`archive` is the same folder as `root` in `netrec.toml`. Who sees what, and
-how deleting works, is on [Net recordings](nets.md).
+When `[netrec]` is present, the node serves net recordings at `/nets/` from the
+directory written by `astar-netrec`. Without it, `/nets/` returns 404. `archive`
+matches `root` in `netrec.toml`. See [Net recordings](nets.md) for visibility
+and deletion behavior.
 
 ## `[recording]` — recording every transmission
 
-The node can save every transmission its conference carries to a folder,
-Discord audio included. It is off until you turn it on. The section and its
-defaults:
+Optional; disabled by default. Saves every transmission carried by the
+conference (including Discord audio) to disk. Defaults:
 
 ```toml
 [recording]
@@ -773,20 +735,19 @@ max_age_days = 30                    # how long a recording is kept, 1–3650
 frames = true                        # also keep the codec frames, for unamblify
 ```
 
-When the folder passes `max_bytes`, or a recording is older than
-`max_age_days`, the oldest recordings are deleted first. `max_bytes` is a
-whole number with an optional unit: `B`, `KB`, `MB` and `GB` count in
-thousands (`"2 GB"` is 2,000,000,000 bytes), `KiB`, `MiB` and `GiB` count in
-1024s, and a bare number is bytes. The settings page shows these under
-**Recordings**, and every one of them takes effect at the next restart.
-What a recording contains and how to download one is on
-[Recording](recording.md).
+When the directory exceeds `max_bytes` or a recording exceeds `max_age_days`,
+the oldest recordings are deleted first. `max_bytes` accepts an integer with an
+optional unit: `B`, `KB`, `MB`, and `GB` are base-1000 (`"2 GB"` =
+2,000,000,000 bytes); `KiB`, `MiB`, and `GiB` are base-1024; a bare number is
+bytes. All `[recording]` fields appear under **Recordings** on the settings page
+and require a restart. See [Recording](recording.md) for file contents and
+downloads.
 
 ## `[packet_log]` — a debug log of received packets
 
-A debugging tool. With `debug_mode = true`, the Recordings page gets a
-**Capture packets** button that saves each live call's received voice packets
-to a pcap file for Wireshark, until you press it again. Nothing is captured
-until you press it. A change takes effect when you save, with no restart, and
-a save stops a capture in progress. The keys and the admin downloads are on
-[Packet log](packet-log.md).
+Debugging tool. With `debug_mode = true`, the Recordings page adds a **Capture
+packets** button that writes received voice packets from live calls to a pcap
+file for Wireshark until toggled off. Nothing is captured until you press the
+button. Changes apply immediately on save without a restart, and saving stops
+any capture in progress. See [Packet log](packet-log.md) for keys and admin
+downloads.

@@ -456,7 +456,10 @@ mod tests {
         crate::public::acme::CertStore::new(state.path())
             .save(&cert)
             .unwrap();
-        let w = web("");
+        // The ACME challenge listener is never used here, but it still binds:
+        // left at its default (0.0.0.0:80) it collided with this same test
+        // running in another `just ci` check at the same time.
+        let w = web("acme_http_bind = \"127.0.0.1:0\"\n");
         let c = ctx(&["test.invalid"]);
         let server =
             PublicServer::start(&w, state.path(), &c, Some("http://127.0.0.1:9/dir"), None)

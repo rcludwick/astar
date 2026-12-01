@@ -6,11 +6,18 @@
 # run.sh — kill any running astar, (re)build the macOS app, and launch it.
 #
 # Usage:
-#   Tools/run.sh              # regenerate + build + run
-#   Tools/run.sh --no-build   # just kill + relaunch the existing build
+#   Tools/run.sh                       # build ad-hoc + run (any developer)
+#   Tools/run.sh --signed              # build with the Developer ID + run
+#   Tools/run.sh --no-build            # just kill + relaunch the existing build
 #
-# Requires full Xcode. The generated astar.xcodeproj is gitignored and created
-# here; the xcframeworks are built by `just xcframework` and checked for below.
+# An ad-hoc build is a new app to the Keychain each time, so it asks again
+# for each saved password after every rebuild. --signed (`just run-signed`)
+# makes the signature stable so "Always Allow" sticks; it needs a
+# "Developer ID Application" identity and fails without one.
+#
+# Requires full Xcode. Building is Tools/build.sh's job (it checks the
+# xcframeworks from `just xcframework`, regenerates the gitignored
+# astar.xcodeproj and signs the app); this script only adds kill and launch.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,36 +33,27 @@ if pgrep -f "$BIN_GLOB" >/dev/null 2>&1; then
   echo ">> killed running astar"
 fi
 
-if [ "${1:-}" != "--no-build" ]; then
-  # 2. Preflight: both xcframeworks must exist (gitignored, regenerable).
-  #    Hard fail rather than a silent fallback — see Tools/build.sh.
-  REPO="$(cd "$HERE/../.." && pwd)"
-  missing=0
-  [ -e "$REPO/bindings/swift/astar.xcframework" ] || { echo "!! missing bindings/swift/astar.xcframework" >&2; missing=1; }
-  [ -e "$REPO/bindings/swift-serial/astarserial.xcframework" ] || { echo "!! missing bindings/swift-serial/astarserial.xcframework" >&2; missing=1; }
-  if [ "$missing" -ne 0 ]; then
-    echo "!! run \`just xcframework\` (builds BOTH) and try again." >&2
-    exit 1
-  fi
+BUILD=1
+SIGN_FLAG="--adhoc"
+for arg in "$@"; do
+  case "$arg" in
+    --no-build) BUILD=0 ;;
+    --signed)   SIGN_FLAG="--signed" ;;
+    *) echo "!! unknown option: $arg (try --signed or --no-build)" >&2; exit 2 ;;
+  esac
+done
 
-  # 3. (Re)generate the Xcode project from project.yml so new files are picked up.
-  echo ">> xcodegen generate"
-  xcodegen generate >/dev/null
-
-  # 4. Build the macOS app (ad-hoc signed so it runs locally). Quiet unless it fails.
-  echo ">> building astar (macOS)…"
-  if ! xcodebuild -project astar.xcodeproj -scheme "astar (macOS)" -configuration Debug \
-        -derivedDataPath build/DD \
-        CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
-        build >/tmp/astar-build.log 2>&1; then
-    echo "!! BUILD FAILED — last lines of /tmp/astar-build.log:" >&2
-    grep -iE "error:" /tmp/astar-build.log | tail -20 >&2 || tail -20 /tmp/astar-build.log >&2
-    exit 1
-  fi
-  echo ">> build ok"
+if [ "$BUILD" = 1 ]; then
+  # 2. Build through Tools/build.sh, the one place that builds the app: it
+  #    checks both xcframeworks, regenerates the project, stamps the build and
+  #    re-signs it with the Developer ID when this Mac has one. run.sh used to
+  #    carry its own xcodebuild call, which skipped the re-sign, so every
+  #    `just run` launched an ad-hoc build that macOS treated as a new app and
+  #    asked about the Keychain again.
+  "$HERE/Tools/build.sh" "$SIGN_FLAG"
 fi
 
-# 5. Launch.
+# 3. Launch.
 [ -d "$APP" ] || { echo "!! app not found at $APP (run without --no-build first)" >&2; exit 1; }
 open "$APP"
 echo ">> launched astar (menu-bar — look for the asterisk in your menu bar)"

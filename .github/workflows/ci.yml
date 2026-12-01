@@ -38,8 +38,9 @@
 # a Mac, run by hand. See ci/README.md, which is honest about the hole.
 #
 # The runner image is built from `rcludwick/gh-runners` (`runner/Containerfile`)
-# and already carries the toolchain; jobs install nothing except `cbindgen`,
-# which is cached in the container's CARGO_HOME after the first run.
+# and already carries the toolchain; jobs install nothing except `cbindgen`
+# and `cargo-nextest`, both pinned and cached in the container's CARGO_HOME
+# after the first run.
 # ============================================================================
 
 name: ci
@@ -139,13 +140,31 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      # Runs the whole suite in parallel, the M17 parrot test included. That
-      # test no longer asserts a wall-clock cadence ceiling (iax-f7a3 — the
-      # cadence is pinned by unit tests on `next_read_timeout` instead), only a
-      # floor proving playback is paced rather than blasted. Load can make a
-      # floor easier to clear, never harder, so it needs no isolation here.
+      # Pinned, like cbindgen below, so a new nextest release cannot change
+      # how the suite runs between two dispatches. Built at -j 2: the box has
+      # 3.8 GB of RAM. The workflow's RUSTFLAGS=-D warnings is for astar's
+      # code; it must not fail nextest's own build on a newer compiler.
+      - name: cargo-nextest (cached in CARGO_HOME after the first run)
+        env:
+          RUSTFLAGS: ""
+        run: |
+          need=0.9.152
+          have=$(cargo nextest --version 2>/dev/null | awk 'NR==1 {print $2}') || true
+          if [ "$have" != "$need" ]; then
+            cargo install cargo-nextest --version "$need" --locked -j 2
+          fi
+
+      # The same tests as `cargo test --workspace --all-targets` (which ran no
+      # doctests either), under cargo-nextest: every test in its own process,
+      # tests from all the binaries at once, the long SSTV decodes started
+      # first. `--profile ci` (.config/nextest.toml) runs four at a time, one
+      # per CPU on this box. The M17 parrot test no longer asserts a
+      # wall-clock cadence ceiling (iax-f7a3 — the cadence is pinned by unit
+      # tests on `next_read_timeout` instead), only a floor proving playback
+      # is paced rather than blasted. Load can make a floor easier to clear,
+      # never harder, so it needs no isolation here.
       - name: Test
-        run: cargo test --workspace --all-targets
+        run: cargo nextest run --workspace --all-targets --profile ci
 
       # astar-codec's opt-in `gsm` feature, which the default-features clippy
       # and test above never compile. Mirrors `just gsm-check`. The ETSI test

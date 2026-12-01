@@ -4,95 +4,39 @@ icon: lucide/terminal
 
 # Control API
 
-`astar-server serve` exposes a small HTTP control channel plus a Server-Sent
-Events stream, on the address in `[control] bind`.
+`astar-server serve` exposes an HTTP control API and a Server-Sent Events stream on `[control] bind`.
 
 !!! danger "Bind it to loopback, and never put a reverse proxy in front of it"
 
-    This channel can **key a transmitter**. `127.0.0.1:8730` is the
-    documented bind address and every example below uses it. A request from
-    the node's own loopback address is trusted as the built-in **console**
-    admin with no sign-in, which is what makes these `curl` examples work.
-    That trust is per peer address, so a reverse proxy on the node would
-    hand it to the whole internet: requests carrying `Forwarded` or
-    `X-Forwarded-For` are never trusted, but do not rely on that. To use the
-    admin pages from elsewhere, sign in on the public page instead
-    ([Signing in](admin.md)), or use an SSH tunnel. With sign-in built in
-    (`auth`), any peer that is not loopback must sign in, and
-    `[control] loopback_login = true` makes loopback sign in too.
+    This API can **key a transmitter**. `127.0.0.1:8730` is the standard bind address used in all examples below. By default, requests from loopback are trusted as the built-in **console** admin without sign-in, which allows local `curl` commands to work. Because trust is based on peer IP address, placing a reverse proxy on the host would expose admin access externally; requests carrying `Forwarded` or `X-Forwarded-For` are rejected from loopback trust, but you should not rely on that safeguard. For remote admin access, sign in on the public page ([Signing in](admin.md)) or use an SSH tunnel. When built with `auth`, non-loopback peers must sign in, and `[control] loopback_login = true` requires sign-in on loopback as well.
 
 ## Conventions
 
-* Commands are `POST`. Bodies are JSON; commands with no parameters take an
-  empty body.
-* A command that returns state replies with the **snapshot** JSON described
-  below. A command with nothing to report replies `{"ok":true}`.
-* Errors are `{"error":"<message>"}` with a `400` (bad request body) or `500`
-  (the command failed) status. Error messages are secret-free by construction.
-* **Every request must carry a `Host` that names this node** — `localhost`, a
-  loopback literal, or the address in `[control] bind`. Anything else is
-  `403 {"error":"cross-origin requests are not accepted on this port"}`, on
-  every route including `/events`. A request with no `Host` at all is
-  `400 Host required`. `curl` sends the right `Host` by
-  construction; what this refuses is a browser page that has been DNS-rebound
-  at the port.
-* **Bodies are capped at 64 KiB.** A larger body is
-  `413 {"error":"request body exceeds 65536 bytes"}` before anything parses it.
-* **Every `POST` answers to the Origin rule.** An `Origin` header, when
-  present, must match `Host` (`Origin: null` never does), or the answer is
-  the `403` above. A request a browser sent (one carrying `Origin` or
-  `Sec-Fetch-Site`) must be `Content-Type: application/json`, or it is
-  `415 {"error":"<METHOD> <path> requires Content-Type: application/json"}`.
-  That is what stops a page in your browser from keying the transmitter with
-  a cross-site `<form>`. `curl` sends neither header, so every `curl`
-  example on this page works exactly as before, with or without `-H
-  'Content-Type: application/json'`.
-* The settings routes, `POST /discord/admin`, `POST /m17` and
-  `POST /echolink` additionally require `Content-Type: application/json` of
-  every caller, `curl` included.
+* Commands use `POST` with JSON bodies; parameterless commands accept an empty body.
+* State-returning commands respond with the **snapshot** JSON described below. Other commands respond with `{"ok":true}`.
+* Errors return `{"error":"<message>"}` with status `400` (invalid request body) or `500` (command failed). Error messages never include secrets.
+* **Every request must send a valid `Host` header** matching `localhost`, a loopback literal, or the configured `[control] bind` address. Any other `Host` returns `403 {"error":"cross-origin requests are not accepted on this port"}` on all routes, including `/events`. A missing `Host` header returns `400 Host required`. `curl` sets `Host` automatically; this check blocks DNS-rebinding attacks from browsers.
+* **Request bodies are limited to 64 KiB.** Larger bodies are rejected before parsing with `413 {"error":"request body exceeds 65536 bytes"}`.
+* **Every `POST` enforces Origin and Content-Type rules.** If an `Origin` header is present, it must match `Host` (`Origin: null` never matches), or the server returns the `403` error above. Browser requests (carrying `Origin` or `Sec-Fetch-Site`) must send `Content-Type: application/json`, or the server returns `415 {"error":"<METHOD> <path> requires Content-Type: application/json"}`, preventing cross-site `<form>` submissions from keying the transmitter. Because `curl` sends neither header, the `curl` examples below work with or without `-H 'Content-Type: application/json'`.
+* The settings routes, `POST /discord/admin`, `POST /m17`, and `POST /echolink` always require `Content-Type: application/json` from all clients, including `curl`.
 
 ## Connections
 
-The port answers one request per connection and closes it
-(`Connection: close`). A request body needs a `Content-Length`: a chunked
-body is refused with
-`411 {"error":"chunked request bodies are not accepted; send Content-Length"}`
-before any of it is read (`curl -d` and `--data-binary` send a length).
-`GET /events` is sent until either side closes the connection, without
-chunked framing. Every local tool (the macOS app, the TUI, nodebench, your
-scripts) connects from the same loopback address, and together they may hold
-up to 128 connections open, 64 of them event streams. Every answer carries
-`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
-`Referrer-Policy: no-referrer` and the page's Content Security Policy.
+The control port serves one request per TCP connection and closes it (`Connection: close`). Request bodies must include `Content-Length`; chunked transfer encoding is rejected before reading with `411 {"error":"chunked request bodies are not accepted; send Content-Length"}` (`curl -d` and `--data-binary` send `Content-Length`). `GET /events` streams without chunked framing until either side closes the connection. Local clients connecting from loopback share a limit of 128 concurrent connections, of which up to 64 may be event streams. Every response includes `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and the Content Security Policy header.
 
 ## The `/admin/` prefix
 
-Every route below is also served under `/admin/`: `/admin/status`,
-`/admin/key`, `/admin/settings`, and so on, on this port and, for a
-signed-in admin, on the public page. The admin pages use relative URLs, so
-the same pages work at both. `/admin` itself redirects to `/admin/`. The
-unprefixed paths stay, for `curl` and scripts; on the public page they are
-404.
+Every route below is also exposed under `/admin/` (`/admin/status`, `/admin/key`, `/admin/settings`, etc.) on both the control port and (for signed-in admins) the public listener. Admin web pages use relative URLs so they work under either prefix. `/admin` redirects to `/admin/`. Unprefixed routes remain available on the control port for `curl` and scripts; on the public listener they return `404`.
 
 ## Sign-in routes
 
-With sign-in built in, `/auth/*` carries the sign-in API (sessions, passkey
-and security-key ceremonies, authenticator codes, invites, users and the
-activity log), used by the pages described in [Signing in](admin.md). Every
-`POST` there needs `Content-Type: application/json` and an `Origin`, when
-present, that matches `Host`. Its refusals are
-`{"error":"<code>","message":"<sentence>"}`: `signin_required` (401),
-`reauth_required` (401: confirm it's you, then retry), `admins_only` (403),
-and so on. `POST /auth/cli/invite` and `POST /auth/cli/revoke-sessions`
-answer only a loopback peer on this port; they are how
-`astar-server admin` reaches a running node, and they are 404 anywhere
-else.
+When built with `auth`, `/auth/*` provides the authentication API (sessions, passkey/security-key ceremonies, TOTP codes, invites, users, and activity log) used by the pages in [Signing in](admin.md). Every `POST` under `/auth/*` requires `Content-Type: application/json` and a matching `Origin` when present. Errors use `{"error":"<code>","message":"<sentence>"}`, such as `signin_required` (401), `reauth_required` (401: step-up confirmation required), and `admins_only` (403). `POST /auth/cli/invite` and `POST /auth/cli/revoke-sessions` are restricted to loopback peers on the control port (used by `astar-server admin` to talk to a running node) and return `404` elsewhere.
 
 ## Status
 
 ### `GET /status`
 
-Returns a point-in-time snapshot:
+Returns a point-in-time JSON snapshot:
 
 ```json
 {
@@ -106,43 +50,41 @@ Returns a point-in-time snapshot:
 
 | Field | Meaning |
 |---|---|
-| `node_id` | This node's ID — the register username. `null` when registration is unconfigured. |
+| `node_id` | This node's ID (the registration username), or `null` if registration is not configured. |
 | `listening` | Whether the inbound listener is accepting calls. |
-| `registered` | Whether registration with the upstream registrar is current. |
+| `registered` | Whether registration with the upstream registrar is active. |
 | `calls` | Active calls. |
-| `links` | Live node-to-node links — the `app_rpt` `RPT_LINKS` analogue. |
-| `m17` | The node's M17 monitor, present only while one exists — see `POST /m17` below. It is never listed in `links`. |
+| `links` | Active node-to-node links (analogous to `app_rpt` `RPT_LINKS`). |
+| `m17` | Active M17 monitor state; omitted when no monitor is running (see `POST /m17`). Never listed in `links`. |
 | `m17_enabled` | `true` when `node.toml` has an `[m17]` section with `enabled = true`. |
-| `m17_relay` | Present only while `m17_enabled`: `relays_to` (`allstar`, `echolink`), who would hear a monitored reflector right now, and `warning`, the sentence the admin and settings pages show. Counted the same way as the `POST /m17` reply. |
-| `m17_available` | `true` when a Codec 2 decoder was found. The status page shows an **M17: no codec** badge when M17 is enabled and this is `false`. |
-| `echolink` | The node's EchoLink leg, present only when `node.toml` has an `[echolink]` section — see `POST /echolink` below. |
+| `m17_relay` | Present only when `m17_enabled` is `true`: contains `relays_to` (`allstar`, `echolink`) indicating current relay targets, and `warning` (the text displayed on the admin and settings pages). Uses the same counts as the `POST /m17` response. |
+| `m17_available` | `true` when a Codec 2 decoder is available. The status page shows an **M17: no codec** badge when `m17_enabled` is `true` and this is `false`. |
+| `echolink` | EchoLink leg state; present only when `node.toml` has an `[echolink]` section (see `POST /echolink`). |
 | `echolink_enabled` | `true` when `node.toml` has an `[echolink]` section. |
 
-The snapshot is secret-free. It never contains a password or a token.
+The snapshot never contains passwords or tokens.
 
 ### `GET /` — status page
 
-A small read-only status page is served from the same port (`/`, plus
-`/app.js` and `/style.css`). It subscribes to the event stream and shows what
-the node is doing. Read-only: it issues no commands.
+Serves the read-only status web UI (`/`, `/app.js`, and `/style.css`), which subscribes to `/events` to display live node state. It issues no control commands.
 
 ### `GET /events` — Server-Sent Events
 
-A live stream of state changes. Each event is JSON with an `event` discriminator:
+Streams live JSON state updates, each with an `event` discriminator:
 
-| `event` | Payload | When |
+| `event` | Payload | Trigger |
 |---|---|---|
-| `snapshot` | the full status snapshot | state changed |
-| `incoming_call` | `from` | an inbound call arrived |
+| `snapshot` | full status snapshot | state changed |
+| `incoming_call` | `from` | inbound call arrived |
 | `registered` | — | registration succeeded |
 | `register_failed` | `reason` | registration failed |
-| `hangup` | `reason` | a call ended |
-| `link` | `kind` (`connected` / `disconnected` / `keyed`), `node`, `call`, optional `reason`, optional `keyed` | a link lifecycle edge |
-| `m17` | `kind` (`linking` / `connected` / `disconnected`), `reflector`, `module`, optional `reason` | an M17 monitor lifecycle edge; `reason` comes with `disconnected` |
-| `dtmf` | `call`, `digit`, optional `command` | a DTMF digit was received; `command` is set when the digit completed a `*` sequence |
-| `announcement_started` / `announcement_finished` | `kind` (`id` / `event` / `join` / `link_connect` / `link_disconnect` / `m17_connect` / `m17_disconnect`) | an announcement began or ended |
+| `hangup` | `reason` | call ended |
+| `link` | `kind` (`connected` / `disconnected` / `keyed`), `node`, `call`, optional `reason`, optional `keyed` | link lifecycle transition |
+| `m17` | `kind` (`linking` / `connected` / `disconnected`), `reflector`, `module`, optional `reason` | M17 monitor transition (`reason` is included on `disconnected`) |
+| `dtmf` | `call`, `digit`, optional `command` | DTMF digit received (`command` is set when completing a `*` sequence) |
+| `announcement_started` / `announcement_finished` | `kind` (`id` / `event` / `join` / `link_connect` / `link_disconnect` / `m17_connect` / `m17_disconnect`) | announcement started or finished |
 
-Every event is secret-free.
+Events never contain secrets.
 
 ```bash
 curl -N http://127.0.0.1:8730/events
@@ -171,25 +113,18 @@ curl -X POST http://127.0.0.1:8730/hangup
 
 !!! danger "Remote keying, and one hard refusal"
 
-    `POST /key` transmits. It is a deliberate operator action; never wire it to
-    a timer, a watchdog, or an automated test.
+    `POST /key` transmits. Treat it strictly as a manual operator action; never connect it to a timer, watchdog, or automated test.
 
-    **The daemon refuses to key while a D-Star session is active.** The request
-    fails with:
+    **The daemon refuses to key while a D-Star session is active.** The request fails with:
 
     ```
     refusing to key: a D-Star session is active and
     D-Star transmit is not remotely keyable
     ```
 
-    D-Star is the one network this daemon must never key remotely. IAX2 and
-    the console's own M17 client session are remotely keyable; the node's M17
-    *monitor* has no transmit path, and `POST /key` cannot reach it. With only
-    a monitor up, `POST /key` fails with `no active call`. This guard is
-    policy, not a bug: do not route around it.
+    D-Star is never remotely keyable. IAX2 and the console's own M17 client session are remotely keyable; the node's M17 *monitor* has no transmit path and cannot be keyed via `POST /key` (with only a monitor active, `POST /key` fails with `no active call`). This restriction is enforced by policy and must not be bypassed.
 
-    **It also refuses while an EchoLink station is connected** to the node
-    (see [`POST /echolink`](#post-echolink)):
+    **Keying is also refused while any EchoLink station is connected** (see [`POST /echolink`](#post-echolink)):
 
     ```
     refusing to key: an EchoLink session is active and
@@ -224,32 +159,17 @@ curl -X POST http://127.0.0.1:8730/hangup
 | `monitor` | `*2<node>` | Receive-only link. |
 | `disconnect` | `*1<node>` | Tear the link down. |
 
-`addr` may be supplied to dial an explicit address instead of resolving the node
-number, but only a loopback `ip:port` literal (`127.0.0.0/8` or `[::1]`) — it
-exists for test rigs on the same host. A dial answers the far end's challenge
-with the stored link secret, so pointing one at another host would hand that
-host something to crack offline. Any other `addr`, including a host name, is
-`400 {"error":"addr: only a loopback ip:port literal (127.0.0.0/8 or [::1]) may be dialled directly; leave addr out to dial through AllStar"}`
-and nothing is dialled. An unknown action is a `400`.
+An optional `addr` field may specify a direct address instead of resolving the node number, restricted to loopback `ip:port` literals (`127.0.0.0/8` or `[::1]`) for local test rigs. Because dialing answers authentication challenges with the stored link secret, dialing arbitrary hosts would expose challenge responses to offline cracking. Any other `addr` (including hostnames) is rejected without dialing with `400 {"error":"addr: only a loopback ip:port literal (127.0.0.0/8 or [::1]) may be dialled directly; leave addr out to dial through AllStar"}`. Unknown actions return `400`.
 
 ## M17 reflector monitor
 
 ### `POST /m17`
 
-Links the node to one module of an M17 reflector as a **receive-only
-monitor**, or tears that monitor down. The reflector's audio is mixed into the
-conference. The only packets the node sends the reflector are connect, the
-keepalive reply and disconnect. It is off unless `node.toml` has an `[m17]`
-section — see [Configuration](configuration.md).
+Connects the node to an M17 reflector module as a **receive-only monitor**, or disconnects an active monitor. Reflector audio is mixed into the conference; the only packets sent to the reflector are connect, keepalive replies, and disconnect. Requires an `[m17]` section in `node.toml` (see [Configuration](configuration.md)).
 
 !!! warning "The reflector's audio is relayed, and linked radios transmit it"
 
-    Receive-only means the node never sends voice to the reflector. What it
-    hears there is mixed into the conference and relayed to every AllStar node
-    linked to this node and every EchoLink station on it, and a linked node
-    with a radio puts it on the air. Link only reflectors whose traffic you
-    would rebroadcast, and mind your licence's rules on retransmission. The
-    reply to a `monitor` says so, with counts (see below).
+    Receive-only means the node never transmits voice back to the reflector. However, received reflector audio is mixed into the conference and relayed to all linked AllStar nodes and connected EchoLink stations, and any linked radio will transmit it on the air. Monitor only reflectors whose traffic you are authorized to rebroadcast under your license rules. The `monitor` response reports active relay counts (see below).
 
 ```json
 { "action": "monitor", "reflector": "M17-USA", "module": "C", "callsign": "AJ7HR" }
@@ -257,30 +177,15 @@ section — see [Configuration](configuration.md).
 
 | `action` | Meaning |
 |---|---|
-| `monitor` | Link as a receive-only monitor. `reflector`, `module` and `callsign` are all required. |
-| `disconnect` | Send the reflector a disconnect and tear the monitor down. Other fields are ignored. |
+| `monitor` | Connect as a receive-only monitor. Requires `reflector`, `module`, and `callsign`. |
+| `disconnect` | Send disconnect to the reflector and stop the monitor. Other fields are ignored. |
 
-* **There is no address field.** `reflector` is a name, resolved by the node
-  from `[m17.reflectors]` and then from the `[m17]` `directory`. A body
-  carrying `addr`, or any other unknown field, is a `400`.
-* **`callsign` is required, and `node.toml` has no default for it,** so a
-  one-line POST cannot put the operator's callsign on a third-party reflector
-  by accident. A callsign is 1 to 9 letters, digits, `-`, `/` or `.`. It is
-  uppercased, and so are `reflector` and `module`.
-* **One monitor at a time.** It can run beside AllStar links. It has its own
-  `m17` field in `GET /status` and its own `m17` event.
-* A `monitor` that is accepted answers `{"ok":true}` plus two fields:
-  `relays_to`, how many members are connected at that moment and will hear
-  the reflector, and `warning`, the sentence that says so. `allstar` counts
-  the IAX2 legs that dialled in to this node and the links it dialled in
-  transceive; a monitor-only link is never sent the mix, so it is not
-  counted. `echolink` counts the EchoLink stations on the node's leg. A
-  client that reads only `ok` sees what it always did.
-* `{"ok":true}` means the monitor has **started** linking, not that the
-  reflector answered. Watch for the `connected` event, or for `m17.state`
-  becoming `linked`.
-* There is no automatic reconnect, and a restart of the node ends the monitor.
-  Received audio has no jitter or reorder buffer yet.
+* **No address field:** `reflector` is resolved by name from `[m17.reflectors]` and then from `[m17]` `directory`. Requests containing `addr` or any unknown field return `400`.
+* **`callsign` is required and has no default in `node.toml`** so a call cannot inadvertently present an operator's callsign to a third-party reflector. Callsigns must be 1 to 9 characters (`A-Z`, `0-9`, `-`, `/`, `.`). `callsign`, `reflector`, and `module` are converted to uppercase.
+* **One monitor at a time:** Runs alongside AllStar links and reports state via the `m17` field in `GET /status` and `m17` SSE events.
+* An accepted `monitor` request returns `{"ok":true}` plus `relays_to` (current count of members that will receive reflector audio) and `warning` (human-readable relay notice). `allstar` counts inbound IAX2 legs and outbound transceive links (monitor-only links do not receive the mix and are excluded). `echolink` counts connected EchoLink stations.
+* `{"ok":true}` indicates that linking has **started**, not that the reflector has accepted it. Watch for the `connected` event or `m17.state == "linked"`.
+* There is no automatic reconnect, and restarting the node ends the monitor. Received audio does not yet use a jitter or reorder buffer.
 
 ```bash
 curl -X POST http://127.0.0.1:8730/m17 \
@@ -293,35 +198,35 @@ curl -X POST http://127.0.0.1:8730/m17 \
 
 | Case | Status | Body |
 |---|---|---|
-| No `Content-Type: application/json` | `415` | `{"error":"POST /m17 requires Content-Type: application/json"}` |
-| An `Origin` that does not match `Host` | `403` | `{"error":"cross-origin requests are not accepted on this port"}` |
-| Not JSON, an unknown `action`, or an unknown field such as `addr` | `400` | `{"error":"bad request: …"}` |
-| `monitor` without `reflector`, `module` or `callsign` | `400` | `{"error":"bad request: monitor needs reflector, module and callsign"}` |
-| `module` is not exactly one character | `400` | `{"error":"bad request: module is one letter, A to Z"}` |
-| `disconnect` with no monitor up | `500` | `{"error":"No M17 link is up."}` |
-| The node refuses the dial | `500` | `{"error":"<one sentence>"}`, from the table below |
+| Missing `Content-Type: application/json` | `415` | `{"error":"POST /m17 requires Content-Type: application/json"}` |
+| `Origin` does not match `Host` | `403` | `{"error":"cross-origin requests are not accepted on this port"}` |
+| Invalid JSON, unknown `action`, or unknown field (e.g. `addr`) | `400` | `{"error":"bad request: …"}` |
+| `monitor` missing `reflector`, `module`, or `callsign` | `400` | `{"error":"bad request: monitor needs reflector, module and callsign"}` |
+| `module` is not a single character | `400` | `{"error":"bad request: module is one letter, A to Z"}` |
+| `disconnect` with no active monitor | `500` | `{"error":"No M17 link is up."}` |
+| Dial refused by node | `500` | `{"error":"<one sentence>"}` (see table below) |
 | `monitor` accepted | `200` | `{"ok":true,"relays_to":{"allstar":3,"echolink":1},"warning":"The node never sends voice to an M17 reflector, … Right now that is 3 AllStar connections and 1 EchoLink station, and any of them with a radio will transmit what this reflector carries."}` |
 | `disconnect` accepted | `200` | `{"ok":true}` |
 
-The node's refusals, in the order it checks them:
+Refusal conditions, evaluated in order:
 
-| Why | `error` |
+| Condition | `error` |
 |---|---|
 | No `[m17]` section, or `enabled = false` | ``M17 isn't enabled on this node — its operator can add an `[m17]` section.`` |
-| A bad reflector name | ``A reflector name is letters, digits and '-' only.`` or ``A reflector name is 3 to 8 characters.`` |
-| A bad module | ``A module is a single letter, A to Z.`` |
-| A bad callsign | ``"AJ7 HR" isn't an M17 callsign — use 1 to 9 letters, digits, '-', '/' or '.'.`` |
-| An unknown reflector | ``I don't know a reflector called M17-XYZ. The node's operator can add it under `[m17.reflectors]`.`` |
-| A module the directory does not list | ``M17-ABC has modules A–D.`` (``has module A.`` for a single one) |
+| Invalid reflector name | ``A reflector name is letters, digits and '-' only.`` or ``A reflector name is 3 to 8 characters.`` |
+| Invalid module | ``A module is a single letter, A to Z.`` |
+| Invalid callsign | ``"AJ7 HR" isn't an M17 callsign — use 1 to 9 letters, digits, '-', '/' or '.'.`` |
+| Unknown reflector | ``I don't know a reflector called M17-XYZ. The node's operator can add it under `[m17.reflectors]`.`` |
+| Module not listed in directory | ``M17-ABC has modules A–D.`` (``has module A.`` for a single module) |
 | No Codec 2 decoder | ``this node has no Codec 2 decoder — its operator needs to install libcodec2 (or build astar-server with codec2-static).`` |
-| A monitor is already up | ``Already listening to M17 M17-USA C. `/hangup` first.`` |
-| The bridge is in handset or parrot mode | ``m17 error: no conference: bridge topology is handset/parrot`` |
+| Monitor already active | ``Already listening to M17 M17-USA C. `/hangup` first.`` |
+| Bridge in handset or parrot mode | ``m17 error: no conference: bridge topology is handset/parrot`` |
 
-An unknown reflector is refused before any socket opens.
+Unknown reflectors are rejected before any socket is opened.
 
 ### Status and events
 
-`GET /status` carries the monitor as `m17` (other fields elided):
+`GET /status` includes monitor state under `m17` (other fields omitted):
 
 ```json
 {
@@ -334,16 +239,16 @@ An unknown reflector is refused before any socket opens.
 
 | Field | Meaning |
 |---|---|
-| `reflector`, `module`, `target` | What is linked; `target` is the two together. |
-| `callsign` | The identity presented to the reflector. |
-| `state` | `linking`, `linked` or `failed`. |
-| `receiving` | A voice packet arrived in the last 400 ms. |
-| `talker`, `talker_secs_ago` | The last station heard. The text comes from the reflector and is not verified; show it as text. |
-| `up_secs` | Seconds since the reflector accepted the link; `null` while linking. |
-| `dropped_packets` | Voice packets dropped because a second stream overlapped, or a stream ran faster than real time. |
-| `directory_generated` | The date of the reflector directory in use; `null` when there is none. |
+| `reflector`, `module`, `target` | Linked reflector and module (`target` combines both). |
+| `callsign` | Callsign presented to the reflector. |
+| `state` | `linking`, `linked`, or `failed`. |
+| `receiving` | `true` if a voice packet arrived within the last 400 ms. |
+| `talker`, `talker_secs_ago` | Last station heard. Value comes unverified from the reflector; render as plain text. |
+| `up_secs` | Seconds since the reflector accepted the link (`null` while linking). |
+| `dropped_packets` | Voice packets dropped due to overlapping streams or faster-than-real-time arrival. |
+| `directory_generated` | Date of the active reflector directory (`null` if none). |
 
-On `GET /events`, each edge is followed by a `snapshot`:
+On `GET /events`, each `m17` transition is followed by a `snapshot`:
 
 ```json
 {"event":"m17","kind":"linking","reflector":"M17-USA","module":"C"}
@@ -351,20 +256,13 @@ On `GET /events`, each edge is followed by a `snapshot`:
 {"event":"m17","kind":"disconnected","reflector":"M17-USA","module":"C","reason":"reflector refused the link"}
 ```
 
-`reason` is one of `reflector refused the link`, `reflector sent DISC`,
-`no reply for 30 s`, `could not resolve <host>: <error>`, `no Codec 2 decoder`,
-`conference gone`, `monitor stopped`, `hung up` (a `disconnect`) or
-`node shutting down`.
+Possible `reason` values: `reflector refused the link`, `reflector sent DISC`, `no reply for 30 s`, `could not resolve <host>: <error>`, `no Codec 2 decoder`, `conference gone`, `monitor stopped`, `hung up` (on `disconnect`), or `node shutting down`.
 
 ## EchoLink stations
 
 ### `POST /echolink`
 
-Calls an EchoLink station into the conference, or hangs up on one. The
-station joins as a full member: it hears the conference minus itself, and the
-conference hears it. It is off unless `node.toml` has an `[echolink]`
-section, and the node has to be logged in to EchoLink's directory first — see
-[EchoLink](echolink.md).
+Dials an EchoLink station into the conference or disconnects one. Connected stations participate as full mix-minus conference members. Requires an `[echolink]` section in `node.toml` and an active EchoLink directory login (see [EchoLink](echolink.md)).
 
 ```json
 { "action": "dial", "target": "9999" }
@@ -373,24 +271,15 @@ section, and the node has to be logged in to EchoLink's directory first — see
 
 | `action` | Meaning |
 |---|---|
-| `dial` | Call the station `target` names: a node number (`9999`) or a callsign (`*ECHOTEST*`, in any case). |
-| `disconnect` | Hang up on the station whose callsign is `target`. With no `target` at all, hang up on every EchoLink station on the node. The login stays up either way. |
+| `dial` | Call the station identified by `target`: a node number (`9999`) or callsign (`*ECHOTEST*`, case-insensitive). |
+| `disconnect` | Disconnect the station with callsign `target`. Omit `target` to disconnect all EchoLink stations. Directory login remains active. |
 
-* **It is an admin route.** The console and signed-in admins may call it; a
-  listener may not.
-* **It goes through the same-origin JSON check** (`same_origin_json`): it
-  needs `Content-Type: application/json` of every caller, `curl` included,
-  and an `Origin`, when present, that matches `Host`.
-* **There is no address field.** A station is named by node number or
-  callsign, and only a station the directory lists can be dialled; its
-  address comes from the directory. A body carrying `addr`, `host`, or any
-  other unknown field is a `400`.
-* `target` is trimmed, and must be 1 to 32 characters with no spaces.
-* `{"ok":true}` means the call has **started**, not that the station
-  answered. Watch `echolink.peers` in `GET /status`, or the `snapshot`
-  events, for its `state` to become `connected`.
-* Several stations can be connected at once. While any is, `POST /key` is
-  refused (see [PTT](#ptt)).
+* **Admin-only:** Accessible to the console and signed-in admins; listeners are refused.
+* **Strict JSON and Origin check (`same_origin_json`):** Requires `Content-Type: application/json` from all callers (including `curl`) and a matching `Origin` when present.
+* **No address field:** Stations are resolved by node number or callsign from the directory list only. Requests containing `addr`, `host`, or any unknown field return `400`.
+* `target` is trimmed and must be 1 to 32 non-whitespace characters.
+* `{"ok":true}` indicates that dialing has **started**, not that the remote station has answered. Monitor `echolink.peers` in `GET /status` or `snapshot` events for `state == "connected"`.
+* Multiple stations may be connected simultaneously. While any EchoLink station is connected, `POST /key` is refused (see [PTT](#ptt)).
 
 ```bash
 curl -X POST http://127.0.0.1:8730/echolink \
@@ -403,38 +292,37 @@ curl -X POST http://127.0.0.1:8730/echolink \
 
 | Case | Status | Body |
 |---|---|---|
-| No `Content-Type: application/json` | `415` | `{"error":"POST /echolink requires Content-Type: application/json"}` |
-| An `Origin` that does not match `Host` | `403` | `{"error":"cross-origin requests are not accepted on this port"}` |
-| Not JSON, an unknown `action`, or an unknown field such as `addr` | `400` | `{"error":"bad request: …"}` |
-| The node refuses | `500` | `{"error":"<one sentence>"}`, from the table below |
+| Missing `Content-Type: application/json` | `415` | `{"error":"POST /echolink requires Content-Type: application/json"}` |
+| `Origin` does not match `Host` | `403` | `{"error":"cross-origin requests are not accepted on this port"}` |
+| Invalid JSON, unknown `action`, or unknown field (e.g. `addr`) | `400` | `{"error":"bad request: …"}` |
+| Refused by node | `500` | `{"error":"<one sentence>"}` (see tables below) |
 | Success | `200` | `{"ok":true}` |
 
-The node's refusals, in the order a dial checks them:
+Dial refusals, evaluated in order:
 
-| Why | `error` |
+| Condition | `error` |
 |---|---|
 | No `[echolink]` section | ``EchoLink isn't enabled on this node — its operator can add an [echolink] section.`` |
-| A missing or badly shaped `target` | ``A dial needs a node number or callsign.`` |
-| The node is not logged in | ``EchoLink isn't logged in yet: <reason>``, where the reason is, for example, ``no password: set the echolink:KX7ABC-L secret``, ``still logging in`` or the directory's refusal |
-| The station list in hand does not have the station (the node asks the directory for a fresh list as it refuses, so a station that has just logged in is there on the next try) | ``Not in the station list yet — refreshing…`` |
-| The station is already on the node | ``EchoLink station 9999 is already connected to this node.`` |
-| The bridge is in handset or parrot mode | ``echolink error: no conference: bridge topology is handset/parrot`` |
+| Missing or invalid `target` | ``A dial needs a node number or callsign.`` |
+| Not logged in | ``EchoLink isn't logged in yet: <reason>`` (for example, ``no password: set the echolink:KX7ABC-L secret``, ``still logging in``, or the directory error) |
+| Target not in cached station list (triggers a directory refresh so a newly logged-in station appears on retry) | ``Not in the station list yet — refreshing…`` |
+| Station already connected | ``EchoLink station 9999 is already connected to this node.`` |
+| Bridge in handset or parrot mode | ``echolink error: no conference: bridge topology is handset/parrot`` |
 
-And for a disconnect:
+Disconnect refusals:
 
-| Why | `error` |
+| Condition | `error` |
 |---|---|
 | No `[echolink]` section | ``EchoLink isn't enabled on this node — its operator can add an [echolink] section.`` |
-| A `target` that is present but blank or badly shaped | ``A disconnect needs a callsign; leave the target out to hang up on everyone.`` |
-| No such station on the node | ``No EchoLink station W1AW is connected to this node.`` |
-| No `target`, and nobody connected | ``No EchoLink station is connected to this node.`` |
+| Present but blank or invalid `target` | ``A disconnect needs a callsign; leave the target out to hang up on everyone.`` |
+| Specified station not connected | ``No EchoLink station W1AW is connected to this node.`` |
+| `target` omitted and no stations connected | ``No EchoLink station is connected to this node.`` |
 
-A blank `target` is refused rather than read as "everyone", so an empty form
-field can never hang up the whole leg.
+A blank `target` is rejected rather than treated as "disconnect all" so an empty form submission cannot drop all stations.
 
 ### EchoLink in `GET /status`
 
-`GET /status` carries the leg as `echolink` (other fields elided):
+`GET /status` reports EchoLink state under `echolink` (other fields omitted):
 
 ```json
 {
@@ -447,25 +335,23 @@ field can never hang up the whole leg.
 
 | Field | Meaning |
 |---|---|
-| `login` | `logged_out`, `logging_in`, `logged_in` or `failed`. |
+| `login` | `logged_out`, `logging_in`, `logged_in`, or `failed`. |
 | `callsign` | The node's EchoLink callsign. |
-| `error` | Why the node is not logged in, for a person to read; `null` when nothing is wrong. |
-| `peers` | Every station on the node, in the order they were dialled. |
-| `call`, `node` | The station's callsign and node number, as the directory lists them. The callsign comes from the directory and is not verified; show it as text. |
-| `state` | `connecting`, `connected`, or briefly `closed` before the row goes away. |
-| `talking` | The station is sending audio. |
-| `up_secs` | Seconds since the station answered; `null` while connecting. |
-| `notice` | Why the node stopped sending the net to this station, for a person to read: *Stopped sending the net to \*ECHOTEST\* after 10 minutes of continuous talk; it resumes after the next pause.* `null` otherwise. It carries the directory's callsign, so show it as text. |
+| `error` | Human-readable reason if not logged in; `null` otherwise. |
+| `peers` | Connected stations in the order they were dialed. |
+| `call`, `node` | Station callsign and node number from the directory. Unverified; render as plain text. |
+| `state` | `connecting`, `connected`, or briefly `closed` before removal. |
+| `talking` | `true` while the station is sending audio. |
+| `up_secs` | Seconds since the station answered (`null` while connecting). |
+| `notice` | Human-readable notice when outbound audio was paused (*Stopped sending the net to \*ECHOTEST\* after 10 minutes of continuous talk; it resumes after the next pause.*), or `null`. Contains the directory callsign; render as plain text. |
 
-The password is never in it. There is no separate EchoLink event: each
-change arrives as a `snapshot` on `GET /events`.
+Passwords are never included. EchoLink has no dedicated event type; state updates arrive as `snapshot` events on `GET /events`.
 
 ## Conference bridge
 
 ### `POST /bridge`
 
-Re-wire the bridge live. Every field is optional; an omitted field keeps its
-current value.
+Updates bridge settings live. All fields are optional; omitted fields retain their current values.
 
 ```bash
 curl -X POST http://127.0.0.1:8730/bridge -d '{"mode":"handset"}'
@@ -478,7 +364,7 @@ curl -X POST http://127.0.0.1:8730/bridge -d '{"mix_minus":false}'
 | `mix_minus` | `true` / `false` |
 | `include_local_radio` | `true` / `false` |
 
-An unrecognised mode is rejected.
+Unrecognized modes are rejected.
 
 ## Audio devices
 
@@ -488,7 +374,7 @@ An unrecognised mode is rejected.
 { "input": "USB", "output": "USB" }
 ```
 
-Substring matches against device names. Either field may be omitted.
+Matches device names by substring. Either field may be omitted.
 
 ## Secrets
 
@@ -503,23 +389,11 @@ curl -X POST http://127.0.0.1:8730/secrets \
 
 !!! info "The reply never echoes the credential"
 
-    On success the handler returns a bare `{"ok":true}` rather than rendering a
-    reply object, so the secret has no path into the response even if the reply
-    type changes later. A body that is not that shape — a secret sent as a
-    JSON number, say — gets one fixed sentence,
-    `400 {"error":"bad request: expected {\"username\": \"…\", \"secret\": \"…\"}"}`,
-    which quotes nothing from the body. Nothing about this request is logged.
+    On success, the handler returns a literal `{"ok":true}` rather than serializing a response struct, ensuring secrets cannot leak into responses. Malformed bodies (such as a numeric secret) return a fixed message with no quoted input: `400 {"error":"bad request: expected {\"username\": \"…\", \"secret\": \"…\"}"}`. Nothing about this request is logged.
 
 ## Settings
 
-`GET /settings` serves the settings page (with `/settings.js`); the routes
-under it are what the page calls. Every `POST` here needs
-`Content-Type: application/json` and a loopback or bound-address `Host` (see
-[Conventions](#conventions)); no route sends an `Access-Control-*` header. On
-a controller with no settings store — a test harness or an embedder that
-never installed one — `GET /settings/state` and the four `POST` routes each answer
-`503 {"error":"settings are not available on this node"}`; the page and its
-script are still served.
+`GET /settings` serves the settings page (with `/settings.js`); the endpoints below back the UI. Every `POST` requires `Content-Type: application/json` and a loopback or bound-address `Host` (see [Conventions](#conventions)); no `Access-Control-*` headers are sent. When no settings store is attached (for example, in a test harness or embedded controller), `GET /settings/state` and the four `POST` routes return `503 {"error":"settings are not available on this node"}`, while the HTML and JS remain served.
 
 ### `GET /settings/state`
 
@@ -547,16 +421,15 @@ script are still served.
 
 | Field | Meaning |
 |---|---|
-| `disk` / `running` | The file as it is now, and the configuration the daemon is running, both as flat maps of dotted path → value. `[secrets]` appears as `credentials.source` / `credentials.file`; `[wireguard] secret_ref` appears as `wireguard.key_ref`. Absent keys are absent. |
-| `pending` | Every path that differs between the two, split by whether saving it applies live (`apply`) or waits for a restart (`restart`). In the example the listener was rebound on disk and the bridge mode was changed by hand. |
-| `live` | The path prefixes that apply live. Everything else is restart-tier. |
-| `credentials` | Presence only — every value is the string `"set"` or `"unset"`, never the material. |
-| `etag` | Send it back with `POST /settings`; a mismatch means the file changed underneath the page. |
-| `file.writable` | Whether the daemon can write to `node.toml`'s directory. |
-| `restart.busy` / `restart.why` | Whether a restart would drop something, and what (`"2 calls, 1 link"`). |
+| `disk` / `running` | Current on-disk and running configuration as flat maps of dotted key paths to values. `[secrets]` maps to `credentials.source` / `credentials.file`; `[wireguard] secret_ref` maps to `wireguard.key_ref`. Unset keys are omitted. |
+| `pending` | Paths differing between `disk` and `running`, grouped into `apply` (can apply live) and `restart` (requires restart). |
+| `live` | Path prefixes that apply live. All other paths require a restart. |
+| `credentials` | Presence indicators only: `"set"` or `"unset"`, never secret values. |
+| `etag` | Pass back in `POST /settings` to detect concurrent file modifications. |
+| `file.writable` | Whether the daemon can write to `node.toml`'s parent directory. |
+| `restart.busy` / `restart.why` | Whether a restart would disrupt active sessions, and a summary string (e.g., `"2 calls, 1 link"`). |
 
-No key or value on this route contains `secret`, `password` or `token`; the
-same test that pins `GET /status` secret-free pins this one.
+No key or value returned by this route contains `secret`, `password`, or `token`.
 
 ### `POST /settings`
 
@@ -564,43 +437,23 @@ same test that pins `GET /status` secret-free pins this one.
 {"etag":"9f3a1c0b7e2d4455","patch":{"bridge.mode":"conference","listener.bind":"0.0.0.0:4571"},"acknowledge":[]}
 ```
 
-`etag` is the value from the last `GET /settings/state` or the last save.
-`patch` maps dotted paths to new values; `null` removes an optional key, or
-a whole optional table (`"register": null`). Paths outside the page's
-vocabulary are refused (`unknown setting "<path>"`); `wireguard.*` is
-read-only. `acknowledge` lists the confirmation keys an earlier reply asked
-for.
+`etag` must match the value from the last `GET /settings/state` or `POST /settings` response. `patch` maps dotted key paths to new values; `null` removes an optional key or optional table (e.g., `"register": null`). Unknown paths are rejected (`unknown setting "<path>"`), and `wireguard.*` is read-only. `acknowledge` lists confirmation keys requested by an earlier response.
 
 ```json
 {"ok":true,"applied":["bridge.mode"],"on_restart":["listener.bind"],"etag":"1c0b7e2d44559f3a"}
 ```
 
-`applied` was changed in the running daemon; `on_restart` was written and
-waits. When a live apply fails after the file was written, the reply adds
-`"apply_error":"<message>"` and those paths stay in `pending.apply`. A patch
-whose value already matches the file but whose path is in `pending.apply`
-(the page's Apply on a hand-edited live field) is applied without rewriting
-the file; the etag comes back unchanged.
+`applied` lists paths updated in the running daemon; `on_restart` lists paths written to disk pending restart. If a live apply fails after writing `node.toml`, the response includes `"apply_error":"<message>"` and those paths remain in `pending.apply`. Patching a `pending.apply` path to its existing on-disk value applies it live without rewriting the file and returns the same `etag`.
 
-| Status | Body | When |
+| Status | Body | Condition |
 |---|---|---|
-| `400` | `{"error":"bad request: <detail>"}` | the body is not a settings patch |
-| `400` | `{"error":"<sentence>","field":"<path>"}` | a per-field rule failed; `"acknowledge":"<key>"` is added when a confirmation would let it through |
-| `400` | `{"error":"<message>"}` | the patched file would not load; nothing was written |
-| `409` | `{"error":"node.toml changed since the page loaded","conflict":true}` | the file changed since `etag` was read; nothing was written |
-| `500` | `{"error":"cannot write <path>: <io error>"}` | the directory is not writable |
+| `400` | `{"error":"bad request: <detail>"}` | Invalid settings patch body. |
+| `400` | `{"error":"<sentence>","field":"<path>"}` | Per-field validation failed; includes `"acknowledge":"<key>"` if confirmation allows it. |
+| `400` | `{"error":"<message>"}` | Resulting config failed validation; nothing was written. |
+| `409` | `{"error":"node.toml changed since the page loaded","conflict":true}` | File changed since `etag` was read; nothing was written. |
+| `500` | `{"error":"cannot write <path>: <io error>"}` | Target directory is not writable. |
 
-The confirmation keys are `control.bind.public`, `listener.auth.off`,
-`dtmf.enabled`, `bridge.include_local_radio`, `announce.cw_keys_when_idle`,
-`discord.mic_timeout.off`, `discord.approvers.remove`, `m17.codec_dirs` and
-`announce.tts.binary` (which, on this route, must also be the absolute path of
-an existing file). Two
-things no acknowledgement unlocks: a wildcard `control.bind` (`control.bind: a wildcard
-bind (0.0.0.0 or ::) is refused — it exposes an unauthenticated keying port on
-every interface`), and changing `control.bind` at all from a request that did
-not come from the node itself (`control.bind: may only be changed by a request
-from this host (a loopback peer)`). That is decided by the connection's peer
-address, not by its `Host` header, which the caller chooses.
+Confirmation keys: `control.bind.public`, `listener.auth.off`, `dtmf.enabled`, `bridge.include_local_radio`, `announce.cw_keys_when_idle`, `discord.mic_timeout.off`, `discord.approvers.remove`, `m17.codec_dirs`, and `announce.tts.binary` (which must also be an absolute path to an existing file). Two changes are never permitted even with acknowledgment: binding `control.bind` to a wildcard address (`control.bind: a wildcard bind (0.0.0.0 or ::) is refused — it exposes an unauthenticated keying port on every interface`), and modifying `control.bind` from a non-loopback peer (`control.bind: may only be changed by a request from this host (a loopback peer)`), determined by the TCP peer address rather than the `Host` header.
 
 ### `POST /settings/credential`
 
@@ -608,61 +461,38 @@ address, not by its `Host` header, which the caller chooses.
 {"name":"node","value":"<password>"}
 ```
 
-`name` is `node`, `portal`, `discord`, `link:<node>` or `peer:<username>`
-(`peer:node`, `peer:portal` and `peer:discord` are refused, as is a peer
-named after this node's own number). `{"name":"discord","forget":true}`
-removes one. `"migrate":true` on a node whose source is not `file` first
-moves every credential the running node holds into `credentials.toml` and
-switches the source. The file is written before the running daemon is told,
-so a crash between the two leaves a credential that survives the restart.
+`name` must be `node`, `portal`, `discord`, `link:<node>`, or `peer:<username>` (`peer:node`, `peer:portal`, `peer:discord`, and a peer matching this node's own ID are rejected). Send `{"name":"discord","forget":true}` to delete a credential. Passing `"migrate":true` when `[secrets] source` is not `file` writes all currently loaded credentials to `credentials.toml` and switches the source to `file`. Credentials are written to disk before updating the running daemon so they survive a crash between the two steps.
 
 !!! info "The reply is always the bare `{"ok":true}`"
 
-    Errors name the credential and never the value:
-    `{"error":"unknown credential \"x\""}`,
-    `{"error":"credential \"node\" needs a value"}` (both `400`), or
-    `{"error":"credential \"node\" could not be saved: cannot write <path>: <io error>"}`
-    and `{"error":"credential \"node\" could not be removed: <detail>"}`
-    (`500`). Nothing about this request is logged.
+    Errors identify only the credential name, never its value: `{"error":"unknown credential \"x\""}` or `{"error":"credential \"node\" needs a value"}` (`400`), and `{"error":"credential \"node\" could not be saved: cannot write <path>: <io error>"}` or `{"error":"credential \"node\" could not be removed: <detail>"}` (`500`). Nothing about this request is logged.
 
 ### `POST /settings/portal/test`
 
-Body `{}`. Mints and discards one web-transceiver token with the portal
-credentials the daemon is **running** with — no call, no UDP. `{"ok":true}`,
-or `409 {"error":"portal/token error: …"}`. A portal password saved on the
-page takes effect at the next restart, so the flow is *set → restart → test*.
+Body: `{}`. Mints and discards a web-transceiver token using the portal credentials currently **running** in the daemon (no call or UDP traffic). Returns `{"ok":true}` or `409 {"error":"portal/token error: …"}`. Because saved portal passwords take effect on restart, the workflow is *set → restart → test*.
 
 ### `POST /settings/restart`
 
-Body `{}` or `{"disconnect":true}`. Restarts the daemon in place by
-re-executing the binary with its original arguments; the PID is preserved.
-Refused with `409 {"error":"restart refused: this node is on a net (2 calls, 1 link)","busy":true}`
-while calls or links are up or the Discord bridge is joined, unless
-`disconnect` is `true`. `{"ok":true}` is sent before the port closes; poll
-`/status` to see it come back.
+Body: `{}` or `{"disconnect":true}`. Restarts the daemon in place by re-executing the binary with its original arguments, preserving the PID. Returns `409 {"error":"restart refused: this node is on a net (2 calls, 1 link)","busy":true}` while calls, links, or a Discord bridge session are active unless `disconnect` is `true`. Sends `{"ok":true}` before closing the port; poll `/status` to detect when the node is back up.
 
 ## Lifecycle
 
 ### `POST /shutdown`
 
-Stops the daemon cleanly. `SIGINT` and `SIGTERM` do the same thing.
+Stops the daemon cleanly, equivalent to `SIGINT` or `SIGTERM`.
 
 ## Everything else
 
-Any other path is a `404` with `{"error":"not found"}`.
+Any unrecognized path returns `404` with `{"error":"not found"}`.
 
 ## Who may call what
 
-On the console (a loopback peer, by default) everything is allowed. A
-signed-in admin may call every route; these also need a sign-in method used
-within `[web] step_up_minutes`, or they answer
-`401 {"error":"reauth_required"}`:
+Loopback console requests are allowed on all routes by default. Signed-in admins may call all routes, subject to step-up verification within `[web] step_up_minutes` for the following routes (otherwise returning `401 {"error":"reauth_required"}`):
 
-| Route | Why |
+| Route | Reason |
 |---|---|
-| `POST /secrets` | sets a credential |
-| `POST /settings`, `POST /settings/credential` | rewrites the configuration or a credential |
-| `POST /settings/restart`, `POST /shutdown` | stops the node |
+| `POST /secrets` | Sets a credential |
+| `POST /settings`, `POST /settings/credential` | Modifies configuration or credentials |
+| `POST /settings/restart`, `POST /shutdown` | Restarts or stops the node |
 
-A listener (viewer) may call none of them. `GET /style.css`,
-`GET /auth.css`, `GET /auth.js` and `GET /favicon.ico` need nothing.
+Listeners (`viewer`) cannot call any control routes. `GET /style.css`, `GET /auth.css`, `GET /auth.js`, and `GET /favicon.ico` require no authentication.

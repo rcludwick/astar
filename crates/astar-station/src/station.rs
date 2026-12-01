@@ -947,6 +947,21 @@ impl Station {
         self.session.lock().unwrap().dstar_vocoder()
     }
 
+    /// Choose P25's vocoder (OP25 IMBE, the default, or the experimental
+    /// vocals vocoder). Applies to every later [`Station::p25_connect`]; a
+    /// live link keeps the vocoder it opened. Choosing vocals in a build
+    /// without it is accepted here, and the next link falls back to OP25 and
+    /// says so in its snapshot's `vocoder_notice`.
+    pub fn set_p25_vocoder(&self, vocoder: crate::P25Vocoder) {
+        self.session.lock().unwrap().set_p25_vocoder(vocoder);
+    }
+
+    /// The current P25 vocoder choice.
+    #[must_use]
+    pub fn p25_vocoder(&self) -> crate::P25Vocoder {
+        self.session.lock().unwrap().p25_vocoder()
+    }
+
     /// Step 1 of every AMBE-network connect, under the session lock: open and
     /// reserve the ONE audio lane, and take a copy of the vocoder trust list
     /// the off-lock vocoder open will use.
@@ -3130,9 +3145,11 @@ impl Station {
             let host = astar_p25::wire::with_default_port(host)
                 .map_err(|e| StationError::P25(e.to_string()))?;
             let (input, output) = self.selected_devices();
+            let vocoder = self.p25_vocoder();
             let cfg = astar_console::P25Config {
                 host,
                 callsign: callsign.to_string(),
+                vocoder,
             };
             // Step 1, under the lock: open and reserve the ONE audio lane.
             // The reservation is the mutual-exclusion token for the gap
