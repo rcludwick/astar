@@ -49,7 +49,7 @@ core is genuinely portable:
   CoreAudio/AudioToolbox on iOS, gating only **AudioUnit** to macOS
   (`Package.swift:19,28‑35`) because on iOS that API lives inside AudioToolbox.
 - The vendored `astar.xcframework` ships **real iOS slices** — not stubs:
-  `bindings/swift/astar.xcframework/ios-arm64/libastar_sys.a` and
+  `bindings/astar-station/astar.xcframework/ios-arm64/libastar_sys.a` and
   `ios-arm64-simulator/…` are present, each a compiled `astar-sys`
   staticlib produced by `build-xcframework.sh` for `aarch64-apple-ios` and
   `aarch64-apple-ios-sim` (script lines 60‑61, 110‑117).
@@ -330,9 +330,11 @@ and is a poor fit for a phone regardless.
    decides whether M1 is app‑only or also files/blocks on an engine ticket.
 3. **iPad:** Ship iPad as a first‑class target now (same codebase, minor layout
    work) or iPhone‑only initially?
-4. **Target iOS version:** Keep `iOS 16.0` (`project.yml:12`) or raise (e.g. 17)
-   for newer SwiftUI / Live Activities? Lowering to 13 (the AstarStation package
-   floor) buys little.
+4. **Target iOS version:** ~~Keep `iOS 16.0` or raise (e.g. 17)?~~ **Decided
+   2026-11-20 (Rob): iOS 17.0**, with the Mac app at macOS 14.0, because the
+   app's models moved to the Observation framework (`@Observable`), which the
+   Android views through Skip need. Raised in `apps/macos/project.yml` and
+   AstarCore's `Package.swift` by mobile stage 1a.
 5. **BLE PTT hardware:** Which specific accessory(ies) should M5 support (AINA,
    B01, a particular Zello‑compatible puck)? Each is a bespoke GATT/HID
    integration; we should pick 1–2.
@@ -363,7 +365,7 @@ and is a poor fit for a phone regardless.
   `AVAudioSession|RemoteIO|set_active` across iaxclient‑rs returning **zero
   hits**.
 - **xcframework has real iOS slices:**
-  `bindings/swift/astar.xcframework/ios-arm64/libastar_sys.a` (+
+  `bindings/astar-station/astar.xcframework/ios-arm64/libastar_sys.a` (+
   simulator) present; `build-xcframework.sh:60‑61,110‑117` builds
   `aarch64-apple-ios` / `aarch64-apple-ios-sim`.
 - **AstarCore is platform‑neutral:** no `import AppKit/UIKit/IOKit` and no

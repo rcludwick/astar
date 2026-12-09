@@ -14,11 +14,19 @@
 //! `Login`, unknown node → `TokenNotFound`), the no-portal-config guard, and the
 //! key invariant: the mint opens NO IAX call / call socket (the session stays
 //! idle and `set_ptt` still reports `NotConnected` afterward).
+//!
+//! The stub also plays `AllStarLink` `AppAuth` (`POST /v1/appauth/request`),
+//! which the station reaches at `portal_base` when no `appauth_base` is set:
+//! the second sign-in, tried when the Web Transceiver mint fails. Unless a test
+//! says otherwise it answers 503, so a Web Transceiver failure costs exactly
+//! one extra request and never reaches the live service.
 
 use astar_asl3::{Asl3Error, PortalCredentials};
 use astar_http::Response;
 use astar_http::testing::{Stub, serve};
 use astar_station::{CallStatus, Station, StationConfig, StationError};
+
+const APPAUTH: &str = "/v1/appauth/request";
 
 fn test_station(cfg: StationConfig) -> Station {
     Station::with_backend_factory(cfg, Box::new(|| Box::new(astar_audio::NullBackend::new())))
@@ -43,7 +51,9 @@ enum ApiStub {
 fn spawn_stub_portal(api: ApiStub, good_node: &'static str) -> Stub {
     serve(move |rq| {
         let url = &rq.target;
-        if url.starts_with("/api/v2/auth-wt-legacy") {
+        if url.starts_with(APPAUTH) {
+            Response::text(503, "unavailable")
+        } else if url.starts_with("/api/v2/auth-wt-legacy") {
             match api {
                 ApiStub::Token(t) => Response::text(
                     200,
@@ -121,11 +131,11 @@ fn test_mint_token_bad_password_maps_to_login() {
     });
     let s = test_station(portal_cfg(stub.url(), "77777"));
     let err = s.test_mint_token().unwrap_err();
+    let targets: Vec<String> = stub.requests().into_iter().map(|r| r.target).collect();
     assert_eq!(
-        stub.requests().len(),
-        1,
-        "one API request only: an extra request means the mint fell back to the scrape: {:?}",
-        stub.requests()
+        targets,
+        vec!["/api/v2/auth-wt-legacy".to_string(), APPAUTH.to_string()],
+        "the WT API, then AppAuth; never the scrape"
     );
     assert!(
         matches!(err, StationError::Portal(Asl3Error::Login)),
@@ -133,9 +143,10 @@ fn test_mint_token_bad_password_maps_to_login() {
     );
 }
 
-/// Unknown node (login OK, but no token in the WT page) maps to `TokenNotFound`.
+/// Unknown node (login OK, but no token in the WT page), with `AppAuth`
+/// unavailable too: an `Http` error naming both sign-ins.
 #[test]
-fn test_mint_token_unknown_node_maps_to_token_not_found() {
+fn test_mint_token_unknown_node_and_no_appauth_names_both() {
     // The API is absent, so the mint falls back to the scrape; the stub only
     // issues a token for 77777, and we ask for a node the account doesn't own.
     let stub = spawn_stub_portal(ApiStub::Gone, "77777");
@@ -143,14 +154,17 @@ fn test_mint_token_unknown_node_maps_to_token_not_found() {
     let err = s.test_mint_token().unwrap_err();
     assert_eq!(
         stub.requests().len(),
-        3,
-        "API 404, login, page: exactly three requests: {:?}",
+        4,
+        "API 404, login, page, AppAuth: exactly four requests: {:?}",
         stub.requests()
     );
-    assert!(
-        matches!(err, StationError::Portal(Asl3Error::TokenNotFound)),
-        "unknown node should map to TokenNotFound, got {err:?}"
-    );
+    match err {
+        StationError::Portal(Asl3Error::Http(msg)) => {
+            assert!(msg.contains("Web Transceiver"), "{msg}");
+            assert!(msg.contains("AppAuth"), "{msg}");
+        }
+        other => panic!("expected Http naming both, got {other:?}"),
+    }
 }
 
 /// The API answered but issued no token, and the account has no node to fall
@@ -161,11 +175,11 @@ fn test_mint_token_api_without_token_or_node_is_http_and_opens_no_call() {
     let stub = spawn_stub_portal(ApiStub::NoToken, "77777");
     let s = test_station(portal_cfg(stub.url(), "")); // no node → no scrape fallback
     let err = s.test_mint_token().unwrap_err();
+    let targets: Vec<String> = stub.requests().into_iter().map(|r| r.target).collect();
     assert_eq!(
-        stub.requests().len(),
-        1,
-        "one API request only: an extra request means the mint fell back to the scrape: {:?}",
-        stub.requests()
+        targets,
+        vec!["/api/v2/auth-wt-legacy".to_string(), APPAUTH.to_string()],
+        "the WT API, then AppAuth; never the scrape"
     );
     assert!(
         matches!(err, StationError::Portal(Asl3Error::Http(_))),
@@ -237,12 +251,119 @@ fn test_mint_token_error_carries_no_secret() {
     let err = s.test_mint_token().unwrap_err();
     assert_eq!(
         stub.requests().len(),
-        1,
-        "one API request only: an extra request means the mint fell back to the scrape: {:?}",
+        2,
+        "the WT API, then AppAuth; never the scrape: {:?}",
         stub.requests()
     );
     assert!(!err.to_string().contains(password));
     assert!(!format!("{err:?}").contains(password));
+}
+
+/// A stub where the Web Transceiver mint is gone and `AppAuth` issues
+/// `apptok`; it records nothing else.
+fn spawn_appauth_only() -> Stub {
+    serve(|rq| {
+        if rq.target.starts_with(APPAUTH) {
+            Response::text(200, r#"{"status":true,"auth-token":"apptok"}"#)
+        } else {
+            Response::text(404, "not found")
+        }
+    })
+}
+
+const CLIENT_ID: &str = "0b6d1c5e-2f3a-4b8c-9d0e-1f2a3b4c5d6e";
+
+/// The Web Transceiver mint failing falls back to `AppAuth`, which yields the
+/// `TOKEN/CALLSIGN` caller name and carries the configured client id.
+#[test]
+fn mint_falls_back_to_appauth_with_the_configured_client_id() {
+    let stub = spawn_appauth_only();
+    let s = test_station(StationConfig {
+        app_client_id: Some(CLIENT_ID.into()),
+        ..portal_cfg(stub.url(), "")
+    });
+    assert_eq!(s.mint_caller_name().unwrap(), "apptok/AJ7HR");
+    s.test_mint_token()
+        .expect("the Test button passes on AppAuth");
+    let seen = stub.requests();
+    let app = seen
+        .iter()
+        .find(|r| r.target == APPAUTH)
+        .expect("AppAuth asked");
+    let body: serde_json::Value = serde_json::from_str(app.body_str()).unwrap();
+    assert_eq!(body["client-id"], CLIENT_ID);
+    assert_eq!(body["username"], "AJ7HR");
+}
+
+/// No client id, or a malformed one: the station makes its own UUID, and keeps
+/// using that same one for its lifetime.
+#[test]
+fn a_missing_or_malformed_client_id_is_replaced_by_a_stable_one() {
+    for given in [None, Some("not-a-uuid".to_string())] {
+        let stub = spawn_appauth_only();
+        let s = test_station(StationConfig {
+            app_client_id: given.clone(),
+            ..portal_cfg(stub.url(), "")
+        });
+        s.mint_caller_name().unwrap();
+        s.mint_caller_name().unwrap();
+        let ids: Vec<String> = stub
+            .requests()
+            .iter()
+            .filter(|r| r.target == APPAUTH)
+            .map(|r| {
+                let v: serde_json::Value = serde_json::from_str(r.body_str()).unwrap();
+                v["client-id"].as_str().unwrap().to_string()
+            })
+            .collect();
+        assert_eq!(ids.len(), 2, "{given:?}");
+        assert!(
+            astar_station::is_client_id(&ids[0]),
+            "{given:?}: {}",
+            ids[0]
+        );
+        assert_eq!(ids[0], ids[1], "{given:?}: stable for the station's life");
+    }
+}
+
+/// `AppAuthFirst` (astar-server's order): an `AppAuth` success never touches
+/// the Web Transceiver endpoints.
+#[test]
+fn appauth_first_never_touches_wt_on_success() {
+    let stub = serve(|rq| {
+        if rq.target.starts_with(APPAUTH) {
+            Response::text(200, r#"{"status":true,"auth-token":"apptok"}"#)
+        } else {
+            Response::text(
+                200,
+                r#"{"status":"OK","auth":1,"token":"wttok","msg":"ok"}"#,
+            )
+        }
+    });
+    let s = test_station(StationConfig {
+        portal_auth: astar_station::PortalAuth::AppAuthFirst,
+        ..portal_cfg(stub.url(), "")
+    });
+    assert_eq!(s.mint_caller_name().unwrap(), "apptok/AJ7HR");
+    let targets: Vec<String> = stub.requests().into_iter().map(|r| r.target).collect();
+    assert_eq!(targets, vec![APPAUTH.to_string()]);
+}
+
+/// `AppAuthFirst` with `AppAuth` unavailable falls back to the Web Transceiver
+/// token.
+#[test]
+fn appauth_first_falls_back_to_wt() {
+    let stub = spawn_stub_portal(ApiStub::Token("tok-api"), "77777");
+    let s = test_station(StationConfig {
+        portal_auth: astar_station::PortalAuth::AppAuthFirst,
+        ..portal_cfg(stub.url(), "")
+    });
+    assert_eq!(s.mint_caller_name().unwrap(), "tok-api");
+    let targets: Vec<String> = stub.requests().into_iter().map(|r| r.target).collect();
+    assert_eq!(
+        targets,
+        vec![APPAUTH.to_string(), "/api/v2/auth-wt-legacy".to_string()]
+    );
 }
 
 /// LIVE end-to-end mint against the real `AllStarLink` portal — opt-in only,

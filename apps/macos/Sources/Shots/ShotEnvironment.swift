@@ -1,0 +1,323 @@
+// astar — Copyright (c) 2026 Rob Ludwick.
+// SPDX-License-Identifier: AGPL-3.0-only
+// Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
+
+#if os(macOS)
+    import AstarCore
+    import SwiftUI
+
+    /// Every object the app's views read, built so that none of them can reach
+    /// anything real. One environment draws one picture state (or one change
+    /// check), then `tearDown()` throws it away.
+    ///
+    /// What "nothing real" means, object by object:
+    /// - Preferences: a fresh suite `astar.shots.<uuid>`, through
+    ///   `ProcessStorage.isolate`, so every default store and every
+    ///   `@AppStorage` reads it rather than `com.aj7hr.astar`. Removed at
+    ///   tear-down.
+    /// - Keychain: an in-memory backend (the same `isolate` call).
+    /// - Station: `ShotStation`, fixed answers, no engine.
+    /// - Bluetooth: `ShotBLECentral`, which does nothing, and a ticker that
+    ///   never fires. The controller is attached only by the change check
+    ///   that draws the Bluetooth chip, and then builds only that no-op
+    ///   central; every link event it sees is fed by hand.
+    /// - A button's extra keys: a reader that opens no HID device, a speaker
+    ///   that says nothing, and an Input Monitoring check that never asks.
+    /// - Serial: no opener, and fixed empty port lists. Enabling it only
+    ///   fails to open, and tear-down stops the retry that starts.
+    /// - Audio devices: fixed lists, no CoreAudio listener, no probe. A
+    ///   change check can add a name and announce it, as a hotplug would.
+    /// - Vocoders: an enroller that lists nothing and opens nothing.
+    /// - Directories: a small fixed feed in memory, and a fetcher that never
+    ///   connects (it hands back a fixed feed from memory when a change check
+    ///   asks it to).
+    @MainActor
+    final class ShotEnvironment {
+        /// The clock every injectable `now` reads: 2026-01-01 12:00:00 UTC.
+        static let frozenNow = Date(timeIntervalSince1970: 1_767_268_800)
+
+        let suiteName: String
+        let defaults: UserDefaults
+        let station = ShotStation()
+        let session: CallSession
+        var meters: CallMeters { session.meters }
+        let navigation = AppNavigation()
+        let settingsDisclosure: SettingsDisclosure
+        private(set) var vocoders: VocoderSettings
+        /// Whether the AllStarLink account's Advanced part is drawn open.
+        var signInAdvancedOpen = false
+        let reflectors: ReflectorDirectory
+        let allstar: AllStarDirectory
+        /// What a sync of either directory receives. Empty until a change
+        /// check hands one a feed; then a sync adopts it, from memory.
+        let reflectorFetcher = ShotFeedFetcher()
+        let allstarFetcher = ShotFeedFetcher()
+        /// What the Bluetooth controller would build a central with. Kept so
+        /// the self-test can check its type without the controller using it.
+        let bluetoothCentralFactory: @MainActor () -> BLECentralDriving
+        let bluetooth: BluetoothPTTController
+        /// The dial field, on the throwaway preferences.
+        let dialer: Dialer
+        /// Never attached, and built on parts that do nothing.
+        let remoteKeys: RemoteKeysController
+        let serial: SerialController
+        let deviceMonitor: AudioDeviceMonitor
+        /// The monitor's device lists, which a change check can add to.
+        let deviceSource = ShotAudioDeviceSource()
+        let setups: SetupController
+        let micAnalyzer: MicAnalyzerController
+        var micCharacterization: MicCharacterization { micAnalyzer.vm }
+        /// The level graph's history: 120 fixed samples through the graph's
+        /// own 40-sample window. A change check appends to it.
+        let levelHistory = LevelGraphFixedHistory(ShotCatalog.levelHistory)
+
+        /// How many pieces of work a state started that its picture must
+        /// wait for, such as a directory sync. The renderer turns the run
+        /// loop until this is zero before it checks the picture holds still:
+        /// on a busy machine a sync can take longer than the settle time,
+        /// and a picture that held still before the sync landed is the old
+        /// screen, not the one the state describes.
+        private(set) var pendingWork = 0
+
+        /// Run `work` on the main actor, counted in `pendingWork` until it
+        /// finishes.
+        func track(_ work: @escaping @MainActor () async -> Void) {
+            pendingWork += 1
+            Task { @MainActor in
+                await work()
+                self.pendingWork -= 1
+            }
+        }
+
+        init() {
+            suiteName = "astar.shots.\(UUID().uuidString)"
+            defaults = ProcessStorage.isolate(suiteName: suiteName)
+            ShotCatalog.seed(defaults)
+
+            let clock = { ShotEnvironment.frozenNow }
+            session = CallSession(
+                station: station, hasCredentials: true,
+                dmrPasswords: InMemoryDmrPasswordStore(),
+                echolinkPasswords: InMemoryEchoLinkCredentialStore(),
+                userDefaults: defaults, now: clock)
+            settingsDisclosure = SettingsDisclosure(defaults: defaults)
+            vocoders = VocoderSettings(
+                store: UserDefaultsVocoderTrustStore(defaults), enroller: NoVocoderEnroller(),
+                now: clock, dstarDefaults: defaults, vocalsCompiled: false)
+            // No debounce: a change check syncs twice inside one frozen
+            // minute.
+            reflectors = ReflectorDirectory(
+                storage: ShotDirectoryStorage(feed: ShotCatalog.reflectorFeed),
+                fetcher: reflectorFetcher,
+                configuration: ReflectorDirectory.Configuration(manualSyncInterval: 0),
+                now: clock)
+            allstar = AllStarDirectory(
+                storage: ShotDirectoryStorage(feed: ShotCatalog.allstarFeed),
+                fetcher: allstarFetcher,
+                configuration: AllStarDirectory.Configuration(manualSyncInterval: 0),
+                now: clock)
+            let factory: @MainActor () -> BLECentralDriving = { ShotBLECentral() }
+            bluetoothCentralFactory = factory
+            bluetooth = BluetoothPTTController(
+                centralFactory: factory,
+                store: UserDefaultsBluetoothPTTLocalStore(defaults),
+                ticker: ShotBLETicker())
+            let dialer = Dialer(session: session, defaults: defaults)
+            self.dialer = dialer
+            let session = self.session
+            remoteKeys = RemoteKeysController(
+                session: session, dialer: dialer,
+                cycler: RepeaterCycler(
+                    favorites: { session.directoryFavorites() },
+                    isAvailable: { dialer.isAvailable($0) }, defaults: defaults),
+                speaker: ShotSpeaker(), reader: ShotRemoteKeysReader(), ticker: ShotBLETicker(),
+                clockMS: { 0 }, saveOutputGain: { _ in }, defaults: defaults,
+                accessCheck: { .unknown }, requestAccess: {})
+            serial = SerialController(
+                store: UserDefaultsSerialSettingsStore(defaults),
+                profileStore: UserDefaultsHardwareProfileStore(defaults),
+                opener: nil, ports: ShotSerialPortListing())
+            deviceMonitor = AudioDeviceMonitor(session: session, source: deviceSource)
+            setups = SetupController(store: UserDefaultsSetupStore(defaults))
+            micAnalyzer = MicAnalyzerController(session: session, navigation: navigation)
+
+            // The same wiring the app does at launch, minus everything that
+            // reaches outside: no status item, no main menu, no announcer, no
+            // directory sync, no EchoLink login.
+            session.reflectorIndex = reflectors.index
+            session.allstarIndex = allstar.index
+            setups.attach(session: session, serial: serial, bluetooth: bluetooth)
+            serial.attach(to: session)
+            session.poll()
+        }
+
+        /// Pretend this build has the vocals vocoder, so Settings → Vocoders
+        /// offers it for D-Star and shows P25's picker. Call it from a
+        /// state's setup, before its view is made. Only the settings object
+        /// is told: no vocals code is in a plain build, and none runs here.
+        func pretendVocalsBuild() {
+            vocoders = VocoderSettings(
+                store: UserDefaultsVocoderTrustStore(defaults), enroller: NoVocoderEnroller(),
+                now: { ShotEnvironment.frozenNow }, dstarDefaults: defaults,
+                softwareVocoderCompiled: true, p25Compiled: true, vocalsCompiled: true)
+        }
+
+        /// `content` with every environment object the app hands its views,
+        /// the throwaway preferences behind `@AppStorage`, `scheme`, and no
+        /// animation anywhere.
+        func wrap<Content: View>(_ content: Content, scheme: ColorScheme) -> AnyView {
+            AnyView(
+                content
+                    .environment(session)
+                    .environment(reflectors)
+                    .environment(allstar)
+                    .environment(serial)
+                    .environment(bluetooth)
+                    .environment(dialer)
+                    .environment(remoteKeys)
+                    .environment(setups)
+                    .environment(micAnalyzer)
+                    .environment(deviceMonitor)
+                    .environment(navigation)
+                    .environment(vocoders)
+                    .environment(settingsDisclosure)
+                    .environment(\.levelGraphFixedHistory, levelHistory)
+                    .environment(\.signInAdvancedOpen, signInAdvancedOpen)
+                    .defaultAppStorage(defaults)
+                    .environment(\.colorScheme, scheme)
+                    .transaction { transaction in
+                        transaction.disablesAnimations = true
+                        transaction.animation = nil
+                    }
+            )
+        }
+
+        /// Stop every timer this environment started and delete its
+        /// preferences suite.
+        func tearDown() {
+            session.stop()
+            // A change check enables serial; with no opener that only fails
+            // and starts a retry loop, which this stops.
+            if serial.settings.enabled { serial.setEnabled(false) }
+            micCharacterization.stop()
+            deviceMonitor.stopTrackingReadiness()
+            defaults.removePersistentDomain(forName: suiteName)
+            // Flush now: the process exits straight after the last picture,
+            // before the preferences daemon would get round to it.
+            CFPreferencesAppSynchronize(suiteName as CFString)
+        }
+    }
+
+    /// A Bluetooth central that does nothing at all. It never builds a
+    /// `CBCentralManager`, so it can never raise the Bluetooth prompt.
+    @MainActor
+    final class ShotBLECentral: BLECentralDriving {
+        weak var delegate: BLECentralDelegate?
+        func powerUp() {}
+        func retrievePeripherals(identifiers: [UUID], connectedWithService service: String)
+            -> [BLEPeripheralRef]
+        { [] }
+        func startScan() {}
+        func stopScan() {}
+        func connect(_ id: UUID, epoch: UInt32, service: String) {}
+        func subscribe(_ id: UUID, epoch: UInt32, service: String, characteristic: String) {}
+        func readRSSI(_ id: UUID, epoch: UInt32) {}
+        func cancelConnection(_ id: UUID) {}
+        func shutdown() {}
+    }
+
+    /// A ticker that never fires, so a picture of an attached button holds
+    /// still: no renewals, no probes.
+    final class ShotBLETicker: BluetoothPTTTicker {
+        func start(everyMS: UInt32, _ tick: @escaping @MainActor () -> Void) {}
+        func stop() {}
+    }
+
+    /// Watches for no HID device and opens none.
+    final class ShotRemoteKeysReader: RemoteKeysReader {
+        var onReport: ((UInt8) -> Void)?
+        var onPresence: ((Bool) -> Void)?
+        func start(namePrefix: String) {}
+        func stop() {}
+    }
+
+    /// Says nothing.
+    final class ShotSpeaker: SpokenPrompt {
+        func speak(_ text: String) {}
+    }
+
+    /// No serial ports, and no autodetected one.
+    struct ShotSerialPortListing: SerialPortListing {
+        func autodetect() -> String? { nil }
+        func usbSerialPorts() -> [String] { [] }
+    }
+
+    /// The fixed device lists, every device ready, and no CoreAudio
+    /// listener. `plugIn(input:)` adds a name and tells the monitor, on its
+    /// own queue, the way CoreAudio's hotplug listener would.
+    final class ShotAudioDeviceSource: AudioDeviceSource, @unchecked Sendable {
+        private let lock = NSLock()
+        private var inputs = ShotStation.inputs
+        private var watcher: (queue: DispatchQueue, onChange: @Sendable () -> Void)?
+
+        func devices() -> (inputs: [String], outputs: [String]) {
+            lock.withLock { (inputs, ShotStation.outputs) }
+        }
+
+        func watchDeviceList(on queue: DispatchQueue, _ onChange: @escaping @Sendable () -> Void)
+            -> () -> Void
+        {
+            lock.withLock { watcher = (queue, onChange) }
+            return { [weak self] in
+                guard let self else { return }
+                self.lock.withLock { self.watcher = nil }
+            }
+        }
+
+        /// A capture device named `name` appears.
+        func plugIn(input name: String) {
+            let watcher = lock.withLock {
+                inputs.append(name)
+                return self.watcher
+            }
+            if let watcher { watcher.queue.async { watcher.onChange() } }
+        }
+
+        func readiness(of want: String?, input: Bool, ourPID: pid_t) -> DeviceReadiness {
+            DeviceReadiness.classify(present: true, hogOwner: -1, ourPID: ourPID)
+        }
+    }
+
+    /// A directory store holding one fixed feed as its "bundled" snapshot.
+    /// Bundled, never synced, so the freshness line reads the same on any
+    /// day. Writes are dropped.
+    final class ShotDirectoryStorage: ReflectorDirectoryStoring {
+        private let feed: Data
+
+        init(feed: String) { self.feed = Data(feed.utf8) }
+
+        func bundledSnapshot() -> Data? { feed }
+        func cachedFeed() -> Data? { nil }
+        func writeCachedFeed(_ data: Data) throws {}
+        func removeCachedFeed() {}
+        func syncMetadata() -> ReflectorSyncMetadata { ReflectorSyncMetadata() }
+        func writeSyncMetadata(_ metadata: ReflectorSyncMetadata) throws {}
+    }
+
+    /// A feed fetcher that never connects. It answers with `payload` when a
+    /// change check has set one, and otherwise fails as if offline.
+    final class ShotFeedFetcher: ReflectorFeedFetching, @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: Data?
+
+        var payload: Data? {
+            get { lock.withLock { stored } }
+            set { lock.withLock { stored = newValue } }
+        }
+
+        func fetch(_ request: ReflectorFeedRequest) async throws -> ReflectorFeedResponse {
+            guard let data = payload else { throw URLError(.notConnectedToInternet) }
+            return .payload(data: data, etag: nil, lastModified: nil)
+        }
+    }
+#endif

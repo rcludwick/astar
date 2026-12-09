@@ -4,33 +4,34 @@
 
 #if os(macOS)
     import AstarCore
-    import Combine
     import Foundation
+    import Observation
 
     /// Drives the Mic Analyzer pane: opens the monitor mic lane, polls the live
     /// spectrum ~20 Hz, runs `characterize()` (with a short stay-silent capture),
     /// and saves/recalls named per-device profiles. Holds a weak `CallSession` (the
     /// single station owner).
     @MainActor
-    final class MicCharacterization: ObservableObject {
-        @Published private(set) var spectrum: [Float] = []
-        @Published var selectedInput: String?
-        @Published var harmonicComb = false
+    @Observable
+    final class MicCharacterization {
+        private(set) var spectrum: [Float] = []
+        var selectedInput: String?
+        var harmonicComb = false
         /// The ABSOLUTE level (dBFS) a bin must exceed to be notched. Analyze
         /// passes it to the characterizer, and the canvas draws it as a flat line
         /// on the same axis the spectrum is drawn on — the engine measures a bin
         /// in the display's own sinusoid normalisation, so a tone that shows above
         /// the line is above it for the detector too. Nothing to estimate: the two
         /// sides read one scale.
-        @Published var thresholdDbfs: Double = -60
+        var thresholdDbfs: Double = -60
         /// The scan-band median of the live spectrum, averaged over the last
         /// second of polls (20 at 50 ms), so the background line the canvas draws
         /// from it holds still instead of jittering with the peak hold. This is
         /// the ambient noise the mic is sitting in — informational, and no longer
         /// part of the threshold, which is now absolute. `nil` until the mic
         /// delivers bins; reset when the device changes.
-        @Published private(set) var floorMedianDb: Float?
-        private var floorMean = RollingMean(window: 20)
+        private(set) var floorMedianDb: Float?
+        @ObservationIgnored private var floorMean = RollingMean(window: 20)
         /// The characterizer scans 100–3800 Hz; the background line reads the same
         /// band of the DISPLAY spectrum. It is a display-side reading: the live
         /// analyzer's bins are coarser (2048-point FFT, max-folded into log bins,
@@ -39,7 +40,7 @@
         /// is exact for tones; this one is a guide.
         private static let scanLoHz = 100.0, scanHiHz = 3800.0
         /// User-entered label for the profile being saved, e.g. "fake icom".
-        @Published var profileName = ""
+        var profileName = ""
         /// Set to ask the view to move keyboard focus to the name field. Claimed
         /// (read and cleared) only through `consumeNameFocus()` — the view never
         /// writes this directly, so the claim logic lives in one place instead of
@@ -49,19 +50,19 @@
         /// in the same call — the view is BORN with the flag already true, so
         /// `.onChange` alone would never see it change. Claiming from `.onAppear`
         /// too is what catches that case; mirrors `SetupController.focusNewID`.
-        @Published private(set) var nameFocusPending = false
+        private(set) var nameFocusPending = false
         /// True while a stay-silent capture is in progress (drives the spinner).
-        @Published private(set) var analyzing = false
-        @Published private(set) var lastError: String?
-        @Published private(set) var lastJSON: String?
-        @Published private(set) var floorReadout: String?
+        private(set) var analyzing = false
+        private(set) var lastError: String?
+        private(set) var lastJSON: String?
+        private(set) var floorReadout: String?
         /// Notch frequencies (Hz) the saved profile would filter — shown as markers.
-        @Published private(set) var detectedPeaks: [Double] = []
-        @Published private(set) var saved = false
+        private(set) var detectedPeaks: [Double] = []
+        private(set) var saved = false
         /// Whether the profile the last `save` wrote filters nothing — a clean mic
         /// at this threshold. Drives the confirmation copy; a legitimate result,
         /// not a failure.
-        @Published private(set) var savedPassThrough = false
+        private(set) var savedPassThrough = false
 
         /// Seconds of silence to buffer before characterizing.
         private static let captureSeconds: TimeInterval = 1.5
@@ -70,15 +71,15 @@
 
         /// Set by the controller; leaves the analyzer pane (`AppNavigation.goBack`).
         /// Leaving tears down the monitor via the view's `onDisappear`.
-        var onClose: (() -> Void)?
+        @ObservationIgnored var onClose: (() -> Void)?
 
-        private weak var session: CallSession?
-        private var timer: Timer?
-        private var captureWork: DispatchWorkItem?
-        private var analyzeAttempt = 0
+        @ObservationIgnored private weak var session: CallSession?
+        @ObservationIgnored private var timer: Timer?
+        @ObservationIgnored private var captureWork: DispatchWorkItem?
+        @ObservationIgnored private var analyzeAttempt = 0
         /// True while we hold a monitor retain, so `stop()` releases exactly once
         /// (and never under-releases if `start` failed before retaining).
-        private var holdsMonitor = false
+        @ObservationIgnored private var holdsMonitor = false
 
         func attach(session: CallSession) { self.session = session }
 

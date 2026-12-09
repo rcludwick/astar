@@ -23,9 +23,9 @@
     /// are starred from the call screen, where their targets are built.
     /// Mutations go through `CallSession`'s directory helpers and bump the
     /// shared `directoryRevision` so the call-screen dial menu / star re-read
-    /// the (non-`@Published`) store.
+    /// the (unobserved) store.
     struct FavoritesSettingsView: View {
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
         /// Shared with the call screen so its directory menu / star re-render after
         /// an add/delete/rename here. Also our own re-read trigger.
         @Binding var directoryRevision: Int
@@ -40,7 +40,7 @@
             .defaultLimitMinutes
 
         private var favorites: [NodeEntry] {
-            _ = directoryRevision  // re-read the (non-@Published) store on edits
+            _ = directoryRevision  // re-read the (unobserved) store on edits
             _ = session.directoryChangeCount  // and on stars toggled elsewhere
             return session.directoryFavorites()
         }
@@ -159,7 +159,7 @@
     private struct FavoriteRow: View {
         let entry: NodeEntry
         @Binding var directoryRevision: Int
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
         @State private var name: String
         /// The editable dial target (astar-6b83). Held in @State like `name` so
         /// the field is live while typing and only written through on commit.

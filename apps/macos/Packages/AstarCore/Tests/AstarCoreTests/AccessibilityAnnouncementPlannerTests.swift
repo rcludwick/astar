@@ -708,4 +708,43 @@ final class AccessibilityAnnouncementPlannerTests: XCTestCase {
             planner.bluetoothStatusChanged(to: .reconnecting, lastForcedStop: nil, now: statusNow),
             idleDrop)
     }
+
+    // MARK: - Bluetooth link-drop count
+
+    func testLinkDropsFirstDeliveryOnlyPrimes() {
+        let planner = AccessibilityAnnouncementPlanner()
+        XCTAssertEqual(
+            planner.bluetoothLinkDropsChanged(to: 3, lastForcedStop: nil, now: statusNow), [])
+    }
+
+    func testARiseInLinkDropsIsAQuietNotice() {
+        let planner = AccessibilityAnnouncementPlanner()
+        _ = planner.bluetoothLinkDropsChanged(to: 0, lastForcedStop: nil, now: statusNow)
+        XCTAssertEqual(
+            planner.bluetoothLinkDropsChanged(to: 1, lastForcedStop: nil, now: statusNow),
+            idleDrop)
+        XCTAssertEqual(
+            planner.bluetoothLinkDropsChanged(to: 1, lastForcedStop: nil, now: statusNow), [],
+            "the same count again is not a new drop")
+    }
+
+    func testTwoDropsInOneDeliverySpeakOnce() {
+        let planner = AccessibilityAnnouncementPlanner()
+        _ = planner.bluetoothLinkDropsChanged(to: 0, lastForcedStop: nil, now: statusNow)
+        XCTAssertEqual(
+            planner.bluetoothLinkDropsChanged(to: 2, lastForcedStop: nil, now: statusNow),
+            idleDrop)
+    }
+
+    func testKeyedLinkDropIsLeftToTheForcedReleaseChannel() {
+        let planner = AccessibilityAnnouncementPlanner()
+        _ = planner.bluetoothLinkDropsChanged(to: 0, lastForcedStop: nil, now: statusNow)
+        XCTAssertEqual(
+            planner.bluetoothLinkDropsChanged(
+                to: 1,
+                lastForcedStop: bleRelease(
+                    seq: 1, reason: .linkLost, at: statusNow.addingTimeInterval(-1)),
+                now: statusNow),
+            [])
+    }
 }

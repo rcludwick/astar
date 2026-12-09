@@ -5,6 +5,7 @@
 #if os(macOS)
     import AstarCore
     import CoreAudio
+    import Observation
     import SwiftUI
 
     /// Reactive, OS-backed source of truth for the available audio device names.
@@ -25,22 +26,23 @@
     /// listener. iOS gets an equivalent via `AVAudioSession.routeChangeNotification`
     /// in a follow-up.
     @MainActor
-    final class AudioDeviceMonitor: ObservableObject {
+    @Observable
+    final class AudioDeviceMonitor {
         /// Capture (input/mic) device names. Empty until the first enumeration lands.
-        @Published private(set) var inputs: [String] = []
+        private(set) var inputs: [String] = []
         /// Playback (output/speaker) device names.
-        @Published private(set) var outputs: [String] = []
+        private(set) var outputs: [String] = []
         /// Whether the SELECTED capture device can be opened right now.
         /// `nil` until the first probe, and while a call is up.
-        @Published private(set) var inputReadiness: DeviceReadiness?
+        private(set) var inputReadiness: DeviceReadiness?
         /// The same for the selected playback device.
-        @Published private(set) var outputReadiness: DeviceReadiness?
+        private(set) var outputReadiness: DeviceReadiness?
 
         /// Device names the readiness probe is asking about. Set by the view
         /// that owns the pickers; `nil` means "the system default".
-        private var probedInput: String??
-        private var probedOutput: String??
-        private var readinessTimer: Timer?
+        @ObservationIgnored private var probedInput: String??
+        @ObservationIgnored private var probedOutput: String??
+        @ObservationIgnored private var readinessTimer: Timer?
 
         /// How often the readiness probe runs while idle.
         ///
@@ -50,42 +52,43 @@
         /// it before someone dials.
         private static let readinessInterval: TimeInterval = 3
 
-        // `nonisolated(unsafe)` because `refresh()` runs off the main actor
-        // and reads it on `queue`. That code only calls `inputs()` and
-        // `outputs()`, plain FFI enumerations that are safe from any thread;
-        // everything else on the session is touched on the main actor. The
-        // property is a `let`, so there is no write to race with.
-        // `CallSession` cannot be `Sendable`, so this is the honest marking.
+        // `nonisolated(unsafe)` because `refresh()` is nonisolated and its
+        // closure captures `self`. The enumeration itself now goes through
+        // `source` (for the live source, `CoreAudioDeviceSource`, which reads
+        // the session's `inputs()`/`outputs()`, plain FFI enumerations safe
+        // from any thread); this property is only touched on the main actor.
+        // It is a `let`, so there is no write to race with. `CallSession`
+        // cannot be `Sendable`, so this is the honest marking.
         nonisolated(unsafe) private let session: CallSession
+        /// Where device lists, hotplug news and readiness come from.
+        private let source: AudioDeviceSource
         // Enumeration runs here, never on the main thread. The CoreAudio listener
         // block is also delivered on this queue.
         private let queue = DispatchQueue(
             label: "com.astar.audio-device-monitor", qos: .userInitiated)
-        private var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDevices,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain)
-        private var listenerBlock: AudioObjectPropertyListenerBlock?
+        /// Stops the hotplug listener when the monitor goes away.
+        @ObservationIgnored private var stopWatching: (() -> Void)?
 
-        init(session: CallSession) {
+        /// The live monitor: the session's own device lists, CoreAudio's
+        /// hotplug listener, and the CoreAudio readiness probe.
+        convenience init(session: CallSession) {
+            self.init(session: session, source: CoreAudioDeviceSource(session: session))
+        }
+
+        init(session: CallSession, source: AudioDeviceSource) {
             self.session = session
+            self.source = source
             // Initial population, off-main.
             refresh()
             // Re-enumerate whenever the system device list changes (hotplug).
-            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            stopWatching = source.watchDeviceList(on: queue) { [weak self] in
                 self?.refresh()
             }
-            listenerBlock = block
-            AudioObjectAddPropertyListenerBlock(
-                AudioObjectID(kAudioObjectSystemObject), &address, queue, block)
         }
 
         deinit {
             readinessTimer?.invalidate()
-            if let listenerBlock {
-                AudioObjectRemovePropertyListenerBlock(
-                    AudioObjectID(kAudioObjectSystemObject), &address, queue, listenerBlock)
-            }
+            stopWatching?()
         }
 
         /// Tell the monitor which devices to report readiness for, and start
@@ -126,10 +129,11 @@
             guard case .some(let wantIn) = probedInput, case .some(let wantOut) = probedOutput
             else { return }
             let ourPID = getpid()
+            let source = self.source
             queue.async { [weak self] in
                 guard let self else { return }
-                let ins = CoreAudioProbe.readiness(of: wantIn, input: true, ourPID: ourPID)
-                let outs = CoreAudioProbe.readiness(of: wantOut, input: false, ourPID: ourPID)
+                let ins = source.readiness(of: wantIn, input: true, ourPID: ourPID)
+                let outs = source.readiness(of: wantOut, input: false, ourPID: ourPID)
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     if self.inputReadiness != ins { self.inputReadiness = ins }
@@ -138,13 +142,14 @@
             }
         }
 
-        /// Re-enumerate devices off the main thread and publish any change on main.
-        /// Safe to call from any thread (the CoreAudio listener delivers on `queue`).
+        /// Re-enumerate devices off the main thread, through `source`, and
+        /// publish any change on main. Safe to call from any thread (the
+        /// source's hotplug watch delivers on `queue`). `source` is a `let` and
+        /// `Sendable`, so reading it on `queue` is safe.
         nonisolated func refresh() {
             queue.async { [weak self] in
                 guard let self else { return }
-                let ins = self.session.inputs()
-                let outs = self.session.outputs()
+                let (ins, outs) = self.source.devices()
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     if self.inputs != ins { self.inputs = ins }
@@ -159,6 +164,52 @@
                     }
                 }
             }
+        }
+    }
+
+    /// Where `AudioDeviceMonitor` gets its facts. Every method may be called
+    /// off the main thread.
+    protocol AudioDeviceSource: Sendable {
+        /// Capture and playback device names, in that order.
+        func devices() -> (inputs: [String], outputs: [String])
+        /// Call `onChange` on `queue` whenever the device list changes.
+        /// Returns what stops the watching.
+        func watchDeviceList(on queue: DispatchQueue, _ onChange: @escaping @Sendable () -> Void)
+            -> () -> Void
+        /// Whether the device named `want` (or the default) can be opened.
+        func readiness(of want: String?, input: Bool, ourPID: pid_t) -> DeviceReadiness
+    }
+
+    /// The real source: the session's enumeration, CoreAudio's hotplug
+    /// listener and `CoreAudioProbe`. Opens nothing.
+    final class CoreAudioDeviceSource: AudioDeviceSource, @unchecked Sendable {
+        // Read off the main actor; see `AudioDeviceMonitor.session`.
+        nonisolated(unsafe) private let session: CallSession
+
+        init(session: CallSession) { self.session = session }
+
+        func devices() -> (inputs: [String], outputs: [String]) {
+            (session.inputs(), session.outputs())
+        }
+
+        func watchDeviceList(on queue: DispatchQueue, _ onChange: @escaping @Sendable () -> Void)
+            -> () -> Void
+        {
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioHardwarePropertyDevices,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain)
+            let block: AudioObjectPropertyListenerBlock = { _, _ in onChange() }
+            AudioObjectAddPropertyListenerBlock(
+                AudioObjectID(kAudioObjectSystemObject), &address, queue, block)
+            return {
+                AudioObjectRemovePropertyListenerBlock(
+                    AudioObjectID(kAudioObjectSystemObject), &address, queue, block)
+            }
+        }
+
+        func readiness(of want: String?, input: Bool, ourPID: pid_t) -> DeviceReadiness {
+            CoreAudioProbe.readiness(of: want, input: input, ourPID: ourPID)
         }
     }
 #endif

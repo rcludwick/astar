@@ -21,10 +21,11 @@
     /// against a verified licence, which is a different credential with its own
     /// registration story. See `docs/design/dmr-networks.md`.
     struct DmrSettingsView: View {
-        @EnvironmentObject private var session: CallSession
-        @EnvironmentObject private var reflectors: ReflectorDirectory
+        @Environment(CallSession.self) private var session
+        @Environment(ReflectorDirectory.self) private var reflectors
 
         var body: some View {
+            @Bindable var session = session
             SettingsSection(.dmr) {
                 VStack(alignment: .leading, spacing: 4) {
                     SettingsField("DMR Radio ID") {
@@ -284,10 +285,10 @@
         Form {
             DmrSettingsView()
         }
-        .environmentObject(CallSession(station: NullStation()))
-        .environmentObject(SettingsDisclosure())
-        .environmentObject(ReflectorDirectory(storage: FileReflectorDirectoryStorage()))
-        .environmentObject(
+        .environment(CallSession(station: NullStation()))
+        .environment(SettingsDisclosure())
+        .environment(ReflectorDirectory(storage: FileReflectorDirectoryStorage()))
+        .environment(
             AllStarDirectory(
                 storage: FileReflectorDirectoryStorage(
                     feedFileName: "allstar.json", metadataFileName: "allstar-sync.json"

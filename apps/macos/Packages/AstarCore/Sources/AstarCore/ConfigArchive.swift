@@ -34,7 +34,7 @@ public enum ConfigSection: String, CaseIterable, Codable, Sendable {
         switch self {
         case .rigs: return "Audio configs"
         case .directory: return "Node directory"
-        case .settings: return "Audio and serial settings"
+        case .settings: return "Audio, serial and sign-in settings"
         case .callsign: return "Callsign and radio IDs"
         case .interface: return "Window and panel state"
         }
@@ -255,7 +255,9 @@ public struct ConfigArchive: Codable, Equatable {
 
     /// Prefix-driven rather than an enumerated list, so a preference added
     /// later is picked up without anyone remembering to update this file.
-    private static let settingsPrefixes = ["audio.", "m17.", "serial."]
+    /// `allstar.` holds the AllStarLink sign-in method (`AllStarSignIn`); the
+    /// account itself is in the Keychain and never reaches this file.
+    private static let settingsPrefixes = ["audio.", "m17.", "serial.", "allstar."]
     private static let interfacePrefixes = ["ui."]
 
     /// Anything whose key hints at a secret is refused even though credentials

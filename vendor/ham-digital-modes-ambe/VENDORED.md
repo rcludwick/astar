@@ -5,7 +5,7 @@ crate: a pure-Rust implementation of D-Star's AMBE 3600×2400 vocoder (2400 bit/
 of voice plus 1200 bit/s of forward error correction, 72-bit frames, 20 ms
 each), encoder and decoder. astar links it when the `dstar-soft-ambe` feature
 of `astar-codec` is on. Every shipped build turns that on (Rob, 2026-11-01): the
-macOS app, statically, through `bindings/swift/build-xcframework.sh`, and
+macOS app, statically, through `bindings/astar-station/build-xcframework.sh`, and
 astar-server's `release` set. A plain `cargo build` does not. It gives D-Star a
 software vocoder beside the ThumbDV / DVstick dongle; which one D-Star uses is
 the operator's choice in config, and the dongle stays the default choice.

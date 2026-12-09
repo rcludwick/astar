@@ -152,6 +152,24 @@ pub struct StationConfig {
     /// `None` = the live `AllStarLink` portal. Set only to point at a staging or
     /// stub portal (e.g. an offline test harness); not exposed across the C-ABI.
     pub portal_base: Option<String>,
+    /// Override for the ASL002 `AppAuth` API origin, the second sign-in the mint
+    /// pairs with the Web Transceiver mint. `None` = `portal_base` when that is
+    /// set (so a station aimed at a stub portal never reaches the live API),
+    /// else the live `https://api.allstarlink.org`. Tests only, like
+    /// `portal_base`; not exposed across the C-ABI.
+    pub appauth_base: Option<String>,
+    /// The `AppAuth` `client-id`: a `UUIDv4` the embedder generates once per
+    /// install and keeps (the macOS app in its preferences, `astar-server` in
+    /// its state directory). Not a credential: `AllStarLink` uses it only for
+    /// rate limiting. `None`, or anything not UUID-shaped, makes the station
+    /// generate one of its own at construction — a fallback that lasts only as
+    /// long as that station, so a long-lived embedder should persist its own.
+    pub app_client_id: Option<String>,
+    /// How the WT-shaped mint signs in: Web Transceiver then `AppAuth` (the
+    /// default, and the macOS app's), `AppAuth` then Web Transceiver
+    /// (`astar-server`'s default), or either one alone. A user setting: the C
+    /// ABI carries it as `IaxConfig.portal_auth`.
+    pub portal_auth: astar_asl3::PortalAuth,
     /// The station's codec negotiation policy (iax-31f7, iax-4348). Default
     /// `UlawOnly`. Three things at once, and they are deliberately one field:
     ///
@@ -189,6 +207,9 @@ impl Default for StationConfig {
             mode: OperatingMode::Wt,
             node: None,
             portal_base: None,
+            appauth_base: None,
+            app_client_id: None,
+            portal_auth: astar_asl3::PortalAuth::WtFirst,
             codec_policy: CodecPolicy::default(),
             vocoder_trust: astar_codec::vocoder_trust::VocoderTrust::default(),
         }

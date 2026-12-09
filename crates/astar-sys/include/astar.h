@@ -157,6 +157,30 @@
 #define IAX_BLE_LIVENESS_RSSI 1
 
 /**
+ * `IaxConfig.portal_auth`: the Web Transceiver token, falling back to
+ * `AppAuth`. The default (0).
+ */
+#define IAX_PORTAL_AUTH_WT_FIRST 0
+
+/**
+ * `IaxConfig.portal_auth`: `AppAuth`, falling back to the Web Transceiver
+ * token.
+ */
+#define IAX_PORTAL_AUTH_APPAUTH_FIRST 1
+
+/**
+ * `IaxConfig.portal_auth`: `AppAuth` alone; the Web Transceiver endpoints are
+ * never contacted.
+ */
+#define IAX_PORTAL_AUTH_APPAUTH_ONLY 2
+
+/**
+ * `IaxConfig.portal_auth`: the Web Transceiver token alone; `AppAuth` is never
+ * contacted.
+ */
+#define IAX_PORTAL_AUTH_WT_ONLY 3
+
+/**
  * Success.
  */
 #define IAX_OK 0
@@ -690,6 +714,13 @@ typedef enum {
 typedef struct IaxBleMachine IaxBleMachine;
 
 /**
+ * Opaque remote-keys machine for one button. Heap-allocated by
+ * [`iax_bleptt_remote_new`], freed by [`iax_bleptt_remote_free`].
+ * Single-threaded: drive it from one thread.
+ */
+typedef struct IaxRemoteKeys IaxRemoteKeys;
+
+/**
  * Opaque station handle. Heap-allocated by [`iax_station_new`], freed by
  * [`iax_station_free`]. The only cross-boundary heap object; treat it as a
  * pointer you must not dereference, copy-and-free twice, or use after free.
@@ -737,6 +768,22 @@ typedef struct {
    * maintainers; clients must not display it.
    */
   char verified[128];
+  /**
+   * True when the button carries a HID remote beside its PTT key.
+   */
+  bool has_remote_keys;
+  /**
+   * The `+` key's report byte; 0 when `has_remote_keys` is false.
+   */
+  uint8_t remote_volume_up;
+  /**
+   * The `-` key's report byte; 0 when absent.
+   */
+  uint8_t remote_volume_down;
+  /**
+   * The arrow keys' shared report byte; 0 when absent.
+   */
+  uint8_t remote_repeater;
 } IaxBleDevice;
 
 /**
@@ -923,6 +970,21 @@ typedef struct {
    * runtime setter; changing the policy means rebuilding the station.
    */
   const char *codec_policy;
+  /**
+   * The ASL002 `AppAuth` `client-id` (a hyphenated UUID), or NULL. Generate
+   * it once per install and pass the same one every time: `AllStarLink`
+   * rate-limits on it. Not a credential. NULL, empty or not UUID-shaped
+   * makes the station generate one that lasts only as long as the station.
+   */
+  const char *app_client_id;
+  /**
+   * How the station signs in to `AllStarLink` for a Web Transceiver-shaped
+   * dial: one of the `IAX_PORTAL_AUTH_*` values. 0
+   * ([`IAX_PORTAL_AUTH_WT_FIRST`]) is the default, so a zeroed struct keeps
+   * the Web Transceiver-then-`AppAuth` behaviour. Any other value fails
+   * construction ([`iax_station_new`] returns NULL).
+   */
+  int portal_auth;
 } IaxConfig;
 
 /**
@@ -1503,6 +1565,36 @@ int iax_bleptt_status(IaxBleMachine *h, IaxBleOutput *out);
 void iax_bleptt_free(IaxBleMachine *h);
 
 /**
+ * Create a remote-keys machine for row `device_index`, with the default
+ * timing. Returns NULL for an index past the end, a row without extra keys, or
+ * a caught panic. Release it with [`iax_bleptt_remote_free`].
+ */
+IaxRemoteKeys *iax_bleptt_remote_new(uintptr_t device_index);
+
+/**
+ * Feed one report byte at `now_ms` (a monotonic offset from any origin).
+ * Returns 0 for no action, 1 `VolumeUp`, 2 `VolumeDown`, 3 `RepeaterNext`,
+ * 4 `RepeaterPrevious`, [`IAX_ERR_NULL`] for a NULL `h`, or [`IAX_ERR_PANIC`].
+ */
+int iax_bleptt_remote_report(IaxRemoteKeys *h, uint8_t byte, uint64_t now_ms);
+
+/**
+ * Let time pass to `now_ms`. Returns the same codes as
+ * [`iax_bleptt_remote_report`].
+ */
+int iax_bleptt_remote_tick(IaxRemoteKeys *h, uint64_t now_ms);
+
+/**
+ * Forget any held key, for when the device goes away. NULL is a no-op.
+ */
+void iax_bleptt_remote_reset(IaxRemoteKeys *h);
+
+/**
+ * Free a machine from [`iax_bleptt_remote_new`]. NULL is a no-op.
+ */
+void iax_bleptt_remote_free(IaxRemoteKeys *h);
+
+/**
  * Create a station. Returns a non-NULL `IaxStation*` on success, or NULL if
  * `cfg` is NULL or a panic was caught. The returned handle must be released
  * with [`iax_station_free`]. The `cfg` pointer and its strings are borrowed
@@ -1846,6 +1938,15 @@ int iax_station_cancel_dtmf(IaxStation *st);
  * NULL handle, or [`IAX_ERR_PANIC`].
  */
 int iax_station_set_dtmf_mode(IaxStation *st, IaxDtmfMode mode);
+
+/**
+ * Change the station's `AllStarLink` sign-in method (one of the
+ * `IAX_PORTAL_AUTH_*` values) for the mints that follow; a call already up is
+ * untouched. Returns [`IAX_OK`], [`IAX_ERR_INVALID`] for any other value (the
+ * method in force is kept), [`IAX_ERR_NULL`] for a NULL handle, or
+ * [`IAX_ERR_PANIC`].
+ */
+int iax_station_set_portal_auth(IaxStation *st, int mode);
 
 /**
  * Set the input (TX/mic) gain multiplier (clamped `[0.0, 4.0]`).

@@ -3,7 +3,6 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
-import Combine
 import XCTest
 
 @testable import AstarCore
@@ -26,7 +25,6 @@ final class MemoryRecordingSettingsStore: RecordingSettingsStore {
 /// device, writes a file or leaves the process.
 final class CallSessionRecordingTests: XCTestCase {
     private var clock = Date(timeIntervalSince1970: 1_800_000_000)
-    private var cancellables = Set<AnyCancellable>()
 
     private func scratchDefaults() -> UserDefaults {
         let suite = "astar.tests.callrecording.\(UUID().uuidString)"
@@ -456,23 +454,33 @@ final class CallSessionRecordingTests: XCTestCase {
     func testElapsedPublishesOnlyOnChange() throws {
         let (session, fake, _) = try answeredAllStar2000()
         session.toggleRecording()
+        // Each poll runs under fresh registrations, so `published` holds the
+        // elapsed value after every poll that changed it, in order, and
+        // `recordingPublishes` counts the polls that changed `recording`:
+        // the same record the old `dropFirst()` sinks kept.
         var published: [Int] = []
-        session.$recordingElapsedSeconds.dropFirst().sink { published.append($0) }
-            .store(in: &cancellables)
         var recordingPublishes = 0
-        session.$recording.dropFirst().sink { _ in recordingPublishes += 1 }
-            .store(in: &cancellables)
+        func poll() {
+            var elapsedChanged = 0
+            recordingPublishes += observationReports(
+                of: { _ = session.recording },
+                during: {
+                    elapsedChanged = observationReports(
+                        of: { _ = session.recordingElapsedSeconds }, during: { session.poll() })
+                })
+            if elapsedChanged > 0 { published.append(session.recordingElapsedSeconds) }
+        }
         fake.recordStateValue = try RecordState.make(recording: true, elapsedMS: 1200)
         let readsBefore = fake.recordStateReads
 
-        session.poll()
+        poll()
         clock += 0.6
-        session.poll()
+        poll()
         XCTAssertEqual(fake.recordStateReads - readsBefore, 2)
         XCTAssertEqual(published, [1])
 
         clock += 0.1
-        session.poll()
+        poll()
         XCTAssertEqual(fake.recordStateReads - readsBefore, 2, "read at most every 0.5 s")
         XCTAssertEqual(recordingPublishes, 0)
     }

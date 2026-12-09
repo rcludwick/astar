@@ -22,9 +22,10 @@ Dock**. The change applies immediately and persists across launches.
 
 !!! info "Requirements"
 
-    Requires macOS **13 (Ventura) or later** (set in `apps/macos/project.yml`
-    and AstarCore's `Package.swift`; the status row uses macOS 13 SwiftUI APIs
-    such as `ViewThatFits`). Building from source requires full Xcode; see
+    Requires macOS **14 (Sonoma) or later** (set in `apps/macos/project.yml`
+    and AstarCore's `Package.swift`; the app's models use the Observation
+    framework, which needs macOS 14). The last release for macOS 13 is
+    0.1.27-beta. Building from source requires full Xcode; see
     [Build from source](../build/macos-app.md).
 
 ## Popover controls

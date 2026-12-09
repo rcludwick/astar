@@ -22,14 +22,15 @@
     /// Renders nothing until the controller reports a status (`chipText` is nil
     /// while `.disabled`) or when no device is attached.
     struct BluetoothPTTChip: View {
-        @EnvironmentObject private var session: CallSession
-        @EnvironmentObject private var bluetooth: BluetoothPTTController
+        @Environment(CallSession.self) private var session
+        @Environment(BluetoothPTTController.self) private var bluetooth
 
         var body: some View {
             if let device = bluetooth.device,
                 let text = BluetoothPTTPresentation.chipText(
                     status: bluetooth.status, signal: bluetooth.signal,
-                    shortName: device.namePrefix, transmitBlocked: session.transmitBlocked)
+                    shortName: device.namePrefix, transmitBlocked: session.transmitBlocked,
+                    pressRefused: bluetooth.pressRefused, pressDialed: bluetooth.pressDialed)
             {
                 Label {
                     Text(text)
@@ -49,7 +50,8 @@
                 .accessibilityValue(
                     BluetoothPTTPresentation.chipAccessibilityValue(
                         name: displayName(for: device), status: bluetooth.status,
-                        signal: bluetooth.signal, transmitBlocked: session.transmitBlocked))
+                        signal: bluetooth.signal, transmitBlocked: session.transmitBlocked,
+                        pressRefused: bluetooth.pressRefused, pressDialed: bluetooth.pressDialed))
             }
         }
 
@@ -57,22 +59,15 @@
         /// listen-only, receive-only network) or latched after a forced stop.
         private var pressedOffAir: Bool { bluetooth.rawPressed && !session.ptt }
 
-        /// `button.horizontal.top.press` is macOS 14+. On macOS 13, the app's
-        /// deployment target, `Image(systemName:)` draws nothing for it, which
-        /// would lose the glyph and the accent fill that makes a refused or
-        /// latched press visible. `button.programmable.square` exists on
-        /// macOS 13 and has a filled form too.
+        /// The filled form makes a refused or latched press visible.
         private var symbolName: String {
-            if #available(macOS 14, *) {
-                return pressedOffAir
-                    ? "button.horizontal.top.press.fill" : "button.horizontal.top.press"
-            }
-            return pressedOffAir ? "button.programmable.square.fill" : "button.programmable.square"
+            pressedOffAir ? "button.horizontal.top.press.fill" : "button.horizontal.top.press"
         }
 
         private var toneColor: Color {
             switch BluetoothPTTPresentation.chipTone(
-                status: bluetooth.status, transmitBlocked: session.transmitBlocked)
+                status: bluetooth.status, transmitBlocked: session.transmitBlocked,
+                pressRefused: bluetooth.pressRefused, pressDialed: bluetooth.pressDialed)
             {
             case .ready: return .green
             case .secondary: return .secondary

@@ -3,7 +3,6 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
-import Combine
 import XCTest
 
 @testable import AstarCore
@@ -231,11 +230,19 @@ final class CallSessionPTTSourcesTests: XCTestCase {
 
     func testForcedStopPublishedOncePerSeq() throws {
         let (session, fake, _) = answered()
+        // Each poll runs under a fresh registration, so the list holds one
+        // entry per poll that changed `lastForcedStop`, in order: the same
+        // record the old `$lastForcedStop.dropFirst()` sink kept.
         var published: [PTTForcedStop?] = []
-        let subscription = session.$lastForcedStop.dropFirst().sink { published.append($0) }
-        defer { subscription.cancel() }
+        func poll() {
+            if observationReports(of: { _ = session.lastForcedStop }, during: { session.poll() })
+                > 0
+            {
+                published.append(session.lastForcedStop)
+            }
+        }
 
-        session.poll()  // seq 0: nothing has been forced
+        poll()  // seq 0: nothing has been forced
         XCTAssertNil(session.lastForcedStop)
         XCTAssertEqual(published.count, 0)
 
@@ -243,8 +250,8 @@ final class CallSessionPTTSourcesTests: XCTestCase {
         fake.snapshotToReturn.pttForcedSources = [.serial, .vox]
         fake.snapshotToReturn.pttForcedReason = .txTimeout
         fake.snapshotToReturn.pttTxTimeoutMS = 180_000
-        session.poll()
-        session.poll()  // same seq: must not publish again
+        poll()
+        poll()  // same seq: must not publish again
 
         XCTAssertEqual(published.count, 1)
         let first = try XCTUnwrap(session.lastForcedStop)
@@ -256,7 +263,7 @@ final class CallSessionPTTSourcesTests: XCTestCase {
         fake.snapshotToReturn.pttForcedSeq = 2
         fake.snapshotToReturn.pttForcedSources = [.bluetooth]
         fake.snapshotToReturn.pttForcedReason = .leaseExpired
-        session.poll()
+        poll()
 
         XCTAssertEqual(published.count, 2)
         let second = try XCTUnwrap(session.lastForcedStop)
@@ -288,11 +295,7 @@ final class CallSessionPTTSourcesTests: XCTestCase {
         fake.snapshotToReturn.pttForcedSeq = 3
         fake.snapshotToReturn.pttForcedReason = .txTimeout
         session.poll()  // settle
-        var fired = 0
-        let subscription = session.objectWillChange.sink { _ in fired += 1 }
-        defer { subscription.cancel() }
-
-        session.poll()
+        let fired = sessionReports(session) { session.poll() }
 
         XCTAssertEqual(fired, 0, "a 20 Hz poll with nothing new must not re-render")
     }

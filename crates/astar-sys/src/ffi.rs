@@ -19,9 +19,9 @@ use astar_station::LinkMode;
 use astar_station::{
     AnswerPolicy, CallMode, CallStatus, CodecPolicy, DtmfMode, ForcedReason, HeardEntry,
     InboundConfig, IncomingAuthPolicy, IncomingCallPolicy, Layout, MIN_PACKET_LOG_BYTES,
-    MonitorState, NodeConfig, OperatingMode, PacketLogConfig, PortalCredentials, PttSnapshot,
-    PttSource, RecordRequest, RegisterConfig, Station, StationConfig, StationError, StationEvent,
-    VocoderEnrolment, VocoderTrust, VoiceFormat, WgConfigError, WgLinkConfig,
+    MonitorState, NodeConfig, OperatingMode, PacketLogConfig, PortalAuth, PortalCredentials,
+    PttSnapshot, PttSource, RecordRequest, RegisterConfig, Station, StationConfig, StationError,
+    StationEvent, VocoderEnrolment, VocoderTrust, VoiceFormat, WgConfigError, WgLinkConfig,
 };
 
 // ---------------------------------------------------------------------------
@@ -212,6 +212,41 @@ pub struct IaxConfig {
     /// by this policy when the engine is built, so there is deliberately no
     /// runtime setter; changing the policy means rebuilding the station.
     pub codec_policy: *const c_char,
+    /// The ASL002 `AppAuth` `client-id` (a hyphenated UUID), or NULL. Generate
+    /// it once per install and pass the same one every time: `AllStarLink`
+    /// rate-limits on it. Not a credential. NULL, empty or not UUID-shaped
+    /// makes the station generate one that lasts only as long as the station.
+    pub app_client_id: *const c_char,
+    /// How the station signs in to `AllStarLink` for a Web Transceiver-shaped
+    /// dial: one of the `IAX_PORTAL_AUTH_*` values. 0
+    /// ([`IAX_PORTAL_AUTH_WT_FIRST`]) is the default, so a zeroed struct keeps
+    /// the Web Transceiver-then-`AppAuth` behaviour. Any other value fails
+    /// construction ([`iax_station_new`] returns NULL).
+    pub portal_auth: c_int,
+}
+
+/// `IaxConfig.portal_auth`: the Web Transceiver token, falling back to
+/// `AppAuth`. The default (0).
+pub const IAX_PORTAL_AUTH_WT_FIRST: c_int = 0;
+/// `IaxConfig.portal_auth`: `AppAuth`, falling back to the Web Transceiver
+/// token.
+pub const IAX_PORTAL_AUTH_APPAUTH_FIRST: c_int = 1;
+/// `IaxConfig.portal_auth`: `AppAuth` alone; the Web Transceiver endpoints are
+/// never contacted.
+pub const IAX_PORTAL_AUTH_APPAUTH_ONLY: c_int = 2;
+/// `IaxConfig.portal_auth`: the Web Transceiver token alone; `AppAuth` is never
+/// contacted.
+pub const IAX_PORTAL_AUTH_WT_ONLY: c_int = 3;
+
+/// The [`PortalAuth`] an `IaxConfig.portal_auth` value names, or `None`.
+fn portal_auth_from_c(v: c_int) -> Option<PortalAuth> {
+    match v {
+        IAX_PORTAL_AUTH_WT_FIRST => Some(PortalAuth::WtFirst),
+        IAX_PORTAL_AUTH_APPAUTH_FIRST => Some(PortalAuth::AppAuthFirst),
+        IAX_PORTAL_AUTH_APPAUTH_ONLY => Some(PortalAuth::AppAuthOnly),
+        IAX_PORTAL_AUTH_WT_ONLY => Some(PortalAuth::WtOnly),
+        _ => None,
+    }
 }
 
 /// Top-level operating mode. Mirrors `astar_station::OperatingMode`.
@@ -1016,12 +1051,19 @@ pub unsafe extern "C" fn iax_station_new(cfg: *const IaxConfig) -> *mut IaxStati
                 Err(_) => return std::ptr::null_mut(),
             },
         };
+        // The sign-in method: an unknown value fails construction, like an
+        // unknown codec policy, rather than silently defaulting.
+        let Some(portal_auth) = portal_auth_from_c(cfg.portal_auth) else {
+            return std::ptr::null_mut();
+        };
         let sc = StationConfig {
             input: unsafe { opt_str(cfg.input) },
             output: unsafe { opt_str(cfg.output) },
             portal,
             secret: unsafe { opt_str(cfg.secret) }.unwrap_or_else(|| "allstar".to_string()),
             codec_policy,
+            app_client_id: unsafe { opt_str(cfg.app_client_id) },
+            portal_auth,
             ..StationConfig::default()
         };
         Box::into_raw(Box::new(IaxStation::wrap(Station::new(sc))))
@@ -1892,6 +1934,27 @@ pub unsafe extern "C" fn iax_station_set_dtmf_mode(
     catch_unwind(AssertUnwindSafe(|| {
         station.inner.set_dtmf_mode(dtmf_mode_from_ffi(mode));
         IAX_OK
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// Change the station's `AllStarLink` sign-in method (one of the
+/// `IAX_PORTAL_AUTH_*` values) for the mints that follow; a call already up is
+/// untouched. Returns [`IAX_OK`], [`IAX_ERR_INVALID`] for any other value (the
+/// method in force is kept), [`IAX_ERR_NULL`] for a NULL handle, or
+/// [`IAX_ERR_PANIC`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_station_set_portal_auth(st: *mut IaxStation, mode: c_int) -> c_int {
+    if st.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let station = unsafe { &*st };
+    catch_unwind(AssertUnwindSafe(|| match portal_auth_from_c(mode) {
+        Some(m) => {
+            station.inner.set_portal_auth(m);
+            IAX_OK
+        }
+        None => IAX_ERR_INVALID,
     }))
     .unwrap_or(IAX_ERR_PANIC)
 }
@@ -5405,6 +5468,8 @@ mod dstar_vocoder_tests {
             portal_node: std::ptr::null(),
             secret: std::ptr::null(),
             codec_policy: std::ptr::null(),
+            app_client_id: std::ptr::null(),
+            portal_auth: 0,
         };
         let st = unsafe { iax_station_new(std::ptr::from_ref(&cfg)) };
         assert!(!st.is_null());
@@ -5440,6 +5505,8 @@ mod dstar_vocoder_tests {
             portal_node: std::ptr::null(),
             secret: std::ptr::null(),
             codec_policy: std::ptr::null(),
+            app_client_id: std::ptr::null(),
+            portal_auth: 0,
         };
         let st = unsafe { iax_station_new(std::ptr::from_ref(&cfg)) };
         assert!(!st.is_null());
@@ -6082,6 +6149,8 @@ mod nxdn_tests {
             portal_node: ptr::null(),
             secret: ptr::null(),
             codec_policy: ptr::null(),
+            app_client_id: ptr::null(),
+            portal_auth: 0,
         };
         let st = unsafe { iax_station_new(std::ptr::from_ref(&cfg)) };
         assert!(!st.is_null());
@@ -6533,6 +6602,8 @@ mod p25_tests {
             portal_node: ptr::null(),
             secret: ptr::null(),
             codec_policy: ptr::null(),
+            app_client_id: ptr::null(),
+            portal_auth: 0,
         };
         let st = unsafe { iax_station_new(std::ptr::from_ref(&cfg)) };
         assert!(!st.is_null());
@@ -7113,6 +7184,8 @@ mod dmr_tests {
             portal_node: ptr::null(),
             secret: ptr::null(),
             codec_policy: ptr::null(),
+            app_client_id: ptr::null(),
+            portal_auth: 0,
         };
         let st = unsafe { iax_station_new(std::ptr::from_ref(&cfg)) };
         assert!(!st.is_null());
@@ -7586,6 +7659,8 @@ mod packet_log_tests {
             portal_node: ptr::null(),
             secret: ptr::null(),
             codec_policy: ptr::null(),
+            app_client_id: ptr::null(),
+            portal_auth: 0,
         };
         let st = unsafe { iax_station_new(std::ptr::from_ref(&cfg)) };
         assert!(!st.is_null());
@@ -7742,6 +7817,8 @@ mod sstv_tests {
             portal_node: ptr::null(),
             secret: ptr::null(),
             codec_policy: ptr::null(),
+            app_client_id: ptr::null(),
+            portal_auth: 0,
         };
         let st = unsafe { iax_station_new(std::ptr::from_ref(&cfg)) };
         assert!(!st.is_null());
@@ -7926,6 +8003,8 @@ mod stopped_device_tests {
             portal_node: ptr::null(),
             secret: ptr::null(),
             codec_policy: ptr::null(),
+            app_client_id: ptr::null(),
+            portal_auth: 0,
         };
         let st = unsafe { iax_station_new(std::ptr::from_ref(&cfg)) };
         assert!(!st.is_null());

@@ -32,7 +32,7 @@
 #              picture functions) and a `[[test]]` requiring it; anything
 #              else there naming it, `default` included, fails. Neither the
 #              justfile's xcframework recipe nor
-#              bindings/swift/build-xcframework.sh names it.
+#              bindings/astar-station/build-xcframework.sh names it.
 # [recipes]    A feature can also be asked for on a cargo command line, which
 #              no manifest shows. So `sstv-tx` appears, outside `#` comments,
 #              in no build recipe: the justfile, .gitlab-ci.yml, and the
@@ -117,7 +117,7 @@ if [ "${1:-}" = "--self-test" ]; then
     t="$(mktemp -d "$tmp/t.XXXXXX")"
     mkdir -p "$t/vendor/sstv" "$t/crates/astar-sstv/src" "$t/crates/astar-station" \
       "$t/crates/astar-netrec" "$t/crates/astar-nodebench" "$t/crates/astar-server" \
-      "$t/crates/astar-sys" "$t/bindings/swift"
+      "$t/crates/astar-sys" "$t/bindings/astar-station"
     cat > "$t/Cargo.toml" <<'TOML'
 [workspace]
 members = ["crates/*"]
@@ -220,7 +220,7 @@ TOML
     cat > "$t/justfile" <<'JUST'
 # The sstv-tx feature is the bench's alone (a comment may name it).
 xcframework:
-    ./bindings/swift/build-xcframework.sh
+    ./bindings/astar-station/build-xcframework.sh
     ./bindings/swift-serial/build-xcframework.sh
 
 bench:
@@ -239,7 +239,7 @@ server-release target="x86_64-unknown-linux-musl":
     cargo zigbuild --release -p astar-server --no-default-features --features release --target {{target}}
 JUST
     printf '#!/usr/bin/env bash\ncodec_features=(--features codec2-static)\ncargo build -p astar-sys "${codec_features[@]}"\n' \
-      > "$t/bindings/swift/build-xcframework.sh"
+      > "$t/bindings/astar-station/build-xcframework.sh"
     mkdir -p "$t/bindings/swift-serial" "$t/deploy" "$t/.github/workflows" "$t/apps/macos/Tools"
     printf '#!/usr/bin/env bash\ncargo build -p astar-serial-sys\n' \
       > "$t/bindings/swift-serial/build-xcframework.sh"
@@ -377,10 +377,10 @@ sstv = { workspace = true }'
   swap "$t/crates/astar-netrec/Cargo.toml" 'features = ["sstv"] }' 'features = ["sstv", "sstv-tx"] }'
   expect fail "astar-netrec turning sstv-tx on" "$t" "[sstv-tx]"
   t=$(clean)
-  swap "$t/justfile" '    ./bindings/swift/build-xcframework.sh' '    ASTAR_FEATURES=sstv-tx ./bindings/swift/build-xcframework.sh'
+  swap "$t/justfile" '    ./bindings/astar-station/build-xcframework.sh' '    ASTAR_FEATURES=sstv-tx ./bindings/astar-station/build-xcframework.sh'
   expect fail "sstv-tx in the xcframework recipe" "$t" "[sstv-tx]"
   t=$(clean)
-  swap "$t/bindings/swift/build-xcframework.sh" '--features codec2-static' '--features codec2-static,astar-station/sstv-tx'
+  swap "$t/bindings/astar-station/build-xcframework.sh" '--features codec2-static' '--features codec2-static,astar-station/sstv-tx'
   expect fail "sstv-tx in build-xcframework.sh" "$t" "[sstv-tx]"
   t=$(clean)
   swap "$t/crates/astar-sys/Cargo.toml" 'default = ["dstar", "sstv"]' 'default = ["dstar", "sstv", "sstv-tx"]'
@@ -466,13 +466,13 @@ astar-station = { path = "../astar-station", features = ["sstv-tx"] }
   swap "$t/.gitlab-ci.yml" '    - cargo build --release -p astar-server --locked' '    - cargo build --release --workspace --locked'
   expect fail "the gitlab server job building the workspace" "$t" "[workspace]"
   t=$(clean)
-  swap "$t/bindings/swift/build-xcframework.sh" 'cargo build -p astar-sys' 'cargo build --workspace'
+  swap "$t/bindings/astar-station/build-xcframework.sh" 'cargo build -p astar-sys' 'cargo build --workspace'
   expect fail "build-xcframework.sh building the workspace" "$t" "[workspace]"
   t=$(clean)
-  swap "$t/bindings/swift/build-xcframework.sh" 'codec_features=(--features codec2-static)' 'codec_features=("--workspace" --features codec2-static)'
+  swap "$t/bindings/astar-station/build-xcframework.sh" 'codec_features=(--features codec2-static)' 'codec_features=("--workspace" --features codec2-static)'
   expect fail "build-xcframework.sh's feature array with --workspace" "$t" "[workspace]"
   t=$(clean)
-  swap "$t/bindings/swift/build-xcframework.sh" 'codec_features=(--features codec2-static)' 'codec_features=(--all --features codec2-static)'
+  swap "$t/bindings/astar-station/build-xcframework.sh" 'codec_features=(--features codec2-static)' 'codec_features=(--all --features codec2-static)'
   expect fail "build-xcframework.sh's feature array with --all" "$t" "[workspace]"
   t=$(clean)
   swap "$t/apps/macos/Tools/make-dmg.sh" 'xcodebuild -scheme astar' 'cargo build --workspace --release'
@@ -485,22 +485,22 @@ astar-station = { path = "../astar-station", features = ["sstv-tx"] }
   expect pass "a recipe that ships nothing building the workspace" "$t"
 
   t=$(clean)
-  swap "$t/bindings/swift/build-xcframework.sh" 'codec_features=(--features codec2-static)' 'codec_features=(--features codec2-static)
+  swap "$t/bindings/astar-station/build-xcframework.sh" 'codec_features=(--features codec2-static)' 'codec_features=(--features codec2-static)
 codec_features+=(--features sstv-tx)'
   expect fail "build-xcframework.sh adding sstv-tx to its feature array" "$t" "[sstv-tx]"
   t=$(clean)
-  swap "$t/bindings/swift/build-xcframework.sh" 'codec_features=(--features codec2-static)' 'codec_features=(--features astar-station/sstv-tx)'
+  swap "$t/bindings/astar-station/build-xcframework.sh" 'codec_features=(--features codec2-static)' 'codec_features=(--features astar-station/sstv-tx)'
   expect fail "build-xcframework.sh's feature array naming astar-station/sstv-tx" "$t" "[recipes]"
 
   # [all-features]
   t=$(clean)
-  swap "$t/bindings/swift/build-xcframework.sh" 'codec_features=(--features codec2-static)' 'codec_features=(--all-features)'
+  swap "$t/bindings/astar-station/build-xcframework.sh" 'codec_features=(--features codec2-static)' 'codec_features=(--all-features)'
   expect fail "build-xcframework.sh's feature array with --all-features" "$t" "[all-features]"
   t=$(clean)
-  swap "$t/bindings/swift/build-xcframework.sh" 'codec_features=(--features codec2-static)' 'codec_features=("--all-features")'
+  swap "$t/bindings/astar-station/build-xcframework.sh" 'codec_features=(--features codec2-static)' 'codec_features=("--all-features")'
   expect fail "build-xcframework.sh's feature array with a quoted --all-features" "$t" "[all-features]"
   t=$(clean)
-  swap "$t/bindings/swift/build-xcframework.sh" 'codec_features=(--features codec2-static)' 'codec_features=(--features codec2-static)  # never --all-features'
+  swap "$t/bindings/astar-station/build-xcframework.sh" 'codec_features=(--features codec2-static)' 'codec_features=(--features codec2-static)  # never --all-features'
   expect pass "--all-features in a comment" "$t"
   t=$(clean)
   swap "$t/justfile" 'cargo zigbuild --release -p astar-server --no-default-features --features release' 'cargo zigbuild --release -p astar-server --all-features'
@@ -772,7 +772,7 @@ if os.path.exists(justfile):
             recipe.append(line)
     if any("sstv-tx" in l for l in recipe):
         bad("[sstv-tx]", justfile, "the xcframework recipe names sstv-tx")
-script = os.path.join(root, "bindings", "swift", "build-xcframework.sh")
+script = os.path.join(root, "bindings", "astar-station", "build-xcframework.sh")
 if os.path.exists(script) and "sstv-tx" in open(script, encoding="utf-8").read():
     bad("[sstv-tx]", script, "names sstv-tx; the app's engine never sends pictures")
 
@@ -895,7 +895,7 @@ for path, name in shipped:
             bad("[all-features]", path,
                 f"line {i}: {name!r} feeds a shipped artifact and may not use --all-features")
 shipped_files = [os.path.join(root, *p) for p in (
-    ("bindings", "swift", "build-xcframework.sh"),
+    ("bindings", "astar-station", "build-xcframework.sh"),
     ("bindings", "swift-serial", "build-xcframework.sh"),
     ("apps", "macos", "Tools", "build.sh"),
     ("apps", "macos", "Tools", "make-dmg.sh"),

@@ -3,8 +3,8 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
-import Combine
 import Foundation
+import Observation
 import os
 
 /// A button the transport has seen, for the setup list.
@@ -64,7 +64,8 @@ public struct BluetoothForcedRelease: Equatable, Sendable {
 /// - Its own 250 ms ticker drives renewals and probes, so pausing the session's
 ///   poll cannot let the engine lease lapse.
 @MainActor
-public final class BluetoothPTTController: ObservableObject, BLECentralDelegate {
+@Observable
+public final class BluetoothPTTController: BLECentralDelegate {
     /// How long a user-started search scans before it gives up.
     static let searchWindowMS: UInt64 = 30_000
     /// During setup, how long the only unit in range must stay the only one
@@ -75,28 +76,40 @@ public final class BluetoothPTTController: ObservableObject, BLECentralDelegate 
     private static let linkedStatuses: Set<BLELinkStatus> = [.ready, .needsConfirm, .releaseToArm]
     nonisolated static let logger = Logger(subsystem: "com.aj7hr.astar", category: "bluetooth-ptt")
 
-    @Published public private(set) var spec: BluetoothPTTSpec?
-    @Published public private(set) var status: BLELinkStatus = .disabled
-    @Published public private(set) var signal: BLESignalBand?
-    @Published public private(set) var lastRSSI: Int16?
+    public private(set) var spec: BluetoothPTTSpec?
+    public private(set) var status: BLELinkStatus = .disabled
+    public private(set) var signal: BLESignalBand?
+    public private(set) var lastRSSI: Int16?
     /// The last live notify was a press, whatever the gates said. This drives
     /// the self-test and the chip's accent fill for a refused press.
-    @Published public private(set) var rawPressed = false
+    public private(set) var rawPressed = false
     /// Subscribed on a live epoch. While true the app keeps polling, so the
     /// tint and the talk timer stay live.
-    @Published public private(set) var isLinked = false
+    public private(set) var isLinked = false
     /// Attached, but no unit of this model is confirmed on this Mac.
-    @Published public private(set) var needsSetup = false
-    @Published public private(set) var awaitingConfirmation = false
+    public private(set) var needsSetup = false
+    public private(set) var awaitingConfirmation = false
     /// A 30 s user-started scan is running.
-    @Published public private(set) var isSearching = false
-    @Published public private(set) var discovered: [BLEDiscoveredButton] = []
-    @Published public private(set) var connected: BLEDiscoveredButton?
+    public private(set) var isSearching = false
+    public private(set) var discovered: [BLEDiscoveredButton] = []
+    public private(set) var connected: BLEDiscoveredButton?
     /// The name of a lookalike that lacks the button's service.
-    @Published public private(set) var rejectedName: String?
-    @Published public private(set) var lastForcedStop: BluetoothForcedRelease?
+    public private(set) var rejectedName: String?
+    public private(set) var lastForcedStop: BluetoothForcedRelease?
+    /// The call refused the last press (no answered call, listen-only, or a
+    /// receive-only network), so the release-to-arm wait is the call's doing,
+    /// not the link's. Cleared as soon as the status leaves `.releaseToArm`.
+    public private(set) var pressRefused = false
+    /// The last press found no call and started a dial instead of keying.
+    /// Cleared, like `pressRefused`, when the status leaves `.releaseToArm`.
+    public private(set) var pressDialed = false
+    /// How many times the link has dropped: a move from a linked status to
+    /// `.reconnecting`. VoiceOver speaks a drop, and a count cannot be lost
+    /// the way a status can, when the drop and the next status change (the
+    /// adapter going off, say) land before anything reads `status`.
+    public private(set) var linkDrops = 0
     /// Set by a confirming press; it drives "Confirmed on this Mac".
-    @Published public private(set) var justConfirmed = false
+    public private(set) var justConfirmed = false
 
     /// The device-table row for the attached spec.
     public var device: BLEButtonDevice? {
@@ -110,7 +123,7 @@ public final class BluetoothPTTController: ObservableObject, BLECentralDelegate 
 
     /// Where a malformed payload's hex goes, once per connection. The default
     /// is the unified log; tests capture it.
-    var diagnosticLog: (String) -> Void = { message in
+    @ObservationIgnored var diagnosticLog: (String) -> Void = { message in
         BluetoothPTTController.logger.notice("\(message, privacy: .public)")
     }
 
@@ -119,33 +132,36 @@ public final class BluetoothPTTController: ObservableObject, BLECentralDelegate 
     private let ticker: BluetoothPTTTicker
     private let clockMS: () -> UInt64
 
-    private var central: BLECentralDriving?
-    private var machine: BLEButtonMachine?
-    private weak var session: BluetoothPTTSink?
-    private var enabled = false
-    private var sleeping = false
-    private var adapterState: BLEAdapterState?
-    private var peripheralID: UUID?
-    private var liveEpoch: UInt32 = 0
-    private var scanning = false
-    private var searchDeadlineMS: UInt64?
-    private var rejected: Set<UUID> = []
-    private var names: [UUID: String] = [:]
-    private var forcedSeq = 0
-    private var malformedLoggedEpoch: UInt32?
+    @ObservationIgnored private var central: BLECentralDriving?
+    /// Whether the central exists yet. It is built only once the button is
+    /// really in use, and that is when macOS asks for Bluetooth permission.
+    public var hasCentral: Bool { central != nil }
+    @ObservationIgnored private var machine: BLEButtonMachine?
+    @ObservationIgnored private weak var session: BluetoothPTTSink?
+    @ObservationIgnored private var enabled = false
+    @ObservationIgnored private var sleeping = false
+    @ObservationIgnored private var adapterState: BLEAdapterState?
+    @ObservationIgnored private var peripheralID: UUID?
+    @ObservationIgnored private var liveEpoch: UInt32 = 0
+    @ObservationIgnored private var scanning = false
+    @ObservationIgnored private var searchDeadlineMS: UInt64?
+    @ObservationIgnored private var rejected: Set<UUID> = []
+    @ObservationIgnored private var names: [UUID: String] = [:]
+    @ObservationIgnored private var forcedSeq = 0
+    @ObservationIgnored private var malformedLoggedEpoch: UInt32?
     /// When the live link subscribed. A setup press confirms only once the
     /// settle window has passed since then, so a "current state" notify on
     /// CCCD enable can never confirm a unit nobody pressed.
-    private var subscribedAtMS: UInt64?
+    @ObservationIgnored private var subscribedAtMS: UInt64?
     /// Setup: when the one unit discovered so far was first seen.
-    private var soleUnitSinceMS: UInt64?
+    @ObservationIgnored private var soleUnitSinceMS: UInt64?
     /// Setup: the live link was made automatically (the only unit found),
     /// not chosen by Rob, so a second unit appearing drops it.
-    private var setupAutoLinked = false
+    @ObservationIgnored private var setupAutoLinked = false
     /// The machine's output for the last event fed from outside `apply`.
     /// Internal so the scenario replay can compare the machine's commands
     /// and `pressed` with the shared traces through the controller itself.
-    private(set) var lastOutput: BLEMachineOutput?
+    @ObservationIgnored private(set) var lastOutput: BLEMachineOutput?
 
     /// `centralFactory` is called at most once, and only when the feature is
     /// really in use. That is what keeps the Bluetooth permission prompt away
@@ -441,7 +457,9 @@ public final class BluetoothPTTController: ObservableObject, BLECentralDelegate 
             break
         case .press:
             let outcome = session?.bluetoothPTT(.press) ?? .refused
-            // Refused or lost: latch, so the button must be released before
+            pressRefused = outcome == .refused
+            pressDialed = outcome == .dialed
+            // Refused, dialed or lost: latch, so the button must be released before
             // it can key, matching the arbiter's own latch.
             if outcome != .accepted { feed(.leaseLost) }
         case .release(let reason):
@@ -462,7 +480,10 @@ public final class BluetoothPTTController: ObservableObject, BLECentralDelegate 
     }
 
     private func publish(_ out: BLEMachineOutput) {
+        if out.status == .reconnecting, Self.linkedStatuses.contains(status) { linkDrops += 1 }
         if status != out.status { status = out.status }
+        if out.status != .releaseToArm, pressRefused { pressRefused = false }
+        if out.status != .releaseToArm, pressDialed { pressDialed = false }
         if signal != out.signal { signal = out.signal }
         if lastRSSI != out.lastRSSI { lastRSSI = out.lastRSSI }
         if rawPressed != out.rawPressed { rawPressed = out.rawPressed }

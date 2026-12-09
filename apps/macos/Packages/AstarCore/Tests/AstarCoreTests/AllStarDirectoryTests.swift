@@ -94,6 +94,33 @@ final class AllStarDirectoryTests: XCTestCase {
         XCTAssertNotNil(dir.lastSyncError)
     }
 
+    /// The app keeps `session.allstarIndex` in step with the directory by
+    /// watching `index` (it was a `$index` subscription). A sync that brings
+    /// new nodes must reach such a watcher, with the new index.
+    @MainActor
+    func testASyncedIndexReachesAWatcher() async throws {
+        let storage = FakeReflectorDirectoryStorage(cache: Self.feedData(nodes: ["2002"]))
+        let fetcher = FakeReflectorFeedFetcher(responses: [
+            .payload(
+                data: Self.feedData(nodes: ["2002", "2003", "2004"]), etag: nil, lastModified: nil)
+        ])
+        let dir = makeDirectory(storage: storage, fetcher: fetcher)
+        var seen: [Int] = []
+        let delivered = expectation(description: "the new index is delivered")
+        let token = watch(initial: false) {
+            dir.index
+        } onChange: { index in
+            seen.append(index.count)
+            delivered.fulfill()
+        }
+
+        _ = try await dir.sync()
+        await fulfillment(of: [delivered], timeout: 1)
+
+        XCTAssertEqual(seen, [3])
+        withExtendedLifetime(token) {}
+    }
+
     func testNotModifiedKeepsTheIndex() async throws {
         let storage = FakeReflectorDirectoryStorage(cache: Self.feedData(nodes: ["2002", "2003"]))
         let fetcher = FakeReflectorFeedFetcher(responses: [.notModified])

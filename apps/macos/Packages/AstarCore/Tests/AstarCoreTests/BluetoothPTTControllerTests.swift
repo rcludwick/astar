@@ -23,7 +23,10 @@ private final class Rig {
     var logged: [String] = []
 
     /// `test` owns the scratch defaults suite and removes it in its teardown.
+    private let test: XCTestCase
+
     init(_ test: XCTestCase, confirmed: [UUID] = [], answered: Bool = true) {
+        self.test = test
         defaults = bluetoothScratchDefaults(cleanup: test)
         store = UserDefaultsBluetoothPTTLocalStore(defaults)
         for id in confirmed {
@@ -38,7 +41,7 @@ private final class Rig {
             ? answeredSnapshot()
             : CallSnapshot(
                 status: .idle, ptt: false, remotePTT: false, txDB: -60, rxDB: -60, rttMS: nil)
-        session = hermeticSession(station, defaults: defaults)
+        session = hermeticSession(station, defaults: defaults, hasCredentials: true)
         session.poll()
         let factory = self.factory
         let clock = self.clock
@@ -63,6 +66,14 @@ private final class Rig {
         central.linkUp(BLETestFixtures.unitA, epoch: 1)
         clock.ms += 1_000
         central.notify(BLETestFixtures.unitA, epoch: 1, [0x01])
+    }
+
+    /// An M600 remote-keys controller on this rig's session, so a press with
+    /// no call takes the app's dial path. Its HID reader is a fake.
+    func attachRemoteKeys() -> RemoteKeysRig {
+        let remote = RemoteKeysRig(test, session: session, station: station, defaults: defaults)
+        remote.controller.attach(device: RemoteKeysFixtures.m600)
+        return remote
     }
 
     func tick(_ count: Int = 1) {
@@ -455,6 +466,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
 
         XCTAssertEqual(rig.keyLog, [], "refused at the client gate")
         XCTAssertEqual(rig.controller.status, .releaseToArm)
+        XCTAssertTrue(rig.controller.pressRefused, "the call refused it, not the link")
         rig.tick()
         XCTAssertEqual(rig.station.leaseRenewCalls, [], "nothing to renew")
 
@@ -464,8 +476,96 @@ final class BluetoothPTTControllerTests: XCTestCase {
         XCTAssertEqual(rig.keyLog, [], "held through the answer does not key")
 
         rig.central.notify(unitA, epoch: 1, [0x00])
+        XCTAssertFalse(rig.controller.pressRefused, "cleared when the latch clears")
         rig.central.notify(unitA, epoch: 1, [0x01])
         XCTAssertEqual(rig.keyLog, [release, press])
+        XCTAssertFalse(rig.controller.pressRefused)
+    }
+
+    // MARK: - A press with no call dials (M600 remote keys)
+
+    func testIdlePressDialsAndDoesNotKey() {
+        let rig = Rig(self, confirmed: [unitA], answered: false)
+        let remote = rig.attachRemoteKeys()
+        remote.dialer.target = "2000@127.0.0.1"
+
+        rig.attachAndPress()
+
+        waitUntil { rig.station.connectedNode != nil && !rig.session.isConnecting }
+        XCTAssertEqual(rig.station.connectedNode, "2000")
+        XCTAssertEqual(rig.station.connectedAddress.map { $0.hasPrefix("127.0.0.1") }, true)
+        XCTAssertEqual(rig.keyLog, [], "a dial is not a key")
+        XCTAssertEqual(rig.controller.status, .releaseToArm, "the machine latched")
+        XCTAssertTrue(rig.controller.pressDialed)
+        XCTAssertFalse(rig.controller.pressRefused)
+        XCTAssertEqual(remote.speaker.spoken, [])
+
+        rig.central.notify(unitA, epoch: 1, [0x00])
+        XCTAssertFalse(rig.controller.pressDialed, "cleared when the latch clears")
+    }
+
+    func testHeldThroughAnswerDoesNotKey() {
+        let rig = Rig(self, confirmed: [unitA], answered: false)
+        let remote = rig.attachRemoteKeys()
+        remote.dialer.target = "2000@127.0.0.1"
+        rig.attachAndPress()
+        waitUntil { rig.station.connectedNode != nil && !rig.session.isConnecting }
+
+        rig.station.snapshotToReturn = answeredSnapshot()
+        rig.session.poll()
+        rig.central.notify(unitA, epoch: 1, [0x01])
+        rig.tick(4)
+        XCTAssertEqual(rig.keyLog, [], "held through the answer stays off the air")
+        XCTAssertEqual(rig.station.leaseRenewCalls, [])
+
+        rig.central.notify(unitA, epoch: 1, [0x00])
+        rig.central.notify(unitA, epoch: 1, [0x01])
+        XCTAssertEqual(rig.keyLog, [release, press], "a fresh press on the call keys")
+    }
+
+    func testPressWhileConnectingDialsNothing() {
+        let rig = Rig(self, confirmed: [unitA], answered: false)
+        let remote = rig.attachRemoteKeys()
+        remote.dialer.target = "2000@127.0.0.1"
+        rig.session.setConnecting(true)
+
+        rig.attachAndPress()
+
+        XCTAssertTrue(rig.station.callLog.isEmpty, "no second dial")
+        XCTAssertEqual(rig.keyLog, [])
+        XCTAssertEqual(rig.controller.status, .releaseToArm)
+        XCTAssertTrue(rig.controller.pressRefused)
+        XCTAssertFalse(rig.controller.pressDialed)
+        XCTAssertEqual(remote.speaker.spoken, [])
+    }
+
+    func testPressWhileDialingDialsNothing() {
+        let rig = Rig(self, confirmed: [unitA], answered: false)
+        let remote = rig.attachRemoteKeys()
+        remote.dialer.target = "2000@127.0.0.1"
+        rig.station.snapshotToReturn = CallSnapshot(
+            status: .dialing, ptt: false, remotePTT: false, txDB: -60, rxDB: -60, rttMS: nil)
+        rig.session.poll()
+
+        rig.attachAndPress()
+
+        XCTAssertTrue(rig.station.callLog.isEmpty)
+        XCTAssertEqual(rig.keyLog, [])
+        XCTAssertTrue(rig.controller.pressRefused)
+    }
+
+    func testIdlePressWithEmptyTargetSpeaksNothingToDial() {
+        let rig = Rig(self, confirmed: [unitA], answered: false)
+        let remote = rig.attachRemoteKeys()
+
+        rig.attachAndPress()
+
+        XCTAssertEqual(remote.speaker.spoken, ["Nothing to dial"])
+        XCTAssertTrue(rig.station.callLog.isEmpty)
+        XCTAssertEqual(rig.keyLog, [])
+        XCTAssertEqual(rig.controller.status, .releaseToArm)
+        XCTAssertTrue(rig.controller.pressRefused)
+        XCTAssertFalse(rig.controller.pressDialed)
     }
 
     func testVoxCloseDoesNotUnkeyHeldBluetooth() {

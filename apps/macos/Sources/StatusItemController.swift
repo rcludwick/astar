@@ -4,7 +4,6 @@
 
 #if os(macOS)
     import AppKit
-    import Combine
     import SwiftUI
     import AstarCore
 
@@ -20,6 +19,8 @@
         /// The Bluetooth PTT button. Passed through to the window's views as an
         /// environment object; the AppDelegate owns it.
         private let bluetooth: BluetoothPTTController
+        /// The M600's extra keys, read by its settings card.
+        private let remoteKeys: RemoteKeysController
         private let setups: SetupController
         private let micAnalyzer: MicAnalyzerController
         private let deviceMonitor: AudioDeviceMonitor
@@ -36,8 +37,12 @@
         /// Settings → Vocoders' model (vocoder trust). Owned by the AppDelegate,
         /// which wires its changes into the session's station.
         private let vocoders: VocoderSettings
+        /// The dial field and its routing, shared with the window's views.
+        /// Owned by the AppDelegate, next to the session it dials through.
+        private let dialer: Dialer
         private let statusItem: NSStatusItem
-        private var cancellables = Set<AnyCancellable>()
+        /// Keeps the asterisk following the call for the controller's lifetime.
+        private var iconWatch: WatchToken?
         /// The main window — created on first use; the asterisk toggles its visibility.
         /// Replaces the old transient popover so the UI persists and can be moved.
         private lazy var window: NSWindow = makeWindow()
@@ -50,13 +55,16 @@
 
         init(
             session: CallSession, serial: SerialController, bluetooth: BluetoothPTTController,
-            setups: SetupController, micAnalyzer: MicAnalyzerController,
+            remoteKeys: RemoteKeysController, setups: SetupController,
+            micAnalyzer: MicAnalyzerController,
             deviceMonitor: AudioDeviceMonitor, navigation: AppNavigation,
-            reflectors: ReflectorDirectory, allstar: AllStarDirectory, vocoders: VocoderSettings
+            reflectors: ReflectorDirectory, allstar: AllStarDirectory, vocoders: VocoderSettings,
+            dialer: Dialer
         ) {
             self.session = session
             self.serial = serial
             self.bluetooth = bluetooth
+            self.remoteKeys = remoteKeys
             self.setups = setups
             self.micAnalyzer = micAnalyzer
             self.deviceMonitor = deviceMonitor
@@ -64,6 +72,7 @@
             self.reflectors = reflectors
             self.allstar = allstar
             self.vocoders = vocoders
+            self.dialer = dialer
             self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             super.init()
 
@@ -79,33 +88,26 @@
 
             // Tint the asterisk by live call state: pale red on TX, green on RX, blue when
             // connected (on a call, nobody talking), default (follows the menu bar)
-            // when idle. Driven off the session's published state so it tracks the
+            // when idle. Driven off the session's observed state so it tracks the
             // call without the popover being open. `receiving` is computed in
-            // CallSession (rx-audio activity OR remotePTT). "Connected" requires an
-            // actual dialed call — status alone can read .answered for an idle WT
-            // session, which shouldn't tint the asterisk.
+            // CallSession (rx-audio activity OR remotePTT); `StatusIcon` holds the
+            // rule that "connected" needs an actual dialed call.
             //
             // A recording adds a red dot at the asterisk's bottom-right, over
             // whichever tint the call state picks, so it is visible from any
             // app while the window is closed.
-            Publishers.CombineLatest(
-                Publishers.CombineLatest4(
-                    session.$ptt, session.$receiving, session.$status, session.$dialedNode
-                )
-                .map { ptt, receiving, status, dialedNode -> StatusIconState in
-                    StatusIconState(
-                        transmitting: ptt,
-                        receiving: receiving,
-                        connected: status == .answered && dialedNode != nil)
-                },
-                session.$recording
-            )
-            .removeDuplicates { $0 == $1 }
-            .receive(on: RunLoop.main)
-            .sink { [weak self] state, recording in
-                self?.updateIcon(state, recording: recording)
+            //
+            // Watched: one report a main-actor turn after a change, with the
+            // icon as it stands then, as the Combine pipeline delivered it
+            // (`receive(on: RunLoop.main)`). Only the latest icon matters, so
+            // a change and its undoing inside one turn rightly draw nothing.
+            iconWatch = watch {
+                [weak session] in
+                session.map(StatusIcon.init(session:))
+            } onChange: { [weak self] icon in
+                guard let icon else { return }
+                self?.updateIcon(icon.state, recording: icon.recording)
             }
-            .store(in: &cancellables)
 
             // Install the serial PTT source (was done in MenuPopover.onAppear under
             // MenuBarExtra); do it once here now that we own the lifecycle.
@@ -135,16 +137,18 @@
         private func makeWindow() -> NSWindow {
             let hosting = NSHostingController(
                 rootView: MenuPopover()
-                    .environmentObject(session)
-                    .environmentObject(reflectors)
-                    .environmentObject(allstar)
-                    .environmentObject(serial)
-                    .environmentObject(bluetooth)
-                    .environmentObject(setups)
-                    .environmentObject(micAnalyzer)
-                    .environmentObject(deviceMonitor)
-                    .environmentObject(navigation)
-                    .environmentObject(vocoders)
+                    .environment(session)
+                    .environment(reflectors)
+                    .environment(allstar)
+                    .environment(serial)
+                    .environment(bluetooth)
+                    .environment(remoteKeys)
+                    .environment(setups)
+                    .environment(micAnalyzer)
+                    .environment(deviceMonitor)
+                    .environment(navigation)
+                    .environment(vocoders)
+                    .environment(dialer)
             )
             let w = NSWindow(contentViewController: hosting)
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
@@ -210,7 +214,7 @@
         private func makeSstvGalleryWindow() -> NSWindow {
             let hosting = NSHostingController(
                 rootView: SstvGalleryWindowContent()
-                    .environmentObject(session)
+                    .environment(session)
             )
             let w = NSWindow(contentViewController: hosting)
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable]

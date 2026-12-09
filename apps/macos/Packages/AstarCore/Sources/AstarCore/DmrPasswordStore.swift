@@ -22,7 +22,7 @@ import Foundation
 /// already carries.
 ///
 /// The values are read at the moment of a dial and handed to the engine by
-/// value. Nothing that holds one of these is `@Published`, exported, or logged.
+/// value. Nothing that holds one of these is observed, exported, or logged.
 public protocol DmrPasswordStore {
     /// The master password for `system`, or `nil` when none is saved. Blank
     /// counts as none: a login with an empty password is a refusal the operator

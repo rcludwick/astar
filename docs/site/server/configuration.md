@@ -277,10 +277,48 @@ web-transceiver token.
 user           = "<your portal callsign>"
 node           = "<a node the account owns>"
 credential_env = "ALLSTAR_PORTAL_PASS"
+auth           = "appauth-first"   # the default; see below
 ```
 
 `credential_env` is the **name of an environment variable**, not the password.
 Its value is resolved once at startup and never logged.
+
+Each `wt-guest` dial signs in with this account to get a one-time token, by
+one of two sign-ins:
+
+* **AppAuth**, AllStarLink's app sign-in (standard ASL002): a request to
+  `https://api.allstarlink.org/v1/appauth/request` with the callsign and
+  password. The call then carries `<token>/<CALLSIGN>` as its caller name.
+* **Web Transceiver**: the portal's token, from the documented
+  `/api/v2/auth-wt-legacy` API, then the older page scrape when `node` is set.
+
+`auth` chooses which:
+
+| Value | What it does |
+| --- | --- |
+| `"appauth-first"` (default) | AppAuth; the Web Transceiver token only if AppAuth fails for any reason (refused, rate-limited, unreachable). |
+| `"wt-first"` | The Web Transceiver token; AppAuth only if that fails. This is the macOS app's default. |
+| `"appauth-only"` | AppAuth alone; the Web Transceiver endpoints are never contacted. |
+| `"wt-only"` | The Web Transceiver token alone; AppAuth is never contacted. Stops working on 2027-06-03. |
+
+Any other value stops the node at startup with a message naming the four.
+The settings page edits it as **Sign-in method** on the Linking card, and a
+change applies at once: the next dial and **Test the running credentials**
+use it, with no restart.
+
+Nothing new goes in this section for AppAuth beyond `auth`. AppAuth also
+wants a per-installation identifier, which the server makes on its first start
+and keeps in `appauth-client-id` in the state directory (`$STATE_DIRECTORY`, or
+`state/` beside `node.toml`). It is a random UUID, not a credential:
+AllStarLink uses it only to rate-limit (one request a second, at most three
+unused tokens per account). Delete the file to get a new one.
+
+AllStarLink stops issuing Web Transceiver logins on **2027-06-03**; after that
+AppAuth is the only way in, and the default keeps working unchanged.
+
+If both sign-ins fail, the dial goes ahead without a token and the far node
+hangs up about a second after answering. The settings page's **Test the
+running credentials** button runs the same two sign-ins without dialling.
 
 Under `[secrets] source = "file"`, the password comes from the `portal` key in
 `credentials.toml` and `credential_env` is not read.

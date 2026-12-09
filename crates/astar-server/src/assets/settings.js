@@ -1383,6 +1383,18 @@ function renderCardLinking() {
     field(card, "portal.user", { label: "Portal user", kind: "text" }),
     field(card, "portal.node", { label: "Portal node", kind: "text" }),
     credentialRow("portal", "Portal password"),
+    field(card, "portal.auth", {
+      label: "Sign-in method",
+      kind: "select",
+      // An absent key means the first option, the default.
+      options: [
+        { value: "appauth-first", label: "AppAuth, then WebTransceiver (default)" },
+        { value: "wt-first", label: "WebTransceiver, then AppAuth" },
+        { value: "appauth-only", label: "AppAuth only" },
+        { value: "wt-only", label: "WebTransceiver only" },
+      ],
+      hint: "AllStarLink retires WebTransceiver sign-in on June 3, 2027.",
+    }),
     portalTestRow(),
     el("h3", null, "Links"),
     linksTable(card),

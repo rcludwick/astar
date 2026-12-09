@@ -20,6 +20,8 @@ fn null_config() -> IaxConfig {
         portal_node: ptr::null(),
         secret: ptr::null(),
         codec_policy: ptr::null(),
+        app_client_id: ptr::null(),
+        portal_auth: 0,
     }
 }
 
@@ -68,6 +70,57 @@ fn codec_policy_invalid_string_fails_construction() {
         let st = unsafe { iax_station_new(std::ptr::from_ref(&cfg)) };
         assert!(st.is_null(), "policy string {bad:?} must fail construction");
     }
+}
+
+// --- IaxConfig.portal_auth: the AllStarLink sign-in method ---
+
+#[test]
+fn portal_auth_documented_values_construct_and_others_fail() {
+    for v in [
+        IAX_PORTAL_AUTH_WT_FIRST,
+        IAX_PORTAL_AUTH_APPAUTH_FIRST,
+        IAX_PORTAL_AUTH_APPAUTH_ONLY,
+        IAX_PORTAL_AUTH_WT_ONLY,
+    ] {
+        let cfg = IaxConfig {
+            portal_auth: v,
+            ..null_config()
+        };
+        let st = unsafe { iax_station_new(std::ptr::from_ref(&cfg)) };
+        assert!(!st.is_null(), "portal_auth {v} must construct");
+        unsafe { iax_station_free(st) };
+    }
+    assert_eq!(
+        IAX_PORTAL_AUTH_WT_FIRST, 0,
+        "a zeroed struct keeps WT first"
+    );
+    for bad in [-1, 4, 99] {
+        let cfg = IaxConfig {
+            portal_auth: bad,
+            ..null_config()
+        };
+        let st = unsafe { iax_station_new(std::ptr::from_ref(&cfg)) };
+        assert!(st.is_null(), "portal_auth {bad} must fail construction");
+    }
+}
+
+#[test]
+fn set_portal_auth_accepts_the_four_values_and_refuses_others() {
+    let cfg = null_config();
+    let st = unsafe { iax_station_new(std::ptr::from_ref(&cfg)) };
+    assert!(!st.is_null());
+    for v in 0..=3 {
+        assert_eq!(unsafe { iax_station_set_portal_auth(st, v) }, IAX_OK, "{v}");
+    }
+    assert_eq!(
+        unsafe { iax_station_set_portal_auth(st, 7) },
+        IAX_ERR_INVALID
+    );
+    assert_eq!(
+        unsafe { iax_station_set_portal_auth(std::ptr::null_mut(), 0) },
+        IAX_ERR_NULL
+    );
+    unsafe { iax_station_free(st) };
 }
 
 // --- Task 3.2: handle lifecycle ---

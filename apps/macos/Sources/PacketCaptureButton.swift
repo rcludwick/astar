@@ -16,7 +16,7 @@
     /// only while a press would do something: not with no answered call, and
     /// not while a dial is about to replace that call.
     struct PacketCaptureButton: View {
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
 
         var body: some View {
             if session.recordingSettings.debugMode {

@@ -532,7 +532,7 @@ the `dstar-soft-ambe` Cargo feature (of `astar-codec`, re-exported by
 `astar-console`, `astar-station`, `astar-sys`, `astar-server` and
 `astar-netrec`), and:
 
-* **the macOS app** links it statically: `bindings/swift/build-xcframework.sh`
+* **the macOS app** links it statically: `bindings/astar-station/build-xcframework.sh`
   turns the feature on unless `ASTAR_DSTAR_SOFT_AMBE=0`, so the signed DMG
   carries it;
 * **astar-server's single static release** (`just server-release`, the
@@ -968,7 +968,7 @@ feature (of `astar-codec`, re-exported by `astar-console`, `astar-station` and
 level:
 
 * **the Apple apps, macOS and iPhone,** link it statically:
-  `bindings/swift/build-xcframework.sh` turns `p25` on unless
+  `bindings/astar-station/build-xcframework.sh` turns `p25` on unless
   `ASTAR_P25_SOFT_IMBE=0`, and the iPhone App Store build carries it too (see
   "App stores" below);
 * **a plain `cargo build`** of any astar crate does not, because neither

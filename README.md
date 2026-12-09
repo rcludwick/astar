@@ -50,9 +50,9 @@ serves those recordings in a browser as a conversation timeline.
 > [releases page](https://github.com/rcludwick/astar/releases/latest). It opens
 > without a Gatekeeper warning or manual `xattr` override.
 >
-> **macOS 13 (Ventura) or later.** Apple Silicon Macs download `astar.dmg`;
-> Intel Macs download `astar-intel.dmg`. There is no Homebrew tap, cask, or
-> App Store listing.
+> **macOS 14 (Sonoma) or later.** Apple Silicon Macs download `astar.dmg`;
+> Intel Macs download `astar-intel.dmg`. The last release for macOS 13 is
+> 0.1.27-beta. There is no Homebrew tap, cask, or App Store listing.
 >
 > **M17 requires no extra install.** The macOS app statically links Codec 2
 > since `0.1.4beta`; a system `libcodec2` is still preferred if present.
@@ -192,8 +192,8 @@ Iced client's dependency graph; the engine crates build on 1.86.
 
 ### macOS app
 
-Requires macOS 13+ (deployment target; uses `ViewThatFits` and other macOS 13
-SwiftUI APIs) and:
+Requires macOS 14+ (deployment target; the app's models use the Observation
+framework, which macOS 14 introduced) and:
 
 | Requirement | Purpose | Install |
 |---|---|---|

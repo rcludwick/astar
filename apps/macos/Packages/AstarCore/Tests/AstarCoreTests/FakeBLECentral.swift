@@ -44,9 +44,12 @@ func bluetoothScratchDefaults(cleanup test: XCTestCase) -> UserDefaults {
 /// A session whose every store points at `defaults`, so nothing a test does
 /// (a callsign, the transmit time-out, a saved node) reaches the test host's
 /// standard domain.
-func hermeticSession(_ station: StationDriving, defaults: UserDefaults) -> CallSession {
+func hermeticSession(
+    _ station: StationDriving, defaults: UserDefaults, hasCredentials: Bool = false
+) -> CallSession {
     CallSession(
-        station: station, audioStore: UserDefaultsAudioSettingsStore(defaults),
+        station: station, hasCredentials: hasCredentials,
+        audioStore: UserDefaultsAudioSettingsStore(defaults),
         directoryStore: UserDefaultsNodeDirectoryStore(defaults),
         micProfileStore: UserDefaultsMicProfileStore(defaults), userDefaults: defaults)
 }

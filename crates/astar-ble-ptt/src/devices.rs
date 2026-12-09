@@ -193,6 +193,20 @@ pub struct GattCharacteristic {
     pub properties: u8,
 }
 
+/// The one-byte report values a button's HID remote sends for its extra keys
+/// (usage page 0x0C, consumer control). Each is the byte the button sends when
+/// that key goes down; `0x00` is release. None of these keys can ever key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemoteKeys {
+    /// The `+` key (volume up).
+    pub volume_up: u8,
+    /// The `-` key (volume down).
+    pub volume_down: u8,
+    /// The left and right arrow keys, which send the same byte (play/pause)
+    /// and cannot be told apart.
+    pub repeater: u8,
+}
+
 /// One supported button model.
 #[derive(Debug, PartialEq, Eq)]
 pub struct BleButtonDevice {
@@ -215,6 +229,9 @@ pub struct BleButtonDevice {
     /// A self-contained label for the listen-only probe that established this
     /// row: which unit, and when. It crosses the C ABI, so it names no file.
     pub verified: &'static str,
+    /// The extra keys' report bytes, for a button that carries a HID remote
+    /// beside its PTT key; `None` for a button with only the PTT key.
+    pub remote_keys: Option<RemoteKeys>,
 }
 
 /// Every button astar will key from. Each row is backed by a listen-only
@@ -233,6 +250,7 @@ pub static DEVICES: &[BleButtonDevice] = &[
         liveness: Liveness::Rssi,
         kind: DeviceKind::SpeakerMic,
         verified: "Inrico B02PTT GATT probe, 2026-10-08",
+        remote_keys: None,
     },
     // The Pryme PTT-Z, a button with no audio. Its service is the generic
     // `FFE0`/`FFE1` pair many cheap LE gadgets share, so the advertised name
@@ -252,6 +270,35 @@ pub static DEVICES: &[BleButtonDevice] = &[
         liveness: Liveness::Rssi,
         kind: DeviceKind::ButtonOnly,
         verified: "Pryme PTT-Z GATT probe, 2026-11-29",
+        remote_keys: None,
+    },
+    // The Pryme PTT-M600, the "smart" button with extra keys. One Bluetooth LE
+    // link carries two things. The PTT key is on `FFE0`/`FFE1` (01 press, 00
+    // release), the same pair and bytes as the PTT-Z, but `FFE1` is read +
+    // notify here. The other keys are a standard BLE HID consumer-control
+    // remote (usage page 0x0C, usage 1) with a one-byte input report:
+    // + = 0x40 (volume up), - = 0x20 (volume down), left and right arrow both
+    // 0x01 (play/pause, identical and indistinguishable), 0x00 = release. The
+    // HID half exists only while the M600 is paired in System Settings; paired,
+    // the PTT characteristic still works. Only the PTT key can ever key.
+    BleButtonDevice {
+        id: "pryme-ptt-m600",
+        display_name: "Pryme PTT-M600",
+        name_prefix: "PTT-M600",
+        service: uuid128!("0000FFE0-0000-1000-8000-00805F9B34FB"),
+        characteristic: uuid128!("0000FFE1-0000-1000-8000-00805F9B34FB"),
+        decode: Decode::SingleByte {
+            press: 0x01,
+            release: 0x00,
+        },
+        liveness: Liveness::Rssi,
+        kind: DeviceKind::ButtonOnly,
+        verified: "Pryme PTT-M600 GATT probe, 2026-11-30",
+        remote_keys: Some(RemoteKeys {
+            volume_up: 0x40,
+            volume_down: 0x20,
+            repeater: 0x01,
+        }),
     },
 ];
 

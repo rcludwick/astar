@@ -12,11 +12,11 @@ public struct AllStarSearchResults: Sendable {
 
 /// A searchable, node-number-ordered view of the AllStar directory. The
 /// lowercased haystacks are built once in `init`, not per keystroke.
-public struct AllStarIndex: Sendable {
+public struct AllStarIndex: Equatable, Sendable {
     public static let resultLimit = 200
     public static let empty = AllStarIndex([])
 
-    private struct Row: Sendable {
+    private struct Row: Equatable, Sendable {
         let node: AllStarNode
         let haystacks: [String]
     }

@@ -10,7 +10,7 @@ import SwiftUI
 /// which stays out of the simple config (half-duplex is the safe default for
 /// speakers; full duplex is a deliberate headphones choice).
 struct AudioOptionsView: View {
-    @EnvironmentObject private var session: CallSession
+    @Environment(CallSession.self) private var session
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -43,6 +43,6 @@ struct AudioOptionsView: View {
 
 #Preview {
     AudioOptionsView()
-        .environmentObject(CallSession(station: NullStation()))
+        .environment(CallSession(station: NullStation()))
         .padding()
 }

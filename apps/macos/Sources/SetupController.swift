@@ -4,8 +4,8 @@
 
 #if os(macOS)
     import AstarCore
-    import Combine
     import Foundation
+    import Observation
 
     /// Owns the user's named **Setups** and applies one in a single action.
     ///
@@ -17,19 +17,28 @@
     /// (`Setup`/`SetupStore`/`missingDevices`) are platform-neutral and tested in
     /// `AstarCore`.
     @MainActor
-    final class SetupController: ObservableObject {
+    @Observable
+    final class SetupController {
         /// All setups, in user order.
-        @Published private(set) var setups: [Setup]
+        private(set) var setups: [Setup]
         /// The applied setup's id (✓ in the switchers), or nil if none applied.
-        @Published private(set) var selectedID: String?
+        private(set) var selectedID: String? {
+            didSet { selectionWrites &+= 1 }
+        }
+        /// Counts every write to `selectedID`, including re-applying the config
+        /// that is already selected, which leaves the id itself unchanged.
+        /// Quick settings re-reads the stored devices on each one: under Combine
+        /// it heard every write to the published id, and an equal value is no
+        /// change to Observation.
+        private(set) var selectionWrites = 0
         /// Set when an apply was refused because the Setup's USB device(s) aren't
         /// present, or a selection failed. Cleared on the next successful apply.
-        @Published private(set) var lastError: String?
+        private(set) var lastError: String?
         /// The config applied automatically at launch (★ in the cards); nil = none.
-        @Published private(set) var defaultID: String?
+        private(set) var defaultID: String?
         /// The config just created by +, which its card claims once to open itself
         /// and take the keyboard.
-        @Published var focusNewID: String?
+        var focusNewID: String?
 
         let registry = HardwareProfileRegistry()
 
@@ -39,15 +48,15 @@
         /// unit-testable — see `SystemDefaultSetup`.
         static let systemDefaultID = SystemDefaultSetup.id
 
-        private weak var session: CallSession?
-        private weak var serial: SerialController?
+        @ObservationIgnored private weak var session: CallSession?
+        @ObservationIgnored private weak var serial: SerialController?
         /// The Bluetooth PTT button. The AppDelegate owns it; a config whose PTT
         /// hardware is the button attaches it, any other config detaches it.
-        private weak var bluetooth: BluetoothPTTController?
+        @ObservationIgnored private weak var bluetooth: BluetoothPTTController?
         /// What is live on the PTT hardware, as a plan. Nil until `applyHardware`
         /// first runs. `reconcilePTTHardware` compares against it, so a config
         /// change behind `apply` touches live hardware only on a real change.
-        private var appliedPlan: PTTHardwarePlan?
+        @ObservationIgnored private var appliedPlan: PTTHardwarePlan?
         private let store: SetupStore
         private let audioStore: AudioSettingsStore = UserDefaultsAudioSettingsStore()
 

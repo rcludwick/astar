@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
-import Combine
 import Foundation
+import Observation
 
 /// The cached reflector directory: search it, resolve a name against it, and
 /// refresh it on the cadence the data itself publishes.
@@ -14,7 +14,8 @@ import Foundation
 /// `ReflectorDialText`, and the lookup in the immutable `index` — this type
 /// owns the file, the clock and the publishing, and nothing else.
 @MainActor
-public final class ReflectorDirectory: ObservableObject {
+@Observable
+public final class ReflectorDirectory {
 
     /// Endpoints and identity. Split out so a test never has to name a host.
     public struct Configuration: Sendable {
@@ -83,25 +84,25 @@ public final class ReflectorDirectory: ObservableObject {
     }
 
     /// The loaded feed — rows plus the licence text the UI has to show.
-    @Published public private(set) var feed: ReflectorFeed
+    public private(set) var feed: ReflectorFeed
     /// Where the loaded feed came from, so Settings can say "bundled, never
     /// synced" rather than showing a blank date.
-    @Published public private(set) var origin: Origin
-    /// The name lookup over the loaded feed, republished on every load and
+    public private(set) var origin: Origin
+    /// The name lookup over the loaded feed, replaced on every load and
     /// every sync that changes the data.
     ///
     /// Handed to the dial path rather than the directory itself: this is an
     /// immutable `Sendable` value, and dialling happens off the main thread
     /// (see `ReflectorIndex`).
-    @Published public private(set) var index: ReflectorIndex
+    public private(set) var index: ReflectorIndex
     /// Why the last sync attempt failed, or `nil` if it did not.
     ///
-    /// Published because the launch-time automatic sync has no caller to
+    /// Observable because the launch-time automatic sync has no caller to
     /// throw at: it is started and forgotten, on purpose, so a slow or dead
     /// endpoint never delays the UI. A failure with nowhere to surface is a
     /// failure nobody can debug — this is where Settings finds it, and it is
     /// the reason the automatic sync waited for the Settings section to exist.
-    @Published public private(set) var lastSyncError: String?
+    public private(set) var lastSyncError: String?
 
     public enum Origin: Hashable, Sendable {
         /// Nothing loaded — no cache, no bundled snapshot.
@@ -119,7 +120,7 @@ public final class ReflectorDirectory: ObservableObject {
 
     /// Lowercased search haystacks, one per entry, built once per load. 3,000
     /// rows × six fields is not worth re-lowercasing on every keystroke.
-    private var haystacks: [String] = []
+    @ObservationIgnored private var haystacks: [String] = []
 
     public init(
         storage: ReflectorDirectoryStoring,

@@ -71,14 +71,20 @@ final class PTTHardwareTests: XCTestCase {
             all,
             [
                 .none, .uci150, .customSerial, .bluetooth(deviceID: "inrico-b02ptt"),
-                .bluetooth(deviceID: "pryme-ptt-z"),
+                .bluetooth(deviceID: "pryme-ptt-z"), .bluetooth(deviceID: "pryme-ptt-m600"),
             ])
         XCTAssertEqual(
             all.map(\.title),
-            ["None", "AllScan UCI150", "Custom serial", "Inrico B02PTT", "Pryme PTT-Z"])
+            [
+                "None", "AllScan UCI150", "Custom serial", "Inrico B02PTT", "Pryme PTT-Z",
+                "Pryme PTT-M600",
+            ])
         XCTAssertEqual(
             all.map(\.id),
-            ["headset", "uci150", "custom", "ble:inrico-b02ptt", "ble:pryme-ptt-z"])
+            [
+                "headset", "uci150", "custom", "ble:inrico-b02ptt", "ble:pryme-ptt-z",
+                "ble:pryme-ptt-m600",
+            ])
     }
 
     func testChoicesFollowTheRegistryAndTheDeviceTable() {
@@ -86,8 +92,11 @@ final class PTTHardwareTests: XCTestCase {
             builtins: HardwareProfileRegistry.defaultBuiltins.filter { $0.id != customID })
         XCTAssertEqual(PTTHardwareChoice.all(registry: noCustom, devices: []), [.none, .uci150])
         XCTAssertEqual(
-            PTTHardwareChoice.all(devices: BLEButtonDevices.all).suffix(2),
-            [.bluetooth(deviceID: "inrico-b02ptt"), .bluetooth(deviceID: "pryme-ptt-z")])
+            PTTHardwareChoice.all(devices: BLEButtonDevices.all).suffix(3),
+            [
+                .bluetooth(deviceID: "inrico-b02ptt"), .bluetooth(deviceID: "pryme-ptt-z"),
+                .bluetooth(deviceID: "pryme-ptt-m600"),
+            ])
     }
 
     func testUnknownDeviceTitleFallsBackToItsID() {

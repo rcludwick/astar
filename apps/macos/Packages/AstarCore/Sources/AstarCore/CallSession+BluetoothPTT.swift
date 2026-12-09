@@ -23,6 +23,10 @@ public enum BluetoothPTTOutcome: Equatable, Sendable {
     /// The engine refused or no lease is held. The machine must latch and wait
     /// for a release, matching what the arbiter now believes.
     case leaseLost
+    /// No call was up, so the press started a dial instead of keying. Like
+    /// `.refused`, the machine must latch and wait for a release, so a button
+    /// held through the answer never keys.
+    case dialed
 }
 
 /// The controller talks to this, not to `CallSession` directly, so its tests
@@ -31,6 +35,10 @@ public protocol BluetoothPTTSink: AnyObject {
     func bluetoothPTT(_ intent: BluetoothPTTIntent) -> BluetoothPTTOutcome
     /// Listen-only, or a receive-only network: the chip says "won't transmit".
     var transmitBlocked: Bool { get }
+    /// Asked on a press with no call up and no dial in flight. It returns
+    /// whether a dial started. Nil (the default) refuses the press as before;
+    /// the app sets it only for a button with extra keys (the M600).
+    var onIdlePress: (() -> Bool)? { get set }
 }
 
 extension CallSession: BluetoothPTTSink {
@@ -45,16 +53,24 @@ extension CallSession: BluetoothPTTSink {
     /// The Bluetooth choke point. It is driven from the CoreBluetooth callback
     /// and the controller's own ticker, never from the poll.
     ///
-    /// A press is refused here unless a call is answered, listen-only is off
-    /// and the network can transmit. The station is not called at all, so the
-    /// arbiter never records a hold for a press made while dialing, and a
+    /// A press keys only when a call is answered, listen-only is off and the
+    /// network can transmit. Otherwise the station is not called at all, so
+    /// the arbiter never records a hold for a press made while dialing, and a
     /// button held through the answer cannot key the moment the call connects.
+    /// With no call up and no dial in flight, `onIdlePress` may start a dial;
+    /// that press answers `.dialed`, never `.accepted`, so it never keys.
     /// Renewal never presses: the engine extends only a lease it already
     /// holds. Release is unconditional, because letting go must always work.
     public func bluetoothPTT(_ intent: BluetoothPTTIntent) -> BluetoothPTTOutcome {
         switch intent {
         case .press:
-            guard status == .answered, !txDisabled, canTransmit else { return .refused }
+            guard status == .answered else {
+                // A dial in flight (from the popover or the button) is left
+                // alone: no second dial starts.
+                if isConnecting || status == .dialing { return .refused }
+                return onIdlePress?() == true ? .dialed : .refused
+            }
+            guard !txDisabled, canTransmit else { return .refused }
             do {
                 try station.pttLeasePress(.bluetooth, ttl: Self.bluetoothLeaseTTL)
                 return .accepted

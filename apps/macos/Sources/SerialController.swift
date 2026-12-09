@@ -4,8 +4,8 @@
 
 #if os(macOS)
     import AstarCore
-    import Combine
     import Foundation
+    import Observation
     import AstarSerial
 
     /// Owns the macOS-only serial PTT source (the AllScan UCI150 handset) and bridges
@@ -21,53 +21,64 @@
     /// `SerialClient.deinit` drops the radio line, so tearing down (disable, USB
     /// unplug, quit) can never leave the transmitter keyed.
     @MainActor
-    final class SerialController: ObservableObject {
+    @Observable
+    final class SerialController {
         /// Persisted config + enabled flag (UserDefaults).
-        @Published private(set) var settings: SerialSettings
+        private(set) var settings: SerialSettings
 
         /// True while a `SerialClient` is open and ticking.
-        @Published private(set) var isActive = false
+        private(set) var isActive = false
 
         /// Live debounced PTT-key state read from the serial handset (CTS), updated on
         /// every poll. Drives the guided "press your PTT" self-test; resets on
         /// teardown so a torn-down device never reads keyed.
-        @Published private(set) var keyDetected = false
+        private(set) var keyDetected = false
 
         /// Set when the device could not be opened or failed mid-call (e.g. USB
         /// unplug). Surfaced in the settings pane; cleared on a successful enable.
-        @Published private(set) var lastError: String?
+        private(set) var lastError: String?
 
         /// True while the controller is automatically retrying to re-open the
         /// device after a failure (astar-8f90). Drives the "Reconnecting…"
         /// state in the settings pane; mutually exclusive with `isActive`.
-        @Published private(set) var isRetrying = false
+        private(set) var isRetrying = false
 
         /// The currently selected hardware-profile id (e.g. "uci150", "headset",
         /// "custom"). Drives presets; the persisted `settings` remain the source of
         /// truth for the actual serial config.
-        @Published private(set) var selectedProfileID: String
+        private(set) var selectedProfileID: String
 
-        private weak var session: CallSession?
-        private var client: SerialClient?
+        @ObservationIgnored private weak var session: CallSession?
+        @ObservationIgnored private var client: SerialClient?
         /// Release-to-arm for the line after each open: a handset held (or a
         /// line stuck keyed) when the device opens never keys until it is
         /// released, so a re-open never keys by itself. Fresh per client.
-        private var arming = SerialPTTArming(openedAt: 0, debounceMs: 0)
+        @ObservationIgnored private var arming = SerialPTTArming(openedAt: 0, debounceMs: 0)
         private let store: SerialSettingsStore
         private let profileStore: HardwareProfileStore
+        /// Opens the device. `nil` builds a controller that can never open
+        /// one: the offscreen picture check uses that, so drawing the PTT
+        /// settings cannot assert RTS on a radio interface.
+        private let opener: SerialOpening?
+        /// Lists the USB-serial ports the pickers offer.
+        private let ports: SerialPortListing
 
         /// The auto re-open loop (astar-8f90); non-nil only while retrying.
-        private var retryTask: Task<Void, Never>?
+        @ObservationIgnored private var retryTask: Task<Void, Never>?
         /// Consecutive failed re-open attempts, indexing `SerialRetrySchedule`.
         /// Reset on success and on any explicit user action.
-        private var retryAttempt = 0
+        @ObservationIgnored private var retryAttempt = 0
 
         init(
             store: SerialSettingsStore = UserDefaultsSerialSettingsStore(),
-            profileStore: HardwareProfileStore = UserDefaultsHardwareProfileStore()
+            profileStore: HardwareProfileStore = UserDefaultsHardwareProfileStore(),
+            opener: SerialOpening? = { try SerialClient($0) },
+            ports: SerialPortListing = LiveSerialPortListing()
         ) {
             self.store = store
             self.profileStore = profileStore
+            self.opener = opener
+            self.ports = ports
             self.settings = store.load()
             self.selectedProfileID = profileStore.loadSelectedID()
         }
@@ -175,7 +186,8 @@
                 // nodes. Force rxActivity regardless of any persisted/profile value.
                 var cfg = settings.config
                 cfg.rxMode = .rxActivity
-                let c = try SerialClient(cfg)
+                guard let opener else { throw SerialControllerError.noOpener }
+                let c = try opener(cfg)
                 client = c
                 arming = SerialPTTArming(
                     openedAt: ProcessInfo.processInfo.systemUptime, debounceMs: cfg.debounceMs)
@@ -272,18 +284,24 @@
 
         // MARK: - Helpers for the UI
 
-        /// The autodetected WCH USB serial path, or nil if none is plugged in.
-        func autodetectedPort() -> String? { SerialClient.autodetect() }
+        /// Whether this controller can open a device at all.
+        var canOpen: Bool { opener != nil }
 
-        /// Static form of `autodetectedPort()` for UI that doesn't hold a controller
-        /// (the per-config serial editor previews the port that would be detected).
-        static func detectedPort() -> String? { SerialClient.autodetect() }
+        /// How many devices this controller holds open: one while a client is
+        /// live, otherwise none.
+        var openPortCount: Int { client == nil ? 0 : 1 }
+
+        /// The autodetected WCH USB serial path, or nil if none is plugged in.
+        func autodetectedPort() -> String? { ports.autodetect() }
+
+        /// USB-serial ports currently present, for the manual port picker.
+        func usbSerialPorts() -> [String] { ports.usbSerialPorts() }
 
         /// USB-serial ports currently present, for the manual port picker. Filters
         /// `/dev/cu.*` to the USB-serial adapter families (WCH/CH34x on the UCI150,
         /// plus the common FTDI/CP210x/usbmodem names) so the picker doesn't list
         /// Bluetooth/built-in tty devices. Returned as full `/dev/cu.<name>` paths.
-        static func usbSerialPorts() -> [String] {
+        nonisolated static func usbSerialPorts() -> [String] {
             let prefixes = ["cu.usbserial", "cu.usbmodem", "cu.wchusbserial", "cu.SLAB_USBtoUART"]
             let names = (try? FileManager.default.contentsOfDirectory(atPath: "/dev")) ?? []
             return
@@ -292,5 +310,30 @@
                 .map { "/dev/\($0)" }
                 .sorted()
         }
+    }
+
+    /// Opens a serial PTT device from its config.
+    typealias SerialOpening = (SerialConfig) throws -> SerialClient
+
+    enum SerialControllerError: Error, CustomStringConvertible {
+        /// The controller was built without an opener.
+        case noOpener
+
+        var description: String { "no serial opener in this build" }
+    }
+
+    /// Where the port pickers' lists come from.
+    protocol SerialPortListing {
+        /// The autodetected WCH USB serial path, or nil if none is plugged in.
+        func autodetect() -> String?
+        /// USB-serial `/dev/cu.*` paths currently present.
+        func usbSerialPorts() -> [String]
+    }
+
+    /// The real lists: IOKit autodetection and a `/dev` listing. Lists only;
+    /// opens nothing.
+    struct LiveSerialPortListing: SerialPortListing {
+        func autodetect() -> String? { SerialClient.autodetect() }
+        func usbSerialPorts() -> [String] { SerialController.usbSerialPorts() }
     }
 #endif

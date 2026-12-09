@@ -44,13 +44,14 @@
         let audioLocked: Bool
         let onUseAudio: (_ input: String, _ output: String) -> Void
 
-        @EnvironmentObject private var bluetooth: BluetoothPTTController
+        @Environment(BluetoothPTTController.self) private var bluetooth
 
         var body: some View {
             if let device = bluetooth.device {
                 let shortName = device.namePrefix
                 let line = BluetoothPTTPresentation.quickStatus(
-                    status: bluetooth.status, signal: bluetooth.signal, shortName: shortName)
+                    status: bluetooth.status, signal: bluetooth.signal, shortName: shortName,
+                    pressRefused: bluetooth.pressRefused, pressDialed: bluetooth.pressDialed)
                 VStack(alignment: .leading, spacing: 6) {
                     if BluetoothPTTSettingsText.showsSetUpButton(
                         needsSetup: bluetooth.needsSetup,
@@ -109,7 +110,9 @@
         /// Applies this config (if needed) and starts setup. User action only.
         let onSetUp: () -> Void
 
-        @EnvironmentObject private var bluetooth: BluetoothPTTController
+        @Environment(BluetoothPTTController.self) private var bluetooth
+        @Environment(RemoteKeysController.self) private var remoteKeys
+        @AppStorage(RemoteKeysController.speakNamesKey) private var speakNames = true
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         /// Set whenever the controller's `isSearching` changes while this card
         /// is on screen, so "No B02PTT found" shows only after a search ended.
@@ -224,7 +227,8 @@
         private func activeBody(_ device: BLEButtonDevice) -> some View {
             let shortName = device.namePrefix
             let status = BluetoothPTTPresentation.settingsStatus(
-                status: bluetooth.status, signal: bluetooth.signal)
+                status: bluetooth.status, signal: bluetooth.signal,
+                pressRefused: bluetooth.pressRefused, pressDialed: bluetooth.pressDialed)
             // Only the units the controller would link for this spec, as on
             // the inactive card: with a preferred name, the ones confirmed
             // under it. Peripheral, Forget and the rows then agree with
@@ -276,6 +280,9 @@
             if bluetooth.isLinked {
                 BluetoothPTTSelfTest(pressed: bluetooth.rawPressed)
             }
+            if device.remoteKeys != nil {
+                remoteKeysSection(device)
+            }
             BluetoothPTTAudioHelperRow(
                 kind: device.kind,
                 name: BluetoothPTTSettingsText.displayName(
@@ -295,6 +302,31 @@
             ) {
                 bluetooth.forgetConfirmedButton()
             }
+        }
+
+        /// The extra keys: a pairing or permission line when something is
+        /// missing, and the switch for spoken repeater names.
+        @ViewBuilder
+        private func remoteKeysSection(_ device: BLEButtonDevice) -> some View {
+            if let line = BluetoothPTTSettingsText.remoteKeysLine(
+                device: device, present: remoteKeys.devicePresent, access: remoteKeys.access,
+                shortName: device.namePrefix)
+            {
+                Label(line, systemImage: "info.circle")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if remoteKeys.access == .denied {
+                Button(BluetoothPTTSettingsText.remoteKeysLink.title) {
+                    if let url = URL(string: BluetoothPTTSettingsText.remoteKeysLink.url) {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                .controlSize(.small)
+            }
+            Toggle(BluetoothPTTSettingsText.speakNamesToggle, isOn: $speakNames)
+                .controlSize(.small)
         }
 
         private func deviceList(_ rows: [BluetoothPTTDeviceRow]) -> some View {

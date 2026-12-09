@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 //! End-to-end ASL3 call recipe — the copy-paste integration example
-//! (iax-53da). Mint a Web Transceiver token, resolve the node, connect a
+//! (iax-53da). Mint a caller name (the Web Transceiver token, falling back to
+//! an `AppAuth` `TOKEN/CALLSIGN`), resolve the node, connect a
 //! `ConsoleSession`, key PTT (optionally from a UCI150 handset), print state.
 //!
 //! Examples may read env (libraries may not):
-//!   `ASL_USER`=<callsign> `ASL_PASS`=<portal password> `ASL_NODE`=<your node>
+//!   `ASL_USER`=<callsign> `ASL_PASS`=<portal password>
+//!   [`ASL_NODE`=<your node>, for the legacy scrape only]
+//!   [`ASL_CLIENT_ID`=<UUID>, the `AppAuth` client id; one per run otherwise]
 //!   NODE=55553 cargo run -p astar-console --example `asl3_call`
 //!
 //! Press Enter to toggle PTT; type `q` + Enter to hang up.
@@ -32,16 +35,21 @@ fn main() {
     let creds = astar_asl3::PortalCredentials {
         user: env("ASL_USER").expect("set ASL_USER"),
         password: env("ASL_PASS").expect("set ASL_PASS"),
-        node: env("ASL_NODE").expect("set ASL_NODE (a node you own)"),
+        node: env("ASL_NODE").unwrap_or_default(),
     };
+    let client_id = env("ASL_CLIENT_ID")
+        .filter(|id| astar_asl3::is_client_id(id))
+        .unwrap_or_else(astar_asl3::new_client_id);
 
-    // 1. ASL3 services: token + address.
-    let token = astar_asl3::mint_wt_token(&creds).expect("mint WT token");
+    // 1. ASL3 services: caller name + address. The same combined mint the
+    //    app uses: Web Transceiver first, then AppAuth.
+    let token = astar_asl3::mint_caller_name(&creds, &client_id, astar_asl3::PortalAuth::WtFirst)
+        .expect("mint a caller name");
     let peer = astar_asl3::resolve_node(&node).expect("resolve node");
-    println!("node {node} at {peer}; token minted");
+    println!("node {node} at {peer}; caller name minted");
 
-    // 2. Connect (Web Transceiver shape: token as CALLING_NAME, dest node as
-    //    CALLING_NUMBER, guest secret).
+    // 2. Connect (Web Transceiver shape: the minted caller name as
+    //    CALLING_NAME, dest node as CALLING_NUMBER, guest secret).
     let session = Arc::new(Mutex::new(ConsoleSession::new()));
     session
         .lock()

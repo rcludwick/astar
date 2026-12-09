@@ -4,14 +4,14 @@
 //! The device table, advertised-name matching, GATT acceptance and decode.
 //!
 //! The UUID strings below are restated from the listen-only probes of the
-//! B02PTT (2026-10-08) and the Pryme PTT-Z (2026-11-29), not read from the
-//! table, so a typo in the table fails here.
+//! B02PTT (2026-10-08), the Pryme PTT-Z (2026-11-29) and the Pryme PTT-M600
+//! (2026-11-30), not read from the table, so a typo in the table fails here.
 
 use std::collections::HashSet;
 
 use astar_ble_ptt::{
     BleButtonDevice, DEVICES, Decode, Decoded, DeviceKind, GattCharacteristic, Liveness, NOTIFY,
-    NotifyBytes, Uuid128, accepts_gatt, decode, match_advertised_name,
+    NotifyBytes, RemoteKeys, Uuid128, accepts_gatt, decode, match_advertised_name,
 };
 
 const SERVICE: &str = "89A8591D-BB19-485B-9F59-58492BC33E24";
@@ -44,9 +44,13 @@ fn pryme() -> &'static BleButtonDevice {
     &DEVICES[1]
 }
 
+fn m600() -> &'static BleButtonDevice {
+    &DEVICES[2]
+}
+
 #[test]
 fn table_has_exactly_the_b02ptt_and_pryme_rows() {
-    assert_eq!(DEVICES.len(), 2);
+    assert_eq!(DEVICES.len(), 3);
     assert_eq!(
         DEVICES[0],
         BleButtonDevice {
@@ -62,6 +66,7 @@ fn table_has_exactly_the_b02ptt_and_pryme_rows() {
             liveness: Liveness::Rssi,
             kind: DeviceKind::SpeakerMic,
             verified: "Inrico B02PTT GATT probe, 2026-10-08",
+            remote_keys: None,
         }
     );
     assert_eq!(
@@ -79,6 +84,29 @@ fn table_has_exactly_the_b02ptt_and_pryme_rows() {
             liveness: Liveness::Rssi,
             kind: DeviceKind::ButtonOnly,
             verified: "Pryme PTT-Z GATT probe, 2026-11-29",
+            remote_keys: None,
+        }
+    );
+    assert_eq!(
+        DEVICES[2],
+        BleButtonDevice {
+            id: "pryme-ptt-m600",
+            display_name: "Pryme PTT-M600",
+            name_prefix: "PTT-M600",
+            service: uuid(PRYME_SERVICE),
+            characteristic: uuid(PRYME_CHARACTERISTIC),
+            decode: Decode::SingleByte {
+                press: 0x01,
+                release: 0x00
+            },
+            liveness: Liveness::Rssi,
+            kind: DeviceKind::ButtonOnly,
+            verified: "Pryme PTT-M600 GATT probe, 2026-11-30",
+            remote_keys: Some(RemoteKeys {
+                volume_up: 0x40,
+                volume_down: 0x20,
+                repeater: 0x01
+            }),
         }
     );
 }
@@ -169,6 +197,8 @@ fn advertised_name_matches_the_case_sensitive_prefix() {
     }
     let found = match_advertised_name(Some("PTT-Z")).expect("matches");
     assert!(std::ptr::eq(found, &raw const DEVICES[1]));
+    let found = match_advertised_name(Some("PTT-M600")).expect("matches");
+    assert!(std::ptr::eq(found, &raw const DEVICES[2]));
     for bad in [
         Some("b02ptt-1"),
         Some("xB02PTT"),
@@ -241,6 +271,35 @@ fn pryme_accepts_the_short_uuids_core_bluetooth_reports() {
             properties: 0x18
         }]
     ));
+}
+
+#[test]
+fn m600_accepts_its_read_notify_characteristic() {
+    // From the probe: FFE0 holding FFE1 with read and notify (0x12), as
+    // CoreBluetooth reports it, short.
+    let d = m600();
+    let service = Uuid128::parse("FFE0").expect("short service parses");
+    let characteristic = Uuid128::parse("FFE1").expect("short characteristic parses");
+    assert!(accepts_gatt(
+        d,
+        service,
+        &[GattCharacteristic {
+            uuid: characteristic,
+            properties: 0x12
+        }]
+    ));
+    assert!(!accepts_gatt(
+        d,
+        service,
+        &[GattCharacteristic {
+            uuid: characteristic,
+            properties: 0x02
+        }]
+    ));
+    // The captured presses; any other byte releases, never presses.
+    assert_eq!(decode(d.decode, &[0x01]), Decoded::Press);
+    assert_eq!(decode(d.decode, &[0x00]), Decoded::Release);
+    assert_eq!(decode(d.decode, &[0x02]), Decoded::Malformed);
 }
 
 #[test]
@@ -359,4 +418,22 @@ fn notify_bytes_keep_the_true_length() {
     let eight = NotifyBytes::from_slice(&[0x01, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(eight.len, 8);
     assert_eq!(eight.decoded(rule), Decoded::Malformed);
+}
+
+#[test]
+fn m600_has_remote_keys() {
+    assert_eq!(
+        m600().remote_keys,
+        Some(RemoteKeys {
+            volume_up: 0x40,
+            volume_down: 0x20,
+            repeater: 0x01
+        })
+    );
+}
+
+#[test]
+fn only_the_m600_has_remote_keys() {
+    assert_eq!(b02().remote_keys, None);
+    assert_eq!(pryme().remote_keys, None);
 }

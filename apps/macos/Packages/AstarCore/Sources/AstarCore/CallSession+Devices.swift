@@ -47,6 +47,10 @@ extension CallSession {
         try station.setInputGain(gain)
     }
 
+    /// The output gain the user asked for: what `setOutputGain` last set,
+    /// even while half-duplex has the speaker muted.
+    public var outputGain: Float { desiredOutputGain }
+
     /// Set the output (RX/speaker) gain multiplier. Engine range `0.0...4.0`
     /// (iax-a4e7); the Quick-settings UI only offers `1.0...4.0` — the
     /// internal half-duplex mute still uses this API directly with `0`.

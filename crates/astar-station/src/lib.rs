@@ -49,6 +49,7 @@ mod sstv_packets;
 mod sstv_tx;
 mod station;
 
+pub use astar_asl3::{PortalAuth, is_client_id, new_client_id};
 /// The D-Star vocoder choice (astar-dstar-perens): the dongle by default, or
 /// the software vocoder in a `dstar-soft-ambe` build. D-Star only.
 pub use astar_codec::vocoder_choice::{

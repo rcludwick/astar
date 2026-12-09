@@ -100,7 +100,7 @@ public final class UserDefaultsMicProfileStore: MicProfileStore {
     private let defaults: UserDefaults
     private let key = "audio.micProfiles"
 
-    public init(_ defaults: UserDefaults = .standard) {
+    public init(_ defaults: UserDefaults = ProcessStorage.defaults) {
         self.defaults = defaults
     }
 

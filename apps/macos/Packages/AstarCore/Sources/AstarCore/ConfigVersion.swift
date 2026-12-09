@@ -39,7 +39,7 @@ public enum ConfigVersion {
 
     /// Record the current version in a preferences domain. Idempotent; call it
     /// at launch.
-    public static func stamp(_ defaults: UserDefaults = .standard) {
+    public static func stamp(_ defaults: UserDefaults = ProcessStorage.defaults) {
         defaults.set(current, forKey: defaultsKey)
     }
 
@@ -48,7 +48,7 @@ public enum ConfigVersion {
     /// An unstamped domain reads as **1**, not 0: everything written before the
     /// version existed *is* version 1 — that is what version 1 describes — and
     /// reporting 0 would invent a migration that has nothing to do.
-    public static func installed(in defaults: UserDefaults = .standard) -> Int {
+    public static func installed(in defaults: UserDefaults = ProcessStorage.defaults) -> Int {
         let raw = defaults.integer(forKey: defaultsKey)
         return raw == 0 ? 1 : raw
     }

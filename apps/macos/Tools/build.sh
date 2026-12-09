@@ -51,13 +51,13 @@ done
 
 # 1. Preflight: both xcframeworks must exist (gitignored, regenerable).
 #
-# HARD FAIL, never a silent fallback. bindings/swift/Package.swift picks its
+# HARD FAIL, never a silent fallback. bindings/astar-station/Package.swift picks its
 # linking path by whether the xcframework is on disk; if it is missing the app
 # would quietly drop to the host-only static-lib path (no iOS slice, confusing
 # link errors) instead of saying what is wrong.
 REPO="$(cd "$HERE/../.." && pwd)"
 missing=0
-[ -e "$REPO/bindings/swift/astar.xcframework" ] || { echo "!! missing bindings/swift/astar.xcframework" >&2; missing=1; }
+[ -e "$REPO/bindings/astar-station/astar.xcframework" ] || { echo "!! missing bindings/astar-station/astar.xcframework" >&2; missing=1; }
 [ -e "$REPO/bindings/swift-serial/astarserial.xcframework" ] || { echo "!! missing bindings/swift-serial/astarserial.xcframework" >&2; missing=1; }
 if [ "$missing" -ne 0 ]; then
   echo "!! run \`just xcframework\` (builds BOTH) and try again." >&2
@@ -70,7 +70,7 @@ fi
 # shellcheck source=vocals-stamp.sh
 source "$HERE/Tools/vocals-stamp.sh"
 WANT_VOCALS="${ASTAR_VOCALS:-0}"
-HAVE_VOCALS="$(vocals_have_value "$REPO/bindings/swift")"
+HAVE_VOCALS="$(vocals_have_value "$REPO/bindings/astar-station")"
 if [ "$(vocals_rebuild_decision "$HAVE_VOCALS" "$WANT_VOCALS")" = rebuild ]; then
   echo ">> xcframework was built with ASTAR_VOCALS=$HAVE_VOCALS, this build wants $WANT_VOCALS: rebuilding it"
   (cd "$REPO" && ASTAR_VOCALS="$WANT_VOCALS" just xcframework)

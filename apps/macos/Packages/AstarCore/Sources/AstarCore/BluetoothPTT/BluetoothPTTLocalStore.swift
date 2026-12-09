@@ -54,7 +54,7 @@ public final class UserDefaultsBluetoothPTTLocalStore: BluetoothPTTLocalStore {
 
     private let defaults: UserDefaults
 
-    public init(_ defaults: UserDefaults = .standard) {
+    public init(_ defaults: UserDefaults = ProcessStorage.defaults) {
         self.defaults = defaults
     }
 

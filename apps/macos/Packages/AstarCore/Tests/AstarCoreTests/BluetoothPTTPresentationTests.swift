@@ -131,6 +131,67 @@ final class BluetoothPTTPresentationTests: XCTestCase {
         }
     }
 
+    /// A press the call refused (no answered call) says so, in a calm tone,
+    /// everywhere; a latch after a loss keeps "release to arm".
+    func testPressRefusedByTheCallSaysNoCall() {
+        let settings = P.settingsStatus(status: .releaseToArm, signal: nil, pressRefused: true)
+        XCTAssertEqual(settings.text, "Press ignored: no call is up. The button works.")
+        XCTAssertEqual(settings.tone, .secondary)
+        let quick = P.quickStatus(
+            status: .releaseToArm, signal: nil, shortName: "PTT-M600", pressRefused: true)
+        XCTAssertEqual(quick.text, settings.text)
+        XCTAssertEqual(
+            P.chipText(
+                status: .releaseToArm, signal: nil, shortName: "PTT-M600", transmitBlocked: false,
+                pressRefused: true),
+            "PTT-M600 · no call")
+        XCTAssertEqual(
+            P.chipTone(status: .releaseToArm, transmitBlocked: false, pressRefused: true),
+            .secondary)
+        XCTAssertEqual(
+            P.chipAccessibilityValue(
+                name: "PTT-M600-1234", status: .releaseToArm, signal: nil, transmitBlocked: false,
+                pressRefused: true),
+            "PTT-M600-1234, press ignored: no call is up")
+        // The flag only rewords the release-to-arm wait.
+        XCTAssertEqual(
+            P.settingsStatus(status: .ready, signal: nil, pressRefused: true).text, "Ready")
+        XCTAssertEqual(
+            P.settingsStatus(status: .releaseToArm, signal: nil).text,
+            "Press ignored: release and press again")
+    }
+
+    /// A press with no call that started a dial says "dialing…", calmly, and
+    /// wins over the "no call" wording.
+    func testPressDialedSaysDialing() {
+        XCTAssertEqual(
+            P.chipText(
+                status: .releaseToArm, signal: nil, shortName: "PTT-M600", transmitBlocked: false,
+                pressRefused: true, pressDialed: true),
+            "PTT-M600 · dialing…")
+        XCTAssertEqual(
+            P.chipTone(
+                status: .releaseToArm, transmitBlocked: false, pressRefused: true,
+                pressDialed: true),
+            .secondary)
+        XCTAssertEqual(
+            P.chipAccessibilityValue(
+                name: "PTT-M600-1234", status: .releaseToArm, signal: nil, transmitBlocked: false,
+                pressDialed: true),
+            "PTT-M600-1234, dialing")
+        let settings = P.settingsStatus(
+            status: .releaseToArm, signal: nil, pressRefused: true, pressDialed: true)
+        XCTAssertEqual(settings.text, "Dialing…")
+        XCTAssertEqual(settings.tone, .secondary)
+        let quick = P.quickStatus(
+            status: .releaseToArm, signal: nil, shortName: "PTT-M600", pressDialed: true)
+        XCTAssertEqual(quick.text, "Dialing…")
+        XCTAssertEqual(quick.tone, .secondary)
+        // Only the release-to-arm wait is reworded.
+        XCTAssertEqual(
+            P.settingsStatus(status: .ready, signal: nil, pressDialed: true).text, "Ready")
+    }
+
     func testQuickStatus() {
         let ready = P.quickStatus(status: .ready, signal: .strong, shortName: "B02PTT")
         XCTAssertEqual(ready.text, "B02PTT · strong")
@@ -212,6 +273,27 @@ final class BluetoothPTTPresentationTests: XCTestCase {
             P.bannerText(
                 engine: stop, bluetooth: nil, shortName: "B02PTT",
                 now: t0.addingTimeInterval(8), keyedSince: nil))
+    }
+
+    /// What the banner's once-a-second clock is for. The banner view keeps its
+    /// own `now`, last moved up to a second ago, and keeps ticking after the
+    /// text hides: a clock still behind a fresh stop shows it, and a second
+    /// stop after the first has hidden shows, then hides 8 s after itself.
+    func testBannerFollowsATickingClockAcrossTwoStops() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let first = engineStop(.txTimeout, seconds: 120, at: t0)
+        func text(_ stop: PTTForcedStop, _ now: TimeInterval) -> String? {
+            P.bannerText(
+                engine: stop, bluetooth: nil, shortName: "B02PTT",
+                now: t0.addingTimeInterval(now), keyedSince: nil)
+        }
+        XCTAssertNotNil(text(first, -0.6), "a clock last ticked before the stop still shows it")
+        XCTAssertNil(text(first, 9), "hidden at the first tick past 8 s")
+
+        let second = engineStop(.txTimeout, seconds: 120, at: t0.addingTimeInterval(20))
+        XCTAssertNotNil(text(second, 19.5), "the stale clock still shows the newer stop")
+        XCTAssertNotNil(text(second, 27))
+        XCTAssertNil(text(second, 28), "and the ticking clock hides it 8 s after itself")
     }
 
     func testBannerDismissedByALaterKeyUp() {

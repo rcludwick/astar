@@ -25,7 +25,7 @@
 #   3. Shipped builds never carry it: astar-server's and astar-netrec's
 #      `release` feature sets resolve no `vocals` package, and the only place
 #      that adds the `vocals` feature to the xcframework build is the
-#      ASTAR_VOCALS=1 branch of bindings/swift/build-xcframework.sh.
+#      ASTAR_VOCALS=1 branch of bindings/astar-station/build-xcframework.sh.
 #   6. Pinned: the overlay names a `rev =`, never a `branch =`.
 #   2. With the overlay, `--features vocals` resolves the real crate, from the
 #      pinned git source, with none of its features on (needs the network, so it
@@ -250,7 +250,7 @@ for crate in astar-server astar-netrec; do
     fail=1
   fi
 done
-XC=bindings/swift/build-xcframework.sh
+XC=bindings/astar-station/build-xcframework.sh
 if [ ! -f "$XC" ]; then
   echo "FAIL: $XC is missing." >&2
   fail=1

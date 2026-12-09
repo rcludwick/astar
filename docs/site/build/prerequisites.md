@@ -46,7 +46,7 @@ rustc --version          # want 1.89 or newer
 
     | Requirement | Why | Install |
     |---|---|---|
-    | **macOS 13+** | Declared deployment target; uses `ViewThatFits` and other macOS 13 SwiftUI APIs. | — |
+    | **macOS 14+** | Declared deployment target; the app's models use the Observation framework, which needs it. | — |
     | **Full Xcode** | Provides `xcodebuild` and the SwiftUI/AppKit SDKs. Command Line Tools alone are **not** sufficient. | App Store, then `sudo xcode-select -s /Applications/Xcode.app` |
     | **XcodeGen** | Generates the gitignored `astar.xcodeproj` from `apps/macos/project.yml`. | `brew install xcodegen` |
     | **just** | Task runner for build and test recipes. | `brew install just` |

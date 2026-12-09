@@ -4,8 +4,8 @@
 
 #if os(macOS)
     import AstarCore
-    import Combine
     import Foundation
+    import Observation
 
     /// The panes the main window can show (astar-1f7d, astar-5a41).
     ///
@@ -42,9 +42,10 @@
     /// that way: ⌘, and the footer button drive the same pane rather than the menu
     /// opening a second, competing settings window.
     @MainActor
-    final class AppNavigation: ObservableObject {
+    @Observable
+    final class AppNavigation {
         /// The pane on screen. Everything else here is a view onto this.
-        @Published var pane: AppPane = .call
+        var pane: AppPane = .call
 
         /// True while the main window shows Settings instead of the call UI.
         ///
@@ -67,11 +68,11 @@
         /// `onPane` is what keeps a stale target from firing: if something else
         /// moved the window on (⌘, while the analyzer is up, say), the recorded
         /// pane no longer matches and Back falls back to `.call`.
-        private var returnTarget: (onPane: AppPane, returnsTo: AppPane)?
+        @ObservationIgnored private var returnTarget: (onPane: AppPane, returnsTo: AppPane)?
 
         /// Where Settings should scroll to when it next appears, if anywhere.
         /// The Settings pane consumes it (sets it back to `nil`) once scrolled.
-        @Published var settingsAnchor: SettingsAnchor?
+        var settingsAnchor: SettingsAnchor?
 
         /// Open Settings scrolled to `anchor`. Back returns to wherever the
         /// operator was, exactly as for any pane with more than one way in.
@@ -106,7 +107,7 @@
         /// Opens the SSTV Pictures window. A separate window, not a pane: a
         /// gallery wants room the call window does not have. Set by the
         /// status item controller, which owns the app's windows.
-        var sstvGalleryOpener: (() -> Void)?
+        @ObservationIgnored var sstvGalleryOpener: (() -> Void)?
 
         /// Show the SSTV Pictures window, from Settings → SSTV or the call
         /// card's picture panel.

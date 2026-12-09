@@ -52,9 +52,9 @@
         let onBack: () -> Void
         let onSelect: (String, DirectorySearchNetwork) -> Void
 
-        @EnvironmentObject private var reflectors: ReflectorDirectory
-        @EnvironmentObject private var allstar: AllStarDirectory
-        @EnvironmentObject private var session: CallSession
+        @Environment(ReflectorDirectory.self) private var reflectors
+        @Environment(AllStarDirectory.self) private var allstar
+        @Environment(CallSession.self) private var session
 
         @State private var query = ""
         /// The filter the operator chose. Kept apart from the one shown so a

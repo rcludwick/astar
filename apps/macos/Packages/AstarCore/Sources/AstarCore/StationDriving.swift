@@ -70,6 +70,10 @@ public protocol StationDriving {
     /// without placing a call. Throws on failure (bad password, unknown node,
     /// network). Needs portal creds configured in the station.
     func testMintToken() throws
+    /// Change the AllStarLink sign-in method the next mint uses. Mirrors
+    /// `Station.setPortalAuth(_:)`; a no-op by default for stations without
+    /// an engine and for test fakes.
+    func setPortalAuth(_ mode: PortalAuth) throws
 
     // MARK: M17 (iax-f2b8 Task 8)
 
@@ -434,6 +438,8 @@ public protocol StationDriving {
 }
 
 extension StationDriving {
+    public func setPortalAuth(_ mode: PortalAuth) throws {}
+
     /// Stations with no engine (and test fakes that do not care) have no
     /// monitor: the setters do nothing and the state reads off. The real
     /// `Station` implements all four.

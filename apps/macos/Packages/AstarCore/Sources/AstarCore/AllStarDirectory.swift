@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
-import Combine
 import Foundation
+import Observation
 
 /// The cached AllStarLink node directory: a snapshot shipped in the app, a
 /// cache that sync writes, and the search index over whichever is loaded.
@@ -14,7 +14,8 @@ import Foundation
 /// metadataFileName: "allstar-sync.json")`, so the two directories never share
 /// a cache file or a set of validators.
 @MainActor
-public final class AllStarDirectory: ObservableObject {
+@Observable
+public final class AllStarDirectory {
 
     /// Endpoints and identity. Split out so a test never has to name a host.
     public struct Configuration: Sendable {
@@ -48,16 +49,16 @@ public final class AllStarDirectory: ObservableObject {
     public typealias SyncTrigger = ReflectorDirectory.SyncTrigger
 
     /// The loaded feed — nodes plus the attribution the UI has to show.
-    @Published public private(set) var feed: AllStarFeed
+    public private(set) var feed: AllStarFeed
     /// The search index over `feed`, rebuilt on every load and every sync
     /// that changes the data.
-    @Published public private(set) var index: AllStarIndex
+    public private(set) var index: AllStarIndex
     /// Where the loaded feed came from.
-    @Published public private(set) var origin: ReflectorDirectory.Origin
-    /// Why the last sync attempt failed, or `nil` if it did not. Published
+    public private(set) var origin: ReflectorDirectory.Origin
+    /// Why the last sync attempt failed, or `nil` if it did not. Observable
     /// for the same reason as the reflector directory's: the launch sync has
     /// no caller to throw at.
-    @Published public private(set) var lastSyncError: String?
+    public private(set) var lastSyncError: String?
 
     private let storage: ReflectorDirectoryStoring
     private let feedSync: FeedSync

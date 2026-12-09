@@ -4,7 +4,7 @@
 # Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 #
 # build-xcframework.sh — build astarserial.xcframework for the AstarSerial Swift
-# package (iax-6a6f), the serial-PTT sibling of bindings/swift/build-xcframework.sh.
+# package (iax-6a6f), the serial-PTT sibling of bindings/astar-station/build-xcframework.sh.
 #
 # macOS-ONLY: astar-serial-sys rides `serialport`, which links IOKit and does
 # not target iOS — so this produces a single macOS slice (no iOS/sim slices).

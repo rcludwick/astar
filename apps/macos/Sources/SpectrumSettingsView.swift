@@ -18,7 +18,7 @@
     /// value onto whatever analyzers are currently up; the value persists across
     /// relaunch and is re-applied at launch (see `AppDelegate`).
     struct SpectrumSettingsView: View {
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
 
         @AppStorage(SpectrumDecayPref.key) private var decay = SpectrumDecayPref.defaultValue
 

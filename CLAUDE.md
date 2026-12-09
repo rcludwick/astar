@@ -48,7 +48,7 @@ Consequences worth knowing:
 crates/          astar-lib — the engine (protocol, codecs, audio, PTT, station
                  facade, C ABI). No UI. Includes crates/astar-server, the node
                  daemon.
-bindings/        The engine's own bindings: swift (AstarStation),
+bindings/        The engine's own bindings: astar-station (AstarStation),
                  swift-serial (AstarSerial), python.
 apps/macos/      The SwiftUI app (macOS menu-bar; iOS targeted).
 apps/gui/        The Iced client for Windows/Linux (crate astar-gui).
@@ -87,6 +87,8 @@ just app         # build the macOS app        just run   # build + launch (ad-ho
 just run-signed  # build + launch with the Developer ID, so the Keychain stops asking
                  # (Rob's Mac: use this one; plain `just run` re-prompts every build)
 just app-test    # AstarCore SwiftPM tests    just dmg   # local .dmg
+just app-shots-baseline # draw every app screen offscreen, the reference
+just app-shots-check    # redraw and fail on any picture that changed
 just gui-linux / just gui-windows             # Iced client cross-checks
 just dstar-test  # hardware-free D-Star half
 just nodebench   # astar-server vs a real ASL3 node in podman (not in `just ci`;
@@ -104,11 +106,11 @@ new worktree before its first build. `just clean-builds` removes a merged
 worktree's linked folders with it and sweeps folders whose worktree is gone.
 
 There is no vendoring step and no sibling repo any more: `apps/macos/project.yml`
-points straight at `bindings/swift` and `bindings/swift-serial`. A fresh worktree
+points straight at `bindings/astar-station` and `bindings/swift-serial`. A fresh worktree
 just runs `just xcframework` — no symlinks, and the old "never `git add -A`"
 landmine is gone.
 
-`bindings/swift/Package.swift` picks its linking path by whether the xcframework
+`bindings/astar-station/Package.swift` picks its linking path by whether the xcframework
 is on disk (binaryTarget if present, systemLibrary + raw `.a` if not). The app's
 build scripts hard-fail when it is missing rather than dropping to that fallback
 silently.
@@ -252,11 +254,12 @@ they can be offered back, and its `VENDORED.md` lists them.
 
 Beta releases are published (latest: `gh release list -R rcludwick/astar`, or
 the top of `CHANGELOG.md`): each is a Developer ID-signed, notarized, stapled
-`astar.dmg` on the public repo's releases page (arm64, macOS 13+). Since
-0.1.26-beta the release also carries `astar-intel.dmg`, the same code built
-for x86_64 (Rob, 2026-11-29): `just dmg-intel` builds it on an Apple Silicon
-Mac, and `just publish-intel <version>` attaches it after `just publish`.
-There is no universal build. There is still **no** Homebrew tap or cask and no App Store
+`astar.dmg` on the public repo's releases page (arm64, macOS 14+; the last
+release for macOS 13 is 0.1.27-beta). Since 0.1.26-beta the release also
+carries `astar-intel.dmg`, the same code built for x86_64 (Rob, 2026-11-29):
+`just dmg-intel` builds it on an Apple Silicon Mac, and `just publish-intel
+<version>` attaches it after `just publish`. There is no universal build.
+There is still **no** Homebrew tap or cask and no App Store
 listing. Do not write install instructions that imply otherwise.
 
 `just dmg` reproduces that image. It discovers a "Developer ID Application"

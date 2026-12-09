@@ -77,6 +77,29 @@ mint a fresh token per connection.
     validates **only inside an inbound IAX2 call context**, not via a standalone
     HTTP request. Dial a node to test it.
 
+### AppAuth (ASL002): the replacement token
+
+AllStarLink's App Authentication standard (ASL002, released 2026-12-05)
+replaces the Web Transceiver token, whose logins end on **2027-06-03**. astar
+can use either or both, as its sign-in method setting says: the macOS app
+defaults to the Web Transceiver token first and AppAuth when that fails,
+`astar-server` to AppAuth first and the Web Transceiver token when that fails,
+and either can be set to use one alone.
+
+| Step | Request | Result |
+|---|---|---|
+| Request a token | `POST https://api.allstarlink.org/v1/appauth/request`, JSON `{"username": "<callsign>", "password": "<portal account password>", "client-id": "<UUIDv4>"}` | HTTP 200 `{"status": true, "auth-token": "<token>"}`; bad credentials are also HTTP 200, with `"status": false` and a null token; HTTP 429 when rate-limited |
+
+The `client-id` is a UUID the installation generates once and keeps; it is
+used only for rate limiting (one request a second per client id, at most three
+live tokens per client id and username). Tokens are single use and expire after
+24 hours, so astar requests one per call and never reuses it.
+
+The IAX2 call is the Web Transceiver call unchanged, except that
+`CALLING_NAME` is `<auth-token>/<CALLSIGN>`, the callsign upper-cased. The
+node's dialplan splits it at the `/` and checks the token with
+`/v1/appauth/validate`.
+
 ### The node-side gate (dialplan)
 
 The guest call enters the node's `[allstar-public]` dialplan context, which

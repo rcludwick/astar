@@ -24,9 +24,10 @@
     /// level it implied otherwise. The callsign is what every network
     /// transmits, so the callsign is what gets the top of the pane.
     struct StationIdentityView: View {
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
 
         var body: some View {
+            @Bindable var session = session
             SettingsSection(.operatorIdentity) {
                 VStack(alignment: .leading, spacing: 4) {
                     SettingsField("Callsign") {

@@ -11,9 +11,10 @@ description = "AllStarLink (ASL3) service layer: web-transceiver token minting a
 [dependencies]
 serde_json.workspace = true
 ureq = "2"
+uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
-astar-http = { path = "../astar-http", version = "0.1.27-beta", features = ["testing"] }
+astar-http = { path = "../astar-http", version = "0.1.28-beta", features = ["testing"] }
 
 [lints]
 workspace = true

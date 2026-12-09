@@ -14,13 +14,13 @@
     /// sits at the top of Settings; the complex config (create/edit Setups, full
     /// duplex, credentials, serial) lives below it there. Callers supply padding.
     struct QuickConfigView: View {
-        @EnvironmentObject private var session: CallSession
-        @EnvironmentObject private var setups: SetupController
-        @EnvironmentObject private var micAnalyzer: MicAnalyzerController
+        @Environment(CallSession.self) private var session
+        @Environment(SetupController.self) private var setups
+        @Environment(MicAnalyzerController.self) private var micAnalyzer
         // Reactive device list (CoreAudio hotplug-backed). Reading it is instant —
         // no enumeration on appear — which is what keeps the reveal smooth, and the
         // pickers update live when hardware changes.
-        @EnvironmentObject private var deviceMonitor: AudioDeviceMonitor
+        @Environment(AudioDeviceMonitor.self) private var deviceMonitor
 
         /// The network selected in the dial picker (astar-5d8e) — passed in by
         /// the caller rather than read from `@AppStorage` here, since the
@@ -335,8 +335,10 @@
             .onChange(of: selectedInput) { _ in trackDeviceReadiness() }
             .onChange(of: selectedOutput) { _ in trackDeviceReadiness() }
             // A Setup applied elsewhere (right-click menu) swaps the devices — keep the
-            // pickers in sync while this view is on screen.
-            .onReceive(setups.$selectedID) { _ in syncFromStore() }
+            // pickers in sync while this view is on screen. Every apply counts,
+            // a re-apply of the selected config included; `onAppear` covers the
+            // first read.
+            .onChange(of: setups.selectionWrites) { _ in syncFromStore() }
         }
 
         /// A labeled rounded sub-card matching the saved-config cards, used to group
@@ -1134,7 +1136,7 @@
     /// only this row, not the whole settings pane (astar-3e04). Mirrors the
     /// `sublabel(_:)` styling of the sibling rows.
     private struct VoxLiveLevelRow: View {
-        @ObservedObject var meters: CallMeters
+        let meters: CallMeters
         let testing: Bool
         let threshold: Float
         let labelWidth: CGFloat

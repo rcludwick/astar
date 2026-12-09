@@ -70,9 +70,9 @@ if ! cargo tree -p astar-netrec -e normal --prefix none --features release 2>/de
   echo "FAIL: astar-netrec's release feature set does not include dstar-soft-ambe." >&2
   fail=1
 fi
-if ! grep -qE 'ASTAR_DSTAR_SOFT_AMBE:-1\}' bindings/swift/build-xcframework.sh ||
-  ! grep -qE 'features dstar-soft-ambe' bindings/swift/build-xcframework.sh; then
-  echo "FAIL: bindings/swift/build-xcframework.sh no longer builds the software D-Star" >&2
+if ! grep -qE 'ASTAR_DSTAR_SOFT_AMBE:-1\}' bindings/astar-station/build-xcframework.sh ||
+  ! grep -qE 'features dstar-soft-ambe' bindings/astar-station/build-xcframework.sh; then
+  echo "FAIL: bindings/astar-station/build-xcframework.sh no longer builds the software D-Star" >&2
   echo "      vocoder in by default (ASTAR_DSTAR_SOFT_AMBE defaults to 1)." >&2
   fail=1
 fi

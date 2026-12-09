@@ -25,8 +25,8 @@
 # directly — see README.md).
 #
 # Usage:
-#   bindings/swift/build-xcframework.sh            # debug
-#   PROFILE=release bindings/swift/build-xcframework.sh
+#   bindings/astar-station/build-xcframework.sh            # debug
+#   PROFILE=release bindings/astar-station/build-xcframework.sh
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

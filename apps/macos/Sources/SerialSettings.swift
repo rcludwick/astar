@@ -3,8 +3,9 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 #if os(macOS)
-    import Foundation
+    import AstarCore
     import AstarSerial
+    import Foundation
 
     /// Persisted serial-PTT preferences: the enabled flag plus the full
     /// `SerialConfig` (port, key/radio lines + polarity, debounce, RX mode/floor/hang).
@@ -45,7 +46,7 @@
 
         private let defaults: UserDefaults
 
-        init(_ defaults: UserDefaults = .standard) {
+        init(_ defaults: UserDefaults = ProcessStorage.defaults) {
             self.defaults = defaults
         }
 

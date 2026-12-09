@@ -8,8 +8,8 @@ options:
   bundleIdPrefix: com.aj7hr
   createIntermediateGroups: true
   deploymentTarget:
-    macOS: "13.0"   # MenuBarExtra requires macOS 13+
-    iOS: "16.0"
+    macOS: "14.0"   # the Observation framework needs macOS 14+
+    iOS: "17.0"
   groupSortPosition: top
 
 # Local SwiftPM packages, all in this repo — nothing is vendored across repos
@@ -18,7 +18,7 @@ options:
 # the app (Tools/build.sh checks and tells you).
 packages:
   AstarStation:
-    path: ../../bindings/swift
+    path: ../../bindings/astar-station
   # Serial PTT (UCI150) binding — macOS-only (links IOKit for USB serial
   # enumeration). Scoped to the macOS target's dependency below; the iOS target
   # never links it.
@@ -39,7 +39,7 @@ settings:
     # together; `just ci` fails if they disagree.
     # (App Store submission would demand a purely numeric n.n.n here; nothing
     # is submitted or notarised today — build-from-source only.)
-    MARKETING_VERSION: "0.1.27-beta"
+    MARKETING_VERSION: "0.1.28-beta"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     GENERATE_INFOPLIST_FILE: "YES"

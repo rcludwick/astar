@@ -1080,6 +1080,17 @@ fn apply_live_tier(ctrl: &NodeController, outcome: &SaveOutcome) -> LiveOutcome 
         applied.extend(packet_log_paths);
     }
 
+    if live.iter().any(|p| p == "portal.auth") {
+        // Read at each mint; the default when the section or key is absent.
+        let mode = outcome
+            .config
+            .portal
+            .as_ref()
+            .map_or(astar_station::PortalAuth::AppAuthFirst, |p| p.auth);
+        ctrl.set_portal_auth(mode);
+        applied.push("portal.auth".to_string());
+    }
+
     LiveOutcome {
         applied,
         on_restart,
@@ -3001,7 +3012,8 @@ mod tests {
                 "audio.output",
                 "m17.enabled",
                 "m17.reflectors",
-                "packet_log."
+                "packet_log.",
+                "portal.auth"
             ])
         );
         assert_eq!(

@@ -30,15 +30,31 @@ final class BLEButtonMachineTests: XCTestCase {
                     serviceUUID: "89A8591D-BB19-485B-9F59-58492BC33E24",
                     characteristicUUID: "894C8042-E841-461C-A5C9-5A73D25DB08E",
                     kind: .speakerMic, liveness: .rssi,
-                    verified: "Inrico B02PTT GATT probe, 2026-10-08"),
+                    verified: "Inrico B02PTT GATT probe, 2026-10-08", remoteKeys: nil),
                 BLEButtonDevice(
                     index: 1, id: "pryme-ptt-z", displayName: "Pryme PTT-Z",
                     namePrefix: "PTT-Z",
                     serviceUUID: "0000FFE0-0000-1000-8000-00805F9B34FB",
                     characteristicUUID: "0000FFE1-0000-1000-8000-00805F9B34FB",
                     kind: .buttonOnly, liveness: .rssi,
-                    verified: "Pryme PTT-Z GATT probe, 2026-11-29"),
+                    verified: "Pryme PTT-Z GATT probe, 2026-11-29", remoteKeys: nil),
+                BLEButtonDevice(
+                    index: 2, id: "pryme-ptt-m600", displayName: "Pryme PTT-M600",
+                    namePrefix: "PTT-M600",
+                    serviceUUID: "0000FFE0-0000-1000-8000-00805F9B34FB",
+                    characteristicUUID: "0000FFE1-0000-1000-8000-00805F9B34FB",
+                    kind: .buttonOnly, liveness: .rssi,
+                    verified: "Pryme PTT-M600 GATT probe, 2026-11-30",
+                    remoteKeys: BLERemoteKeys(volumeUp: 0x40, volumeDown: 0x20, repeater: 0x01)),
             ])
+    }
+
+    func testOnlyTheM600HasRemoteKeys() {
+        XCTAssertEqual(
+            BLEButtonDevices.all[2].remoteKeys,
+            BLERemoteKeys(volumeUp: 0x40, volumeDown: 0x20, repeater: 0x01))
+        XCTAssertNil(BLEButtonDevices.all[0].remoteKeys)
+        XCTAssertNil(BLEButtonDevices.all[1].remoteKeys)
     }
 
     func testDeviceLookupByID() throws {
@@ -57,6 +73,8 @@ final class BLEButtonMachineTests: XCTestCase {
         XCTAssertEqual(
             BLEButtonDevices.match(advertisedName: "PTT-Z")?.id, "pryme-ptt-z")
         XCTAssertNil(BLEButtonDevices.match(advertisedName: "ptt-z"), "case-sensitive")
+        XCTAssertEqual(
+            BLEButtonDevices.match(advertisedName: "PTT-M600")?.id, "pryme-ptt-m600")
     }
 
     func testAcceptsGATTOnlyWithNotifyOnTheRightUUIDs() throws {

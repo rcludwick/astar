@@ -32,7 +32,7 @@ failures at the end. It uses
 installed. Pass `just --jobs 2 ci` to limit concurrency.
 
 Run `just ci` routinely during Rust development. Run `just ci-full` before
-pushing changes under `apps/macos/`, `bindings/swift/`, or
+pushing changes under `apps/macos/`, `bindings/astar-station/`, or
 `bindings/swift-serial/`, as no remote CI runner currently checks the Swift
 code.
 

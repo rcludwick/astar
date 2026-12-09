@@ -19,11 +19,11 @@
     /// in the Keychain and an import leaves them untouched. The sheet says so
     /// where the user is deciding whether to share the file, not in a doc page.
     struct ConfigTransferView: View {
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
 
-        @EnvironmentObject private var setups: SetupController
+        @Environment(SetupController.self) private var setups
         /// Bumped so the favorites UI re-renders — the node directory is not
-        /// `@Published`, so an import into it is otherwise invisible until the
+        /// observed, so an import into it is otherwise invisible until the
         /// pane is rebuilt.
         @Binding var directoryRevision: Int
 
@@ -163,7 +163,7 @@
                     sections: chosen, session: session,
                     setupStore: UserDefaultsSetupStore(),
                     profileStore: UserDefaultsMicProfileStore(),
-                    defaults: .standard, appVersion: Self.appVersion)
+                    defaults: ProcessStorage.defaults, appVersion: Self.appVersion)
                 try ConfigArchive.encode(archive).write(to: url, options: .atomic)
                 status = "Exported to \(url.lastPathComponent)."
             } catch {
@@ -304,7 +304,7 @@
 
             // Dismiss FIRST, apply on the next runloop turn.
             //
-            // Applying writes to an @EnvironmentObject (SetupController) and to
+            // Applying writes to an observed model (SetupController) and to
             // the parent's @State (directoryRevision), which rebuilds the whole
             // Settings list. Doing that in the same turn as `sheet = nil` means
             // the rebuild lands mid-dismissal and re-presents the sheet with its
@@ -316,7 +316,7 @@
                     wanted, session: session,
                     setupStore: UserDefaultsSetupStore(),
                     profileStore: UserDefaultsMicProfileStore(),
-                    defaults: .standard)
+                    defaults: ProcessStorage.defaults)
                 // An import writes straight to the stores, behind the live
                 // controllers' backs. Without these the imported configs do not
                 // appear until relaunch, the ★ renders against a stale

@@ -128,6 +128,11 @@ public enum ConfigTransfer {
             session.setTxTimeoutSeconds(
                 UserDefaultsAudioSettingsStore(defaults).load().txTimeoutSeconds)
         }
+        // The sign-in method is read by the engine at each mint, so an
+        // imported one has to reach the station now, as the time-out does.
+        if archive.settings?[AllStarSignIn.defaultsKey] != nil {
+            session.setSignInMethod(AllStarSignIn.load(defaults))
+        }
         for (key, value) in archive.interface ?? [:] where !isLocalOnlyKey(key) {
             defaults.set(value.defaultsValue, forKey: key)
         }

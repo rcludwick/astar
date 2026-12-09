@@ -81,17 +81,20 @@ final class BluetoothPTTSettingsTextTests: XCTestCase {
             PTTHardwareChoice.bluetooth(deviceID: "inrico-b02ptt"))
     }
 
-    func testOptionsAreTheFiveChoicesInOrder() {
+    func testOptionsAreTheSixChoicesInOrder() {
         let options = PTTHardwarePickerModel.options(selection: PTTHardwareChoice.none)
         XCTAssertEqual(
             options,
             [
                 .none, .uci150, .customSerial, .bluetooth(deviceID: "inrico-b02ptt"),
-                .bluetooth(deviceID: "pryme-ptt-z"),
+                .bluetooth(deviceID: "pryme-ptt-z"), .bluetooth(deviceID: "pryme-ptt-m600"),
             ])
         XCTAssertEqual(
             options.map(\.title),
-            ["None", "AllScan UCI150", "Custom serial", "Inrico B02PTT", "Pryme PTT-Z"])
+            [
+                "None", "AllScan UCI150", "Custom serial", "Inrico B02PTT", "Pryme PTT-Z",
+                "Pryme PTT-M600",
+            ])
     }
 
     /// A config naming a device this build's table lacks still shows what it
@@ -103,7 +106,8 @@ final class BluetoothPTTSettingsTextTests: XCTestCase {
             options,
             [
                 .none, .uci150, .customSerial, .bluetooth(deviceID: "inrico-b02ptt"),
-                .bluetooth(deviceID: "pryme-ptt-z"), .bluetooth(deviceID: "retired-button"),
+                .bluetooth(deviceID: "pryme-ptt-z"), .bluetooth(deviceID: "pryme-ptt-m600"),
+                .bluetooth(deviceID: "retired-button"),
             ])
     }
 
@@ -425,6 +429,47 @@ final class BluetoothPTTSettingsTextTests: XCTestCase {
             BluetoothPTTSettingsText.peripheralText(
                 connected: nil, confirmations: [], preferredName: nil),
             "—")
+    }
+
+    /// The extra-keys line: pairing first, then Input Monitoring, else nothing.
+    /// A row without extra keys never gets one.
+    func testRemoteKeysLine() throws {
+        let m600 = try XCTUnwrap(BLEButtonDevices.device(id: "pryme-ptt-m600"))
+        XCTAssertNotNil(m600.remoteKeys)
+        XCTAssertEqual(
+            BluetoothPTTSettingsText.remoteKeysLine(
+                device: m600, present: false, access: .granted, shortName: "PTT-M600"),
+            "Pair the PTT-M600 in System Settings to use its +/− and ←/→ keys.")
+        // Without Input Monitoring the seize fails, so the device never reads
+        // as present: the permission line wins over the pairing line.
+        XCTAssertEqual(
+            BluetoothPTTSettingsText.remoteKeysLine(
+                device: m600, present: false, access: .denied, shortName: "PTT-M600"),
+            "Extra keys need Input Monitoring.")
+        XCTAssertEqual(
+            BluetoothPTTSettingsText.remoteKeysLine(
+                device: m600, present: true, access: .denied, shortName: "PTT-M600"),
+            "Extra keys need Input Monitoring.")
+        XCTAssertEqual(
+            BluetoothPTTSettingsText.remoteKeysLine(
+                device: m600, present: false, access: .unknown, shortName: "PTT-M600"),
+            "Pair the PTT-M600 in System Settings to use its +/− and ←/→ keys.")
+        XCTAssertNil(
+            BluetoothPTTSettingsText.remoteKeysLine(
+                device: m600, present: true, access: .granted, shortName: "PTT-M600"))
+        XCTAssertNil(
+            BluetoothPTTSettingsText.remoteKeysLine(
+                device: m600, present: true, access: .unknown, shortName: "PTT-M600"))
+        XCTAssertEqual(
+            BluetoothPTTSettingsText.remoteKeysLink,
+            BluetoothPTTSettingsLink(
+                title: "Open Privacy & Security…",
+                url: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"))
+        XCTAssertEqual(BluetoothPTTSettingsText.speakNamesToggle, "Speak repeater names")
+        let b02 = try b02ptt()
+        XCTAssertNil(
+            BluetoothPTTSettingsText.remoteKeysLine(
+                device: b02, present: false, access: .denied, shortName: "B02PTT"))
     }
 
     /// The two problems Rob can fix in System Settings get a button there;
