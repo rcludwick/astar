@@ -17,8 +17,8 @@
         /// The app's device list, already enumerated off the main thread — the
         /// pane appears on a user gesture, and CoreAudio enumeration on the main
         /// thread is a visible hitch on that path.
-        @EnvironmentObject private var deviceMonitor: AudioDeviceMonitor
-        @ObservedObject var vm: MicCharacterization
+        @Environment(AudioDeviceMonitor.self) private var deviceMonitor
+        @Bindable var vm: MicCharacterization
         @State private var inputs: [String] = []
         /// The detection threshold persists across visits to the pane — an
         /// operator who found the right level for their shack shouldn't re-find
@@ -249,70 +249,6 @@
         }
     }
 
-    /// Shared log-frequency / dBFS axis math for the voice-band spectrum canvases.
-    /// Mirrors the engine's spectrum band (SPECTRUM_LO_HZ…SPECTRUM_HI_HZ) so the
-    /// single-series mic analyzer and the overlaid in-call TX/RX FFT agree.
-    enum SpectrumAxis {
-        static let fLo = 100.0, fHi = 3900.0
-
-        /// A dBFS level as the UI spells it: a typographic minus (U+2212), which
-        /// aligns with digits in a monospaced-digit font where a hyphen does not.
-        /// The slider's value and the canvas's line tags share it so the number
-        /// under the graph and the number on the graph read identically.
-        static func dbfsLabel(_ db: Double) -> String {
-            let n = Int(db.rounded())
-            return n < 0 ? "−\(-n) dBFS" : "\(n) dBFS"
-        }
-
-        /// y for a dBFS value over a fixed −120…0 range (0 dB at the top).
-        static func y(_ db: Float, height: CGFloat) -> CGFloat {
-            let clamped = min(0, max(-120, db))
-            return height * CGFloat(1 - (clamped + 120) / 120)
-        }
-
-        /// Fractional x position (0…1) of frequency `f`, **snapped to the engine's log
-        /// bin** so a marker/label sits exactly on the equal-width bar for that bin.
-        /// Mirrors the engine's `idx = floor(pos · binCount)` mapping; otherwise a
-        /// tone drawn in bin `idx` (at `idx/(binCount-1)`) and a marker at the
-        /// continuous `pos` disagree by up to a bin width.
-        static func binFraction(_ f: Double, binCount: Int) -> Double? {
-            guard f > 0, binCount > 1 else { return nil }
-            let pos = (log(f) - log(fLo)) / (log(fHi) - log(fLo))
-            let clamped = min(1, max(0, pos))
-            let idx = min(Int(clamped * Double(binCount)), binCount - 1)
-            return Double(idx) / Double(binCount - 1)
-        }
-
-        /// 0 / −60 / −120 dB gridlines, drawn faint across the canvas.
-        static func drawGridlines(in ctx: GraphicsContext, size: CGSize) {
-            for db in [Float(0), -60, -120] {
-                var line = Path()
-                line.move(to: CGPoint(x: 0, y: y(db, height: size.height)))
-                line.addLine(to: CGPoint(x: size.width, y: y(db, height: size.height)))
-                ctx.stroke(line, with: .color(.secondary.opacity(0.25)), lineWidth: 0.5)
-            }
-        }
-
-        /// Frequency-axis labels, spread along the bottom at their log positions.
-        static func drawFrequencyTicks(in ctx: GraphicsContext, size: CGSize, binCount: Int) {
-            let ticks: [(String, Double)] = [
-                ("100", 100), ("500", 500),
-                ("1k", 1000), ("2k", 2000), ("3.9k", 3900),
-            ]
-            for (i, tick) in ticks.enumerated() {
-                guard let frac = binFraction(tick.1, binCount: binCount) else { continue }
-                let anchor: UnitPoint =
-                    i == 0
-                    ? .bottomLeading
-                    : (i == ticks.count - 1 ? .bottomTrailing : .bottom)
-                ctx.draw(
-                    Text(tick.0).font(.caption2).foregroundColor(.secondary),
-                    at: CGPoint(x: CGFloat(frac) * size.width, y: size.height),
-                    anchor: anchor)
-            }
-        }
-    }
-
     /// Draws peak-held dBFS bins (-120…0) as a filled area on a log frequency axis
     /// (~100 Hz–3.9 kHz), with red markers at the notch frequencies a profile would
     /// filter and two horizontal reference lines: the **background** noise (grey,
@@ -335,61 +271,81 @@
         /// peak hold. `nil` draws no line.
         var backgroundDbfs: Float?
 
-        private static func binFraction(_ f: Double, binCount: Int) -> Double? {
-            SpectrumAxis.binFraction(f, binCount: binCount)
+        /// One notch marker: where it sits, its frequency, and how its label
+        /// (if it gets one) is anchored.
+        private struct Marker {
+            let fraction: CGFloat
+            let x: CGFloat
+            let hz: Double
+            let label: UnitPoint?
         }
 
         var body: some View {
-            Canvas { ctx, size in
-                guard bins.count > 1 else { return }
-                func y(_ db: Float) -> CGFloat { SpectrumAxis.y(db, height: size.height) }
-                let dx = size.width / CGFloat(bins.count - 1)
-                var path = Path()
-                path.move(to: CGPoint(x: 0, y: size.height))
-                for (i, db) in bins.enumerated() {
-                    path.addLine(to: CGPoint(x: CGFloat(i) * dx, y: y(db)))
+            GeometryReader { geo in
+                if bins.count > 1 {
+                    let size = geo.size
+                    ZStack(alignment: .topLeading) {
+                        SpectrumAreaShape(bins: bins)
+                            .fill(
+                                LinearGradient(
+                                    colors: [.green.opacity(0.7), .green.opacity(0.15)],
+                                    startPoint: .top, endPoint: .bottom))
+                        SpectrumGridlines()
+                        // Background then threshold, both under the notch markers
+                        // so a caught peak is drawn over the line that caught it.
+                        levelLines(size: size)
+                        // Notch markers the profile would filter, labelled with
+                        // their frequency (Hz) in red at the top.
+                        let markers = markers(width: size.width)
+                        ForEach(markers.indices, id: \.self) { i in
+                            let marker = markers[i]
+                            VLineShape(fraction: marker.fraction, top: 11)  // room for the label
+                                .stroke(
+                                    Color.red.opacity(0.7),
+                                    style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
+                            if let anchor = marker.label {
+                                Text("\(Int(marker.hz))").font(.system(size: 9))
+                                    .foregroundColor(.red)
+                                    .pinned(anchor, at: CGPoint(x: marker.x, y: 0))
+                                    // Decorative (astar-a9c3 F5), as when
+                                    // it was drawn into the graph.
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        SpectrumFrequencyTicks(binCount: bins.count)
+                    }
+                    .frame(width: size.width, height: size.height)
+                    // The shapes do not clip on their own; a gridline on the
+                    // top edge shows only its lower half.
+                    .clipped()
+                    // Drawn as one flat layer, as the old drawing-context view was:
+                    // labels land on the same pixels and gradients within one level.
+                    // Mac and iPhone only; Android draws its own (see GraphShapes.swift).
+                    .drawingGroup()
                 }
-                path.addLine(to: CGPoint(x: size.width, y: size.height))
-                path.closeSubpath()
-                ctx.fill(
-                    path,
-                    with: .linearGradient(
-                        Gradient(colors: [.green.opacity(0.7), .green.opacity(0.15)]),
-                        startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: 0, y: size.height)))
-                SpectrumAxis.drawGridlines(in: ctx, size: size)
-                // Background then threshold, both under the notch markers so a
-                // caught peak is drawn over the line that caught it.
-                drawLevelLines(in: ctx, size: size)
-                // Notch markers the profile would filter, labelled with their
-                // frequency (Hz) in red at the top.
-                // Every notch gets its marker line; a label only when there is
-                // room for it. Notches cluster (a hum comb puts several within
-                // a few tens of Hz), and stacked labels overprint into a smear —
-                // so labels go left to right and one is skipped when it would
-                // land within `labelGap` points of the last one drawn.
-                let labelGap: CGFloat = 22
-                var lastLabelX: CGFloat = -.infinity
-                let placed = peaks.compactMap { f -> (Double, CGFloat)? in
-                    Self.binFraction(f, binCount: bins.count).map { (f, CGFloat($0) * size.width) }
+            }
+        }
+
+        /// Every notch gets its marker line; a label only when there is room
+        /// for it. Notches cluster (a hum comb puts several within a few tens
+        /// of Hz), and stacked labels overprint into a smear — so labels go
+        /// left to right and one is skipped when it would land within
+        /// `labelGap` points of the last one drawn.
+        private func markers(width: CGFloat) -> [Marker] {
+            let labelGap: CGFloat = 22
+            var lastLabelX: CGFloat = -.infinity
+            let placed = peaks.compactMap { f -> (Double, CGFloat)? in
+                SpectrumAxis.binFraction(f, binCount: bins.count).map { (f, CGFloat($0)) }
+            }
+            return placed.sorted(by: { $0.1 < $1.1 }).map { f, fraction in
+                let x = fraction * width
+                guard x - lastLabelX >= labelGap else {
+                    return Marker(fraction: fraction, x: x, hz: f, label: nil)
                 }
-                for (f, x) in placed.sorted(by: { $0.1 < $1.1 }) {
-                    var marker = Path()
-                    marker.move(to: CGPoint(x: x, y: 11))  // leave room for the label
-                    marker.addLine(to: CGPoint(x: x, y: size.height))
-                    ctx.stroke(
-                        marker, with: .color(.red.opacity(0.7)),
-                        style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
-                    guard x - lastLabelX >= labelGap else { continue }
-                    lastLabelX = x
-                    let anchor: UnitPoint =
-                        x < 16
-                        ? .topLeading
-                        : (x > size.width - 16 ? .topTrailing : .top)
-                    ctx.draw(
-                        Text("\(Int(f))").font(.system(size: 9)).foregroundColor(.red),
-                        at: CGPoint(x: x, y: 0), anchor: anchor)
-                }
-                SpectrumAxis.drawFrequencyTicks(in: ctx, size: size, binCount: bins.count)
+                lastLabelX = x
+                let anchor: UnitPoint =
+                    x < 16 ? .topLeading : (x > width - 16 ? .topTrailing : .top)
+                return Marker(fraction: fraction, x: x, hz: f, label: anchor)
             }
         }
 
@@ -400,7 +356,8 @@
         /// canvas's units a tone reads the same level on both sides.
         ///
         /// Nothing is drawn before the mic delivers bins.
-        private func drawLevelLines(in ctx: GraphicsContext, size: CGSize) {
+        @ViewBuilder
+        private func levelLines(size: CGSize) -> some View {
             let yBackground = backgroundDbfs.map { SpectrumAxis.y($0, height: size.height) }
             let yThreshold = thresholdDbfs.map { SpectrumAxis.y(Float($0), height: size.height) }
             // Close enough that two tags on the same side of their lines would
@@ -412,16 +369,16 @@
             }()
 
             if let y = yBackground, let db = backgroundDbfs {
-                stroke(y, .secondary.opacity(0.7), dash: [2, 3], in: ctx, size: size)
+                line(db, .secondary.opacity(0.7), dash: [2, 3])
                 // Above its line normally; below when crowded, or when the line
                 // rides so high there is no room for a tag over it.
                 tag(
                     "background \(SpectrumAxis.dbfsLabel(Double(db)))",
                     color: .secondary, y: y, trailing: false, below: crowded || y <= 14,
-                    in: ctx, size: size)
+                    size: size)
             }
             if let y = yThreshold, let db = thresholdDbfs {
-                stroke(y, .orange.opacity(0.8), dash: [4, 3], in: ctx, size: size)
+                line(Float(db), .orange.opacity(0.8), dash: [4, 3])
                 // Above the line unless it rides too high to fit a tag there; when
                 // that happens and the two are crowded, drop further so the
                 // background's own below-tag still has its row.
@@ -429,25 +386,21 @@
                 tag(
                     "threshold \(SpectrumAxis.dbfsLabel(db))",
                     color: .orange, y: y, trailing: true, below: below,
-                    gap: below && crowded ? 13 : 2, in: ctx, size: size)
+                    gap: below && crowded ? 13 : 2, size: size)
             }
         }
 
-        /// One full-width horizontal reference line.
-        private func stroke(
-            _ y: CGFloat, _ color: Color, dash: [CGFloat], in ctx: GraphicsContext, size: CGSize
-        ) {
-            var line = Path()
-            line.move(to: CGPoint(x: 0, y: y))
-            line.addLine(to: CGPoint(x: size.width, y: y))
-            ctx.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 1, dash: dash))
+        /// One full-width horizontal reference line at `db`.
+        private func line(_ db: Float, _ color: Color, dash: [CGFloat]) -> some View {
+            HLineShape(fraction: SpectrumAxis.y(db, height: 1))
+                .stroke(color, style: StrokeStyle(lineWidth: 1, dash: dash))
         }
 
         /// A reference line's caption, hugging one edge and clearing its line.
         private func tag(
             _ text: String, color: Color, y: CGFloat, trailing: Bool, below: Bool,
-            gap: CGFloat = 2, in ctx: GraphicsContext, size: CGSize
-        ) {
+            gap: CGFloat = 2, size: CGSize
+        ) -> some View {
             let anchor: UnitPoint =
                 below
                 ? (trailing ? .topTrailing : .topLeading)
@@ -455,10 +408,11 @@
             // Clear of the frequency ticks along the bottom: a line down at the
             // canvas floor would otherwise print its tag straight through them.
             let baseline = min(y + (below ? gap : -gap), size.height - 12)
-            ctx.draw(
-                Text(text).font(.system(size: 9)).foregroundColor(color),
-                at: CGPoint(x: trailing ? size.width - 2 : 2, y: baseline),
-                anchor: anchor)
+            return Text(text).font(.system(size: 9)).foregroundColor(color)
+                .pinned(anchor, at: CGPoint(x: trailing ? size.width - 2 : 2, y: baseline))
+                // Decorative (astar-a9c3 F5), as when it was drawn into the
+                // graph; the slider under the graph speaks the threshold.
+                .accessibilityHidden(true)
         }
     }
 
@@ -475,45 +429,40 @@
         private let rxColor = Color.green
 
         var body: some View {
-            Canvas { ctx, size in
-                SpectrumAxis.drawGridlines(in: ctx, size: size)
-                // RX first (underneath), then TX on top, matching the LevelGraph/VU
-                // ordering so the keyed (TX) trace stays visible over RX.
-                drawSeries(rx, color: rxColor, in: ctx, size: size)
-                drawSeries(tx, color: txColor, in: ctx, size: size)
+            ZStack {
+                ZStack {
+                    SpectrumGridlines()
+                    // RX first (underneath), then TX on top, matching the
+                    // LevelGraph/VU ordering so the keyed (TX) trace stays
+                    // visible over RX.
+                    series(rx, color: rxColor)
+                    series(tx, color: txColor)
+                }
+                // The shapes do not clip on their own; a gridline on the top
+                // edge shows only its lower half. The labels sit inside the
+                // edges already, and stay out of the clipped layer.
+                .clipped()
                 let binCount = max(tx.count, rx.count)
                 if binCount > 1 {
-                    SpectrumAxis.drawFrequencyTicks(in: ctx, size: size, binCount: binCount)
+                    SpectrumFrequencyTicks(binCount: binCount)
                 }
             }
+            // Drawn as one flat layer, as the old drawing-context view was:
+            // labels land on the same pixels and gradients within one level.
+            // Mac and iPhone only; Android draws its own (see GraphShapes.swift).
+            .drawingGroup()
             .overlay(alignment: .topLeading) { legend }
         }
 
-        private func drawSeries(
-            _ bins: [Float], color: Color, in ctx: GraphicsContext, size: CGSize
-        ) {
-            guard bins.count > 1 else { return }
-            func y(_ db: Float) -> CGFloat { SpectrumAxis.y(db, height: size.height) }
-            let dx = size.width / CGFloat(bins.count - 1)
-
-            var line = Path()
-            line.move(to: CGPoint(x: 0, y: y(bins[0])))
-            for (i, db) in bins.enumerated() where i > 0 {
-                line.addLine(to: CGPoint(x: CGFloat(i) * dx, y: y(db)))
-            }
-            // Faint fill under the trace so two overlaid series stay readable.
-            var area = line
-            area.addLine(to: CGPoint(x: size.width, y: size.height))
-            area.addLine(to: CGPoint(x: 0, y: size.height))
-            area.closeSubpath()
-            ctx.fill(
-                area,
-                with: .linearGradient(
-                    Gradient(colors: [color.opacity(0.28), color.opacity(0.04)]),
-                    startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: 0, y: size.height)))
-            ctx.stroke(
-                line, with: .color(color),
-                style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+        @ViewBuilder
+        private func series(_ bins: [Float], color: Color) -> some View {
+            SpectrumSeriesShape(bins: bins, filled: true)
+                .fill(
+                    LinearGradient(
+                        colors: [color.opacity(0.28), color.opacity(0.04)],
+                        startPoint: .top, endPoint: .bottom))
+            SpectrumSeriesShape(bins: bins, filled: false)
+                .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
         }
 
         private var legend: some View {

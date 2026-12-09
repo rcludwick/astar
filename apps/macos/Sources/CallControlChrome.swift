@@ -55,7 +55,7 @@
     /// It does not wait for the call to be answered: the monitor plays
     /// whatever reaches the output, so it can be silenced while dialling too.
     struct MonitorMuteButton: View {
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
         /// The saved monitor device (`AudioSettings.monitor`), read straight
         /// from its key so the button appears and vanishes with the picker.
         @AppStorage("audio.monitor") private var monitorDevice: String?

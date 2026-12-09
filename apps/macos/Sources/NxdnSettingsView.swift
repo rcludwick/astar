@@ -20,9 +20,10 @@
     /// NXDN, and a dial without an id here is refused before it reaches the
     /// dongle (`CallSession.ConnectError.missingRadioID`).
     struct NxdnSettingsView: View {
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
 
         var body: some View {
+            @Bindable var session = session
             SettingsSection(.nxdn) {
                 VStack(alignment: .leading, spacing: 4) {
                     SettingsField("NXDN ID") {

@@ -270,6 +270,7 @@ guards:
     ./ci/guard-packet-log.sh
     ./ci/guard-netrec-receive-only.sh
     ./ci/guard-sstv.sh
+    ./ci/guard-binding-path.sh
 
 # RFC audit verifier (tracker-free: ticket refs are format-checked, plus
 # archive membership when docs/issues-archive.jsonl is present locally).
@@ -292,7 +293,7 @@ python:
 # Build BOTH Swift xcframeworks (host slice; iOS slices if rustup has the
 # targets). Always both — a stale cache lies. Requires a full Xcode.
 xcframework:
-    ./bindings/swift/build-xcframework.sh
+    ./bindings/astar-station/build-xcframework.sh
     ./bindings/swift-serial/build-xcframework.sh
 
 # (Re)generate apps/macos/astar.xcodeproj from project.yml.
@@ -316,6 +317,39 @@ run *args:
 run-signed *args:
     apps/macos/Tools/run.sh --signed {{args}}
 
+# Draw every app screen offscreen into <dir>/<name>.png (no window, no
+# devices, no real preferences or Keychain). See apps/macos/Tools/shots.sh.
+app-shots dir:
+    apps/macos/Tools/shots.sh {{dir}}
+
+# Render the reference pictures app-shots-check compares against. Not
+# committed; rendered once per branch and kept in apps/macos/build/shots.
+app-shots-baseline:
+    apps/macos/Tools/shots.sh apps/macos/build/shots/baseline
+
+# Render the current pictures and fail on any pixel that differs from the
+# baseline (beyond the limits in Tools/shots-tolerance.json, which names six
+# graph and banner pictures only), any missing or extra picture, or any change
+# check that did not change. Difference images land in apps/macos/build/shots/current/diff/.
+app-shots-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [ -d apps/macos/build/shots/baseline ] || { echo "!! no baseline: run just app-shots-baseline first" >&2; exit 1; }
+    apps/macos/Tools/shots.sh apps/macos/build/shots/current
+    py=""
+    for candidate in python3 /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
+        if command -v "$candidate" >/dev/null && "$candidate" -I -c 'import PIL' 2>/dev/null; then
+            py="$candidate"; break
+        fi
+    done
+    [ -n "$py" ] || { echo "!! no python3 with Pillow found (pip install pillow)" >&2; exit 1; }
+    # The comparison's own tests first: a broken comparer passes everything.
+    "$py" -I apps/macos/Tools/test_compare_shots.py -q
+    # The six graph and banner pictures may differ by a hair of
+    # anti-aliasing (see the file); every other picture must match exactly.
+    "$py" -I apps/macos/Tools/compare-shots.py apps/macos/build/shots/baseline apps/macos/build/shots/current \
+        --tolerance-file apps/macos/Tools/shots-tolerance.json
+
 # Run the AstarCore unit tests (plain SwiftPM — no Xcode project needed).
 app-test:
     cd apps/macos/Packages/AstarCore && swift test
@@ -330,7 +364,7 @@ dmg:
 # `just dmg`. Run `just xcframework` afterwards to drop back to the faster
 # arm64-only astar.xcframework.
 dmg-intel:
-    ASTAR_MACOS_X86=1 ./bindings/swift/build-xcframework.sh
+    ASTAR_MACOS_X86=1 ./bindings/astar-station/build-xcframework.sh
     ./bindings/swift-serial/build-xcframework.sh
     ASTAR_DMG_ARCH=x86_64 apps/macos/Tools/make-dmg.sh
 
@@ -571,7 +605,7 @@ mutants-ble-ptt:
 # The everyday Rust gate, every check at once: fmt, clippy, tests, header drift, feature checks, guards.
 [parallel]
 ci: (ci-step "fmt-check") (ci-step "clippy") (ci-step "test-ci") (ci-step "cbindgen") (ci-step "version-check") (ci-step "release-test") (ci-step "deploy-verify-test") (ci-step "public-check") (ci-step "dns-check") (ci-step "auth-check") (ci-step "http-check") (ci-step "gsm-check") (ci-step "soft-ambe-check") (ci-step "imbe-check") (ci-step "p25-check") (ci-step "picture-ffi-check") (ci-step "ci-guards")
-    @echo "✓ ci: fmt + clippy + test + cbindgen + version-check + release-test + deploy-verify-test + public-check + dns-check + auth-check + http-check + gsm-check + soft-ambe-check + imbe-check + p25-check + picture-ffi-check + discord-guard + tiny-http-guard + echolink-guard + packet-log-guard + netrec-guard + ble-ptt-guard + sstv-guard + p25-imbe-guard + vocals-guard passed"
+    @echo "✓ ci: fmt + clippy + test + cbindgen + version-check + release-test + deploy-verify-test + public-check + dns-check + auth-check + http-check + gsm-check + soft-ambe-check + imbe-check + p25-check + picture-ffi-check + discord-guard + tiny-http-guard + echolink-guard + packet-log-guard + netrec-guard + ble-ptt-guard + sstv-guard + p25-imbe-guard + binding-path-guard + vocals-guard passed"
 
 # One `just ci` check, run quietly (see ci/ci-step.sh).
 [private]
@@ -588,6 +622,7 @@ ci-guards:
     ./ci/guard-ble-ptt.sh
     ./ci/guard-sstv.sh --self-test
     ./ci/guard-sstv.sh
+    ./ci/guard-binding-path.sh
     ./ci/guard-p25-imbe.sh
     ./ci/guard-vocals.sh --self-test
     ./ci/guard-vocals.sh
@@ -635,7 +670,7 @@ soft-ambe-check:
 # one line: nothing here builds a shipped artifact. It builds into its own
 # target directory, which nothing else reads: in target/debug the test build
 # would leave a libastar_sys.a with working picture functions, and
-# bindings/swift/Package.swift's fallback links that file when no
+# bindings/astar-station/Package.swift's fallback links that file when no
 # xcframework is present. Each test talks to a fake peer on 127.0.0.1; one
 # sends a whole Robot 36 picture, about 45 s.
 picture-ffi-check:

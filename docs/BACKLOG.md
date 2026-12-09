@@ -12,7 +12,7 @@ inline. All 228 issues (164 of them closed) were exported to
 `docs/issues-archive.jsonl`, which is gitignored and local-only; a committed copy of the
 tracker's final state survives in git history at the migration commit.
 
-## Open items (224)
+## Open items (226)
 
 ### iax-dv33deaf — Enrolling a DVstick 33 can leave it deaf until it is unplugged
 *P2 medium · bug · labels: dstar, ambe, hardware, cx:2*
@@ -141,6 +141,48 @@ nothing toward ending the link is `them`. Tests:
 `crates/astar-iax/tests/link_log.rs`. Found by nodebench (RIG.md, Speech
 echo, S4).
 
+### iax-appauthin — astar-server: admit app callers by validating their AppAuth token
+*P2 medium · feature · labels: server, allstar, auth, cx:3*
+
+astar-server mints AppAuth (ASL002) tokens for its own outbound `wt-guest`
+links, but it does not check the token an app presents when it dials *in*.
+Inbound calls are checked only by the IAX2 username and password and the
+optional `[listener] allowed_nodes`; `CALLING_NAME` is never read. So an app
+(astar, DroidStar and the like) cannot sign in to an astar-server node with
+an AllStarLink account, and opening the stock guest login
+(`allstar-public` / `allstar`) would admit anyone. Rob (2026-12-07): add it,
+later.
+
+What a stock ASL3 node does (ASL002 "Node-Side Usage", and the AllStarLink
+manual's appauth page): an inbound call on the guest context, called number
+`s`, `CALLING_NAME` = `<token>/<CALLSIGN>`, `CALLING_NUMBER` = the node. Split
+the name on `/`, upper-case the callsign, then
+`GET https://api.allstarlink.org/v1/appauth/validate?t=<token>&u=<CALLSIGN>`.
+Admit only when the body is exactly `OHYES<CALLSIGN>`; an empty body, `?`, a
+time-out or anything else is a refusal. Validation consumes the token, so
+never retry it. AllStarLink rate-limits validation to 10 a second per IP.
+
+Build:
+
+* `[listener] app_auth = true | false`, default false, on the settings page,
+  so nothing changes until it is turned on.
+* Run the check in the listener's accept decision, before ANSWER, off the
+  network thread, with a short time-out (a few seconds).
+* An admitted app caller is receive-only unless a separate setting lets
+  guests key; the existing transmit time-out and `key_refusal` guard apply
+  regardless.
+* Log the validated callsign as the caller, never the token (the link log's
+  64-character, control-characters-as-`?` rule applies to the name).
+* Legacy Web Transceiver tokens are not validated: AllStarLink never
+  documented how stock nodes check them (`authwebphone.pl`), and WT sign-in
+  ends 2027-06-03. With `app_auth` on, only AppAuth callers are admitted on
+  the guest login.
+* Tests against a 127.0.0.1 stub for the validate endpoint: valid, wrong
+  callsign, empty, `?`, time-out, malformed name (no `/`, extra `/`,
+  empty token), and the token never appearing in any log or event.
+* Docs: the server's `[listener]` section and the Web Transceiver call-flow
+  page; a FEATURES row.
+
 ### iax-serenity013 — Move the Discord bridge off rustls 0.22 when serenity 0.13 ships
 *P2 medium · task · labels: security, deps, discord, server, cx:2*
 
@@ -157,7 +199,11 @@ The risk is small. The bridge only talks TLS to Discord's gateway, its
 default config loads no CRLs, and nothing prints a session with `Debug`. Rob
 chose (2026-11-12) to leave the alerts open and wait rather than switch to
 `native_tls_backend` (vendored OpenSSL in the static server binary) or a git
-dependency on serenity's unreleased `next` branch.
+dependency on serenity's unreleased `next` branch. On 2026-12-07, with
+serenity still at 0.12.5, Rob chose to dismiss all seven (alerts 4, 5, 6, 7,
+9, 10, 11) as "not used" with this reasoning, so the security page stays
+readable. Dismissed alerts do not reopen on their own: this item is what
+brings the upgrade back.
 
 Fix: when serenity 0.13 (or a 0.12 release on rustls 0.23) and a songbird
 that accepts it are out, upgrade both, port `crates/astar-discord`, and run
@@ -3748,6 +3794,11 @@ to lose a recording:
 - Tests not yet written: FLAC mid-stream encode failure, drop after
   priming, the 480–500 ms splitter boundary, DMR rotation flush and
   `pump_tx` trim, a later-lane sent tap.
+
+### astar-netrec-allstar — AllStar net recording with WT/AppAuth login
+*P2 medium · feature · labels: netrec, allstar*
+
+Queued by Rob (2026-12-06) as the next task after AppAuth. Let `astar-netrec` record AllStar nets as it records M17 and D-Star ones, signing in through the engine's combined mint (`Station::mint_caller_name`). Config: `[allstar] auth = "wt-first" | "appauth-first" | "appauth-only" | "wt-only"` mapping onto `PortalAuth`, an `AppAuth` client id kept in its state directory as astar-server keeps `appauth-client-id`, and the portal password from its credentials file, never `node.toml`-style config. Listen-only, like every netrec session.
 
 ### astar-netrec-release — a static VPS build of the net recorder, and a watchdog for a stuck session
 *P2 medium · task · labels: netrec, release, deploy, cx:3*

@@ -16,7 +16,7 @@
     /// setter saves through the recording store. These keys stay on this Mac:
     /// no `.astarconfig` section carries them.
     struct RecordingSettingsView: View {
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
         /// Why Show in Finder could not make the folder, shown under the
         /// folder row until the next attempt or a new folder.
         @State private var folderError: String?
@@ -25,6 +25,7 @@
         @State private var advancedExpanded = false
 
         var body: some View {
+            @Bindable var session = session
             SettingsSection(.recording) {
                 VStack(alignment: .leading, spacing: 10) {
                     Picker("Layout", selection: $session.recordingSettings.layout) {
@@ -110,6 +111,7 @@
         /// Each is its own `List` row, for the same reason as Advanced: a row
         /// does not grow when Debug mode adds lines inside it.
         @ViewBuilder private var packetLogRows: some View {
+            @Bindable var session = session
             VStack(alignment: .leading, spacing: 2) {
                 Toggle(
                     "Debug mode",

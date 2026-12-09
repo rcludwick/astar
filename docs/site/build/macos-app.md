@@ -34,7 +34,7 @@ The Swift bindings link against the Rust engine through two xcframeworks:
 
 | Framework | Built from | Lands at |
 |---|---|---|
-| `astar.xcframework` | `crates/astar-sys` | `bindings/swift/` |
+| `astar.xcframework` | `crates/astar-sys` | `bindings/astar-station/` |
 | `astarserial.xcframework` | `crates/astar-serial-sys` | `bindings/swift-serial/` |
 
 Both xcframeworks are gitignored because they are large and regenerable, so a
@@ -42,7 +42,7 @@ fresh clone cannot build the app until they are generated. `just xcframework`
 runs both scripts:
 
 ```bash
-./bindings/swift/build-xcframework.sh
+./bindings/astar-station/build-xcframework.sh
 ./bindings/swift-serial/build-xcframework.sh
 ```
 
@@ -53,7 +53,7 @@ runs both scripts:
     Use `just xcframework` so both are rebuilt together.
 
 `just app` and `just run` fail with instructions if either xcframework is
-missing rather than falling back. `bindings/swift/Package.swift` selects a
+missing rather than falling back. `bindings/astar-station/Package.swift` selects a
 `binaryTarget` when the xcframework exists and a `systemLibrary` plus raw `.a`
 otherwise, and the app build scripts intentionally reject the fallback path.
 
@@ -73,7 +73,7 @@ just generate     # xcodegen generate, on its own
 rather than `.xcodeproj`; edits to the generated project are overwritten on the
 next build.
 
-The generated project references `bindings/swift` and `bindings/swift-serial`
+The generated project references `bindings/astar-station` and `bindings/swift-serial`
 directly within the same repository.
 
 ## Everyday recipes

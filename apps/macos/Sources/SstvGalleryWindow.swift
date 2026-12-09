@@ -15,7 +15,7 @@
     /// out then). The read runs off the main thread: the index grows by one
     /// line per picture, forever.
     struct SstvGalleryWindowContent: View {
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
         @State private var items: [SstvGalleryItem] = []
         /// Bumped on each request so only the latest read lands.
         @State private var generation = 0

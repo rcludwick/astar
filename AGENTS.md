@@ -35,7 +35,7 @@ Consequences worth knowing:
 crates/          astar-lib — the engine (protocol, codecs, audio, PTT, station
                  facade, C ABI). No UI. Includes crates/astar-server, the node
                  daemon.
-bindings/        The engine's own bindings: swift (AstarStation),
+bindings/        The engine's own bindings: astar-station (AstarStation),
                  swift-serial (AstarSerial), python.
 apps/macos/      The SwiftUI app (macOS menu-bar; iOS targeted).
 apps/gui/        The Iced client for Windows/Linux (crate astar-gui).
@@ -56,16 +56,18 @@ just xcframework # builds BOTH Swift xcframeworks — always both; a stale cache
                  # lies. Required once on a fresh checkout/worktree.
 just app         # build the macOS app        just run   # build + launch
 just app-test    # AstarCore SwiftPM tests    just dmg   # local .dmg
+just app-shots-baseline # draw every app screen offscreen, the reference
+just app-shots-check    # redraw and fail on any picture that changed
 just gui-linux / just gui-windows             # Iced client cross-checks
 just dstar-test  # hardware-free D-Star half
 ```
 
 There is no vendoring step and no sibling repo any more: `apps/macos/project.yml`
-points straight at `bindings/swift` and `bindings/swift-serial`. A fresh worktree
+points straight at `bindings/astar-station` and `bindings/swift-serial`. A fresh worktree
 just runs `just xcframework` — no symlinks, and the old "never `git add -A`"
 landmine is gone.
 
-`bindings/swift/Package.swift` picks its linking path by whether the xcframework
+`bindings/astar-station/Package.swift` picks its linking path by whether the xcframework
 is on disk (binaryTarget if present, systemLibrary + raw `.a` if not). The app's
 build scripts hard-fail when it is missing rather than dropping to that fallback
 silently.
@@ -106,11 +108,11 @@ it: it stays byte-for-byte upstream.
 
 ## Distribution reality
 
-`0.1.3beta` is published: a Developer ID-signed, notarized, stapled `astar.dmg`
-on the public repo's releases page. It is **arm64 only** (a single slice, macOS
-13+) — there is no Intel and no universal build, so an Intel Mac still builds
-from source. There is still **no** Homebrew tap or cask and no App Store
-listing. Do not write install instructions that imply otherwise.
+Beta releases are published: each is a Developer ID-signed, notarized, stapled
+`astar.dmg` on the public repo's releases page (arm64, macOS 14+; the last
+release for macOS 13 is 0.1.27-beta), with `astar-intel.dmg`, the same code
+built for x86_64, beside it. There is no universal build. There is still
+**no** Homebrew tap or cask and no App Store listing. Do not write install instructions that imply otherwise.
 
 `just dmg` reproduces that image. It discovers a "Developer ID Application"
 identity in the keychain and notarizes through the `astar-notary` keychain

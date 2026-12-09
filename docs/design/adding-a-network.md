@@ -30,7 +30,7 @@ rather than loudly, which is the recurring theme of this document.
 | 7 | C ABI | `crates/astar-sys/src/ffi.rs` | Entry points, snapshot fields, error code. |
 | 8 | Header | `crates/astar-sys/include/astar.h` | Generated; must not drift. |
 | 9 | Node guard | `crates/astar-server/src/controller.rs` | Remote keying refusal. |
-| 10 | Swift binding | `bindings/swift/Sources/AstarStation/Station.swift` | Snapshot, state struct, methods. |
+| 10 | Swift binding | `bindings/astar-station/Sources/AstarStation/Station.swift` | Snapshot, state struct, methods. |
 | 11 | Core model | `apps/macos/Packages/AstarCore/` | `CallSnapshot`, `StationDriving`, `Network`, `CallSession`. |
 | 12 | Dial grammar | `AstarCore/Reflector*.swift` | `ReflectorDial` kind, resolution, address fallback. |
 | 13 | Views | `apps/macos/Sources/` | Usually nothing. See §6. |
@@ -266,7 +266,7 @@ feature is on in a workspace build.
 
 ## 3. The Swift binding
 
-`bindings/swift/Sources/AstarStation/Station.swift`:
+`bindings/astar-station/Sources/AstarStation/Station.swift`:
 
 - [ ] `Snapshot.<net>Available` / `.<net>Active`
 - [ ] `<Net>State` value type + hand-written JSON decode. Decode an unrecognised

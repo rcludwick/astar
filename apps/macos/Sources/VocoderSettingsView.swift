@@ -21,8 +21,8 @@
     /// software vocoder instead of a stick; System Fusion, NXDN and DMR are
     /// dongle-only, and P25 is software-only; the pane says why for each.
     struct VocoderSettingsView: View {
-        @EnvironmentObject private var vocoders: VocoderSettings
-        @EnvironmentObject private var disclosure: SettingsDisclosure
+        @Environment(VocoderSettings.self) private var vocoders
+        @Environment(SettingsDisclosure.self) private var disclosure
         @State private var showingAdd = false
 
         var body: some View {
@@ -58,7 +58,7 @@
                 // presented once per row.
                 .sheet(isPresented: $showingAdd) {
                     AddVocoderSheet(isPresented: $showingAdd)
-                        .environmentObject(vocoders)
+                        .environment(vocoders)
                 }
                 .listRowSeparator(.hidden)
                 // Listing is enumeration only — no port is opened — so it is
@@ -137,8 +137,8 @@
     /// Which vocoder each mode uses. D-Star: a picker, Dongle (the default) or
     /// Software. The others: "Dongle only", with the patent that keeps them so.
     private struct VocoderModesView: View {
-        @EnvironmentObject private var vocoders: VocoderSettings
-        @EnvironmentObject private var session: CallSession
+        @Environment(VocoderSettings.self) private var vocoders
+        @Environment(CallSession.self) private var session
 
         private var p25Choice: Binding<P25Vocoder> {
             Binding(
@@ -417,7 +417,7 @@
     /// comes from USB enumeration alone. The confirmation resets whenever the
     /// selection changes, so it is always about the device being checked.
     private struct AddVocoderSheet: View {
-        @EnvironmentObject private var vocoders: VocoderSettings
+        @Environment(VocoderSettings.self) private var vocoders
         @Binding var isPresented: Bool
 
         @State private var selection: String?

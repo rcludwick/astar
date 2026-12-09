@@ -4,8 +4,8 @@
 
 #if os(macOS)
     import AstarCore
-    import Combine
     import Foundation
+    import Observation
 
     /// The app-global "Spectrum decay" preference (astar-68a6): a single dB/second
     /// value that drives BOTH the engine peak-hold decay (via
@@ -24,7 +24,7 @@
 
         /// Read the persisted value, falling back to the default when unset (the
         /// key is absent on first launch → `double(forKey:)` returns 0).
-        static func current(_ defaults: UserDefaults = .standard) -> Double {
+        static func current(_ defaults: UserDefaults = ProcessStorage.defaults) -> Double {
             defaults.object(forKey: key) == nil ? defaultValue : defaults.double(forKey: key)
         }
     }
@@ -35,12 +35,13 @@
     /// when idle: `stop()` invalidates the timer and clears the published bins so the
     /// canvas draws nothing on collapse / disconnect / disappear.
     @MainActor
-    final class CallSpectrum: ObservableObject {
-        @Published private(set) var tx: [Float] = []
-        @Published private(set) var rx: [Float] = []
+    @Observable
+    final class CallSpectrum {
+        private(set) var tx: [Float] = []
+        private(set) var rx: [Float] = []
 
-        private weak var session: CallSession?
-        private var timer: Timer?
+        @ObservationIgnored private weak var session: CallSession?
+        @ObservationIgnored private var timer: Timer?
 
         /// ~20 Hz, matching the mic-analyzer poll and the engine's peak-hold cadence.
         private static let interval: TimeInterval = 0.05

@@ -21,7 +21,7 @@ check() { # name, ok(0/1)
   if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi
 }
 
-# A fake bindings/swift dir: an xcframework holding one tiny static library,
+# A fake bindings/astar-station dir: an xcframework holding one tiny static library,
 # with or without the vocals marker symbol, and a stamp.
 fake() { # dir stamp(0|1|none) symbol(yes|no)
   local d="$1" lib="$1/astar.xcframework/macos/libastar_sys.a"

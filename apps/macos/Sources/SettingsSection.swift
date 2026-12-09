@@ -27,7 +27,7 @@
         /// folded — the "+" on Vocoders, Audio configs and Mic Profiles.
         @ViewBuilder let accessory: () -> Accessory
 
-        @EnvironmentObject private var disclosure: SettingsDisclosure
+        @Environment(SettingsDisclosure.self) private var disclosure
 
         init(
             _ id: SettingsSectionID,
@@ -111,7 +111,7 @@
     /// The Settings title bar's "Expand All" / "Collapse All". Offers Expand
     /// All while anything is still folded, as Finder's View menu does.
     struct SettingsExpandAllButton: View {
-        @EnvironmentObject private var disclosure: SettingsDisclosure
+        @Environment(SettingsDisclosure.self) private var disclosure
 
         var body: some View {
             let open = !disclosure.allExpanded

@@ -15,7 +15,7 @@ This guide covers the steps from downloading `astar.dmg` to hearing a repeater a
 !!! info "What you need"
 
     * **An amateur radio license** and a callsign you are authorized to use.
-    * A Mac running **macOS 13 (Ventura) or later**, Apple Silicon (`astar.dmg`) or Intel (`astar-intel.dmg`).
+    * A Mac running **macOS 14 (Sonoma) or later**, Apple Silicon (`astar.dmg`) or Intel (`astar-intel.dmg`). The last release for macOS 13 is 0.1.27-beta.
     * An **AllStarLink account** on [allstarlink.org](https://www.allstarlink.org/) with at least one node number assigned to your callsign.
     * A **headset** (USB or Bluetooth). Optional, but recommended for the reasons in [Set your audio levels](#3-set-your-audio-levels).
 
@@ -42,6 +42,23 @@ At the **top** of the Settings page, fill in the *AllStarLink account* section:
 !!! warning "This is the website password, not the node password"
 
     astar logs in to the AllStarLink *portal* to mint a connection token. Enter the password you use on the allstarlink.org website, not the per-node secret from a node configuration file. If you run a hardware node (such as a ClearNode or a Raspberry Pi running app_rpt), do **not** enter its node password here.
+
+!!! note "Two ways in: WebTransceiver and AppAuth"
+
+    AllStarLink has two sign-ins for apps like astar, and both use the same callsign and password, so there is nothing extra to enter. By default astar asks for a **WebTransceiver** token first and, if that fails for any reason, asks AllStarLink's newer **AppAuth** service instead (AllStarLink standard ASL002, released 2026-12-05). Either token is good for one call only, and astar fetches a fresh one each time you connect.
+
+    AllStarLink stops issuing WebTransceiver sign-ins on **2027-06-03**. After that, the default keeps working through AppAuth with no change on your side. AppAuth also needs an identifier for this installation: astar makes a random one the first time it is needed and keeps it in its preferences. It is not a password, AllStarLink uses it only to limit how often one app can ask, and it is not included when you export your settings.
+
+**Sign-in method (Advanced).** Under **Advanced**, below the Test button, **Sign-in method** picks which sign-in astar uses, for every AllStarLink call and for **Test**:
+
+| Choice | What it does | When to pick it |
+| --- | --- | --- |
+| **WebTransceiver, then AppAuth (default)** | WebTransceiver first; AppAuth only if that fails. | Almost always. |
+| **AppAuth, then WebTransceiver** | AppAuth first; WebTransceiver only if that fails. | Once AppAuth is working for your account, or after 2027-06-03 to skip a sign-in that can no longer succeed. |
+| **AppAuth only** | AppAuth alone; never contacts the WebTransceiver service. | To check that AppAuth works for your account, or to stop using WebTransceiver entirely. |
+| **WebTransceiver only** | WebTransceiver alone; never contacts AppAuth. | To rule AppAuth out while troubleshooting. Stops working on 2027-06-03. |
+
+The choice is saved with your settings and travels in an exported config (the **Audio, serial and sign-in settings** section); your password never does.
 
 **Which node number to use:** Any node registered to your callsign. If you already run a hardware node on the air, request a **second** node number for astar. Two clients logging in as the same node will conflict over registration.
 

@@ -6,7 +6,7 @@
  * here, no copy to keep in sync.
  *
  * The relative path walks up from
- *   bindings/swift/Sources/CAstarStation/  (this file)
+ *   bindings/astar-station/Sources/CAstarStation/  (this file)
  * to the repo root, then into the astar-sys crate's include dir.
  */
 #include "../../../../crates/astar-sys/include/astar.h"

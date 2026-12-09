@@ -34,6 +34,10 @@ fn filled_device() -> IaxBleDevice {
         kind: u32::MAX,
         liveness: u32::MAX,
         verified: [0x7f; 128],
+        has_remote_keys: true,
+        remote_volume_up: 0xEE,
+        remote_volume_down: 0xEE,
+        remote_repeater: 0xEE,
     }
 }
 
@@ -57,8 +61,8 @@ fn accepts(index: usize, service: &CStr, characteristic: &CStr, properties: u8) 
 }
 
 #[test]
-fn device_count_is_two_and_matches_the_rust_table() {
-    assert_eq!(iax_bleptt_device_count(), 2);
+fn device_count_is_three_and_matches_the_rust_table() {
+    assert_eq!(iax_bleptt_device_count(), 3);
     assert_eq!(iax_bleptt_device_count(), DEVICES.len());
 }
 
@@ -101,13 +105,39 @@ fn device_row_fields_match_the_rust_table() {
     assert_eq!(row.kind, IAX_BLE_KIND_BUTTON_ONLY);
     assert_eq!(row.liveness, IAX_BLE_LIVENESS_RSSI);
     assert_eq!(text(&row.verified), rust.verified);
+
+    let mut row = filled_device();
+    let rc = unsafe { iax_bleptt_device_at(2, ptr::from_mut(&mut row)) };
+    assert_eq!(rc, IAX_OK);
+    let rust = &DEVICES[2];
+    assert_eq!(text(&row.id), "pryme-ptt-m600");
+    assert_eq!(text(&row.id), rust.id);
+    assert_eq!(text(&row.display_name), "Pryme PTT-M600");
+    assert_eq!(text(&row.name_prefix), "PTT-M600");
+    assert_eq!(text(&row.service), "0000FFE0-0000-1000-8000-00805F9B34FB");
+    assert_eq!(row.kind, IAX_BLE_KIND_BUTTON_ONLY);
+    assert_eq!(text(&row.verified), rust.verified);
+    assert!(row.has_remote_keys);
+    assert_eq!(row.remote_volume_up, 0x40);
+    assert_eq!(row.remote_volume_down, 0x20);
+    assert_eq!(row.remote_repeater, 0x01);
+
+    let mut row = filled_device();
+    assert_eq!(
+        unsafe { iax_bleptt_device_at(0, ptr::from_mut(&mut row)) },
+        IAX_OK
+    );
+    assert!(!row.has_remote_keys);
+    assert_eq!(row.remote_volume_up, 0);
+    assert_eq!(row.remote_volume_down, 0);
+    assert_eq!(row.remote_repeater, 0);
 }
 
 #[test]
 fn device_at_out_of_range_is_invalid_and_leaves_out_untouched() {
     let mut row = filled_device();
     let before = row;
-    for index in [2, usize::MAX] {
+    for index in [3, usize::MAX] {
         let rc = unsafe { iax_bleptt_device_at(index, ptr::from_mut(&mut row)) };
         assert_eq!(rc, IAX_ERR_INVALID, "index {index}");
         assert_eq!(row, before, "index {index}");
@@ -150,7 +180,7 @@ fn accepts_gatt_only_with_notify_on_the_right_uuids() {
     assert!(!accepts(0, &svc, &chr, 0x00));
     assert!(!accepts(0, &chr, &svc, 0x10)); // service and characteristic swapped
     assert!(!accepts(1, &svc, &chr, 0x10)); // the Pryme's row, not the B02PTT's
-    assert!(!accepts(2, &svc, &chr, 0x10)); // no such row
+    assert!(!accepts(3, &svc, &chr, 0x10)); // no such row
     assert!(!accepts(0, &malformed, &chr, 0x10));
     assert!(!accepts(0, &svc, &malformed, 0x10));
 }
@@ -173,6 +203,7 @@ fn accepts_gatt_takes_the_short_uuids_core_bluetooth_reports() {
     let full_svc = cstring("0000FFE0-0000-1000-8000-00805F9B34FB");
     let full_chr = cstring("0000ffe1-0000-1000-8000-00805f9b34fb");
     assert!(accepts(1, &full_svc, &full_chr, 0x18));
+    assert!(accepts(2, &svc, &chr, 0x12)); // the M600: read | notify
 }
 
 #[test]
@@ -359,7 +390,9 @@ fn pressed_machine() -> Machine {
 fn new_rejects_a_row_that_does_not_exist() {
     let pryme = Machine(iax_bleptt_new(1));
     assert!(!pryme.0.is_null(), "row 1 is the Pryme");
-    assert!(iax_bleptt_new(2).is_null());
+    let m600 = Machine(iax_bleptt_new(2));
+    assert!(!m600.0.is_null(), "row 2 is the M600");
+    assert!(iax_bleptt_new(3).is_null());
     assert!(iax_bleptt_new(usize::MAX).is_null());
 }
 
@@ -1177,5 +1210,47 @@ fn scenarios_replay_identically_through_the_abi() {
     );
     for path in &paths {
         replay(path);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Remote keys
+// ---------------------------------------------------------------------------
+
+#[test]
+fn remote_new_is_null_for_rows_without_keys_and_bad_index() {
+    assert!(iax_bleptt_remote_new(0).is_null());
+    assert!(iax_bleptt_remote_new(usize::MAX).is_null());
+}
+
+#[test]
+fn remote_codes_round_trip() {
+    let h = iax_bleptt_remote_new(2);
+    assert!(!h.is_null());
+    unsafe {
+        assert_eq!(iax_bleptt_remote_report(h, 0x40, 0), 1);
+        assert_eq!(iax_bleptt_remote_report(h, 0x00, 50), 0);
+        assert_eq!(iax_bleptt_remote_report(h, 0x20, 100), 2);
+        assert_eq!(iax_bleptt_remote_tick(h, 500), 2);
+        iax_bleptt_remote_reset(h);
+        assert_eq!(iax_bleptt_remote_tick(h, 900), 0);
+        assert_eq!(iax_bleptt_remote_report(h, 0x01, 1000), 0);
+        assert_eq!(iax_bleptt_remote_report(h, 0x00, 1100), 3);
+        assert_eq!(iax_bleptt_remote_report(h, 0x01, 2000), 0);
+        assert_eq!(iax_bleptt_remote_tick(h, 2600), 4);
+        iax_bleptt_remote_free(h);
+    }
+}
+
+#[test]
+fn remote_null_handle_is_refused() {
+    unsafe {
+        assert_eq!(
+            iax_bleptt_remote_report(ptr::null_mut(), 0x40, 0),
+            IAX_ERR_NULL
+        );
+        assert_eq!(iax_bleptt_remote_tick(ptr::null_mut(), 0), IAX_ERR_NULL);
+        iax_bleptt_remote_reset(ptr::null_mut());
+        iax_bleptt_remote_free(ptr::null_mut());
     }
 }

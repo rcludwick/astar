@@ -79,6 +79,11 @@ public struct BLEMachineConfig: Equatable, Sendable {
     public let leaseTTLMS: UInt32, renewMS: UInt32, bandStrongDBM: Int16, bandFairDBM: Int16
 }
 
+/// The report bytes a button's HID remote sends for its extra keys.
+public struct BLERemoteKeys: Equatable, Hashable, Sendable {
+    public let volumeUp, volumeDown, repeater: UInt8
+}
+
 /// One supported button, a row of the engine's device table.
 public struct BLEButtonDevice: Equatable, Hashable, Sendable {
     /// Its index in the engine's table, the handle the C-ABI takes.
@@ -94,6 +99,8 @@ public struct BLEButtonDevice: Equatable, Hashable, Sendable {
     public let liveness: BLELiveness
     /// Where the protocol facts were verified.
     public let verified: String
+    /// The extra keys' report bytes, or nil for a button with only a PTT key.
+    public let remoteKeys: BLERemoteKeys?
 }
 
 /// The engine's table of supported buttons, read once.
@@ -334,7 +341,12 @@ extension BLEButtonDevice {
             characteristicUUID: cTupleString(raw.characteristic),
             kind: BLEDeviceKind(rawValue: raw.kind) ?? .buttonOnly,
             liveness: BLELiveness(rawValue: raw.liveness) ?? .none,
-            verified: cTupleString(raw.verified))
+            verified: cTupleString(raw.verified),
+            remoteKeys: raw.has_remote_keys
+                ? BLERemoteKeys(
+                    volumeUp: raw.remote_volume_up, volumeDown: raw.remote_volume_down,
+                    repeater: raw.remote_repeater)
+                : nil)
     }
 }
 

@@ -1,0 +1,245 @@
+// astar — Copyright (c) 2026 Rob Ludwick.
+// SPDX-License-Identifier: AGPL-3.0-only
+// Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
+
+import SwiftUI
+
+// The graphs draw with plain `Shape`s rather than a drawing context, which
+// Skip lacks. Each shape below is the path arithmetic the graph used to
+// stroke or fill by hand, moved line for line into `path(in:)`; the graph
+// layers them in a `ZStack` in the order it used to draw them.
+//
+// This is Mac and iPhone drawing only. On Android the meters, the level graph
+// and the spectrum are drawn natively in Compose, so nothing here has to run
+// under Skip: `drawingGroup` and the label-placing `GeometryEffect` below are
+// there to keep the Mac pictures pixel-identical, not for Android.
+
+/// One dBFS series (−60…0) as a line, or as the area under that line,
+/// right-aligned so the newest sample sits at the right edge and older ones
+/// scroll off to the left. `capacity` is how many samples span the full
+/// width.
+struct LevelSeriesShape: Shape {
+    let series: [Float]
+    let capacity: Int
+    let filled: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let size = rect.size
+        let count = series.count
+        guard count > 1, capacity > 1 else { return Path() }
+
+        let stepX = size.width / CGFloat(capacity - 1)
+        // Right-align so newest samples sit at the right edge and scroll left.
+        let xOffset = size.width - CGFloat(count - 1) * stepX
+
+        func point(_ i: Int) -> CGPoint {
+            let frac = CGFloat(max(0, min(1, (series[i] + 60) / 60)))
+            let x = xOffset + CGFloat(i) * stepX
+            let y = size.height - frac * size.height
+            return CGPoint(x: x, y: y)
+        }
+
+        var line = Path()
+        line.move(to: point(0))
+        for i in 1..<count { line.addLine(to: point(i)) }
+        guard filled else { return line }
+
+        // The area under the line, closed along the floor.
+        var area = line
+        area.addLine(to: CGPoint(x: point(count - 1).x, y: size.height))
+        area.addLine(to: CGPoint(x: point(0).x, y: size.height))
+        area.closeSubpath()
+        return area
+    }
+}
+
+/// A full-width horizontal line at `fraction` of the height (0 is the top),
+/// moved up by `inset` points.
+struct HLineShape: Shape {
+    let fraction: CGFloat
+    var inset: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        let y = rect.height * fraction - inset
+        var line = Path()
+        line.move(to: CGPoint(x: 0, y: y))
+        line.addLine(to: CGPoint(x: rect.width, y: y))
+        return line
+    }
+}
+
+/// A vertical line at `fraction` of the width, from `top` points down to the
+/// floor.
+struct VLineShape: Shape {
+    let fraction: CGFloat
+    var top: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        let x = rect.width * fraction
+        var line = Path()
+        line.move(to: CGPoint(x: x, y: top))
+        line.addLine(to: CGPoint(x: x, y: rect.height))
+        return line
+    }
+}
+
+/// Shared log-frequency / dBFS axis math for the voice-band spectrum canvases.
+/// Mirrors the engine's spectrum band (SPECTRUM_LO_HZ…SPECTRUM_HI_HZ) so the
+/// single-series mic analyzer and the overlaid in-call TX/RX FFT agree.
+enum SpectrumAxis {
+    static let fLo = 100.0, fHi = 3900.0
+
+    /// A dBFS level as the UI spells it: a typographic minus (U+2212), which
+    /// aligns with digits in a monospaced-digit font where a hyphen does not.
+    /// The slider's value and the canvas's line tags share it so the number
+    /// under the graph and the number on the graph read identically.
+    static func dbfsLabel(_ db: Double) -> String {
+        let n = Int(db.rounded())
+        return n < 0 ? "−\(-n) dBFS" : "\(n) dBFS"
+    }
+
+    /// y for a dBFS value over a fixed −120…0 range (0 dB at the top).
+    static func y(_ db: Float, height: CGFloat) -> CGFloat {
+        let clamped = min(0, max(-120, db))
+        return height * CGFloat(1 - (clamped + 120) / 120)
+    }
+
+    /// Fractional x position (0…1) of frequency `f`, **snapped to the engine's log
+    /// bin** so a marker/label sits exactly on the equal-width bar for that bin.
+    /// Mirrors the engine's `idx = floor(pos · binCount)` mapping; otherwise a
+    /// tone drawn in bin `idx` (at `idx/(binCount-1)`) and a marker at the
+    /// continuous `pos` disagree by up to a bin width.
+    static func binFraction(_ f: Double, binCount: Int) -> Double? {
+        guard f > 0, binCount > 1 else { return nil }
+        let pos = (log(f) - log(fLo)) / (log(fHi) - log(fLo))
+        let clamped = min(1, max(0, pos))
+        let idx = min(Int(clamped * Double(binCount)), binCount - 1)
+        return Double(idx) / Double(binCount - 1)
+    }
+}
+
+/// One spectrum trace of dBFS bins (−120…0) across the full width, as a line
+/// or as the area under it. The bins are equal-width steps on the log
+/// frequency axis, so bin `i` sits at `i / (count − 1)` of the width.
+struct SpectrumSeriesShape: Shape {
+    let bins: [Float]
+    let filled: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let size = rect.size
+        guard bins.count > 1 else { return Path() }
+        func y(_ db: Float) -> CGFloat { SpectrumAxis.y(db, height: size.height) }
+        let dx = size.width / CGFloat(bins.count - 1)
+
+        var line = Path()
+        line.move(to: CGPoint(x: 0, y: y(bins[0])))
+        for (i, db) in bins.enumerated() where i > 0 {
+            line.addLine(to: CGPoint(x: CGFloat(i) * dx, y: y(db)))
+        }
+        guard filled else { return line }
+        // Faint fill under the trace so two overlaid series stay readable.
+        var area = line
+        area.addLine(to: CGPoint(x: size.width, y: size.height))
+        area.addLine(to: CGPoint(x: 0, y: size.height))
+        area.closeSubpath()
+        return area
+    }
+}
+
+/// The mic analyser's spectrum as one closed area: up from the bottom-left
+/// corner, through every bin, and down to the bottom-right corner.
+struct SpectrumAreaShape: Shape {
+    let bins: [Float]
+
+    func path(in rect: CGRect) -> Path {
+        let size = rect.size
+        guard bins.count > 1 else { return Path() }
+        func y(_ db: Float) -> CGFloat { SpectrumAxis.y(db, height: size.height) }
+        let dx = size.width / CGFloat(bins.count - 1)
+        var path = Path()
+        path.move(to: CGPoint(x: 0, y: size.height))
+        for (i, db) in bins.enumerated() {
+            path.addLine(to: CGPoint(x: CGFloat(i) * dx, y: y(db)))
+        }
+        path.addLine(to: CGPoint(x: size.width, y: size.height))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// The 0, −60 and −120 dBFS gridlines every spectrum carries, drawn faint.
+struct SpectrumGridlines: View {
+    var body: some View {
+        ZStack {
+            ForEach([Float(0), -60, -120], id: \.self) { db in
+                HLineShape(fraction: SpectrumAxis.y(db, height: 1))
+                    .stroke(Color.secondary.opacity(0.25), lineWidth: 0.5)
+            }
+        }
+    }
+}
+
+/// The frequency-axis labels along a spectrum's floor, at their log
+/// positions: the first hugs the left edge, the last the right edge, and the
+/// rest are centred on their frequency.
+struct SpectrumFrequencyTicks: View {
+    let binCount: Int
+
+    private static let ticks: [(String, Double)] = [
+        ("100", 100), ("500", 500),
+        ("1k", 1000), ("2k", 2000), ("3.9k", 3900),
+    ]
+
+    var body: some View {
+        GeometryReader { geo in
+            ForEach(Self.ticks.indices, id: \.self) { i in
+                let tick = Self.ticks[i]
+                if let frac = SpectrumAxis.binFraction(tick.1, binCount: binCount) {
+                    let anchor: UnitPoint =
+                        i == 0
+                        ? .bottomLeading
+                        : (i == Self.ticks.count - 1 ? .bottomTrailing : .bottom)
+                    Text(tick.0).font(.caption2).foregroundColor(.secondary)
+                        .pinned(
+                            anchor,
+                            at: CGPoint(x: CGFloat(frac) * geo.size.width, y: geo.size.height))
+                }
+            }
+        }
+        // Decorative, like the graph legends (astar-a9c3 F5): the old
+        // drawing-context view drew these as pixels VoiceOver never saw.
+        .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Fills the space it is offered and draws this view at its natural size
+    /// so that its `anchor` point lands exactly on `point`: a label anchored
+    /// by its bottom-leading corner, its top centre, and so on. This is what
+    /// drawing text at a point with an anchor does, down to the fraction of a
+    /// pixel: the shift is a geometry effect, which layout does not round.
+    func pinned(_ anchor: UnitPoint, at point: CGPoint) -> some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            fixedSize().modifier(PinnedEffect(anchor: anchor, point: point))
+        }
+    }
+}
+
+/// Moves a view so its `anchor` point sits on `point`. See `pinned`.
+private struct PinnedEffect: GeometryEffect {
+    let anchor: UnitPoint
+    let point: CGPoint
+
+    var animatableData: EmptyAnimatableData {
+        get { EmptyAnimatableData() }
+        set {}
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(
+            CGAffineTransform(
+                translationX: point.x - size.width * anchor.x,
+                y: point.y - size.height * anchor.y))
+    }
+}

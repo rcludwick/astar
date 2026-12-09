@@ -17,7 +17,7 @@
     /// while the call is answered, because a disabled button's shortcut is
     /// disabled with it.
     struct RecordButton: View {
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
 
         var body: some View {
             let recording = session.recording

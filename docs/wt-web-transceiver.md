@@ -305,7 +305,7 @@ never echoed into a snapshot, event, log, or any IAX2 frame.
 | MD5 challenge response | `crates/astar-iax-core/src/session/auth.rs` (`md5_response`) |
 | Dial + audio wiring | `crates/astar-iax/src/manager.rs`, `crates/astar-iax/src/runtime.rs` |
 | C-ABI entry | `crates/astar-sys/src/ffi.rs` (`iax_station_connect_wt`) |
-| Swift / Python wrappers | `bindings/swift/Sources/AstarStation/Station.swift` (`connectWT`), `bindings/python/astarstation.py` (`connect_wt`) |
+| Swift / Python wrappers | `bindings/astar-station/Sources/AstarStation/Station.swift` (`connectWT`), `bindings/python/astarstation.py` (`connect_wt`) |
 | Integration test (NEW shape + md5) | `crates/astar-iax/tests/wt_loopback.rs` |
 
 ## Related

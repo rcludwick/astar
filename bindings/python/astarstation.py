@@ -104,6 +104,12 @@ IAX_ERR_INVALID = -26  # an argument out of range (time-out, lease TTL, source i
 IAX_ERR_PTT_LATCHED = -27  # press on a latched source: release it first
 IAX_ERR_P25 = -28  # P25: bad address/callsign, link failure, refused key, or not compiled
 
+# IaxConfig.portal_auth: the AllStarLink sign-in method.
+IAX_PORTAL_AUTH_WT_FIRST = 0
+IAX_PORTAL_AUTH_APPAUTH_FIRST = 1
+IAX_PORTAL_AUTH_APPAUTH_ONLY = 2
+IAX_PORTAL_AUTH_WT_ONLY = 3
+
 # PTT source ids (mirror IAX_PTT_*). The radio is on air while any unlatched
 # source holds; this binding's set_ptt() is PTT_LEGACY.
 PTT_MANUAL = 0
@@ -228,6 +234,8 @@ class _IaxConfig(ctypes.Structure):
         ("portal_node", c_char_p),
         ("secret", c_char_p),
         ("codec_policy", c_char_p),  # config string; NULL/""/"default" = library default
+        ("app_client_id", c_char_p),  # AppAuth client id (UUID); NULL = per-station
+        ("portal_auth", c_int),  # IAX_PORTAL_AUTH_*; 0 = WT first, then AppAuth
     ]
 
 
@@ -588,6 +596,9 @@ def _bind(lib: ctypes.CDLL) -> None:
     lib.iax_station_set_input_gain.argtypes = [_IaxStationPtr, c_float]
     lib.iax_station_set_input_gain.restype = c_int
 
+    lib.iax_station_set_portal_auth.argtypes = [_IaxStationPtr, c_int]
+    lib.iax_station_set_portal_auth.restype = c_int
+
     lib.iax_station_set_output_gain.argtypes = [_IaxStationPtr, c_float]
     lib.iax_station_set_output_gain.restype = c_int
 
@@ -700,9 +711,16 @@ class Station:
         portal_node: str | None = None,
         secret: str | None = None,
         codec_policy: str | None = None,
+        app_client_id: str | None = None,
+        portal_auth: int = 0,
         lib: ctypes.CDLL | None = None,
     ) -> None:
         """Create a station.
+
+        ``portal_auth`` picks the AllStarLink sign-in method, one of the
+        ``IAX_PORTAL_AUTH_*`` values (default WT first, then AppAuth; an
+        unknown value fails construction). ``app_client_id`` is the AppAuth
+        client id, a UUID kept per install (``None`` = one per station).
 
         ``portal_user`` + ``portal_pass`` enable the WT path; ``portal_node``
         is an optional selector (the portal mints a token without one).
@@ -725,6 +743,8 @@ class Station:
             portal_node=_encode(portal_node),
             secret=_encode(secret),
             codec_policy=_encode(codec_policy),
+            app_client_id=_encode(app_client_id),
+            portal_auth=portal_auth,
         )
         # Do NOT keep cfg or any secret around after this call.
         self._handle = self._lib.iax_station_new(ctypes.byref(cfg))
@@ -1096,6 +1116,12 @@ class Station:
         """Set the input (TX/mic) gain multiplier (clamped ``[0.0, 4.0]``)."""
         self._require_handle()
         self._check(self._lib.iax_station_set_input_gain(self._handle, float(gain)))
+
+    def set_portal_auth(self, mode: int) -> None:
+        """Change the AllStarLink sign-in method (an ``IAX_PORTAL_AUTH_*``
+        value) for the mints that follow."""
+        self._require_handle()
+        self._check(self._lib.iax_station_set_portal_auth(self._handle, int(mode)))
 
     def set_output_gain(self, gain: float) -> None:
         """Set the output (RX/speaker) gain multiplier (clamped ``[0.0, 4.0]``:

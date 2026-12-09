@@ -449,6 +449,25 @@ pub struct PortalCfg {
     /// under `[secrets] source = "file"`.
     #[serde(default = "default_portal_credential_env")]
     pub credential_env: String,
+    /// How `wt-guest` dials sign in: `"appauth-first"` (the default),
+    /// `"wt-first"`, `"appauth-only"` or `"wt-only"`. Any other value fails
+    /// the load, naming the four.
+    #[serde(default = "default_portal_auth", deserialize_with = "de_portal_auth")]
+    pub auth: astar_station::PortalAuth,
+}
+
+/// `astar-server` signs in with `AppAuth` first unless `[portal] auth` says
+/// otherwise (the macOS app's default is the reverse).
+fn default_portal_auth() -> astar_station::PortalAuth {
+    astar_station::PortalAuth::AppAuthFirst
+}
+
+fn de_portal_auth<'de, D>(d: D) -> Result<astar_station::PortalAuth, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let s = <String as serde::Deserialize>::deserialize(d)?;
+    s.parse().map_err(serde::de::Error::custom)
 }
 
 fn default_portal_credential_env() -> String {
@@ -1157,6 +1176,45 @@ pub fn state_dir(config_path: &Path) -> std::path::PathBuf {
         .parent()
         .unwrap_or_else(|| Path::new(""))
         .join("state")
+}
+
+/// The file in the state directory holding this node's `AllStarLink` `AppAuth`
+/// `client-id`.
+pub const APPAUTH_CLIENT_ID_FILE: &str = "appauth-client-id";
+
+/// This node's `AllStarLink` `AppAuth` `client-id` (ASL002): a UUID generated
+/// on first start and kept in [`APPAUTH_CLIENT_ID_FILE`] under `state`, so every
+/// later start sends the same one (`AllStarLink` rate-limits on it). Not a
+/// credential. A missing or malformed file is (re)written with a fresh id; if
+/// it cannot be written the fresh id is still returned, lasts until the next
+/// start, and the error comes back alongside it for the caller to report.
+#[must_use]
+pub fn appauth_client_id(state: &Path) -> (String, Option<String>) {
+    let path = state.join(APPAUTH_CLIENT_ID_FILE);
+    if let Ok(text) = std::fs::read_to_string(&path) {
+        let id = text.trim();
+        if astar_station::is_client_id(id) {
+            return (id.to_string(), None);
+        }
+    }
+    let id = astar_station::new_client_id();
+    let written = (|| -> std::io::Result<()> {
+        if !state.exists() {
+            let mut dir = std::fs::DirBuilder::new();
+            dir.recursive(true);
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
+            dir.create(state)?;
+        }
+        std::fs::write(&path, format!("{id}\n"))
+    })();
+    let why = written.err().map(|e| {
+        format!(
+            "cannot save the AppAuth client id to {}: {e}",
+            path.display()
+        )
+    });
+    (id, why)
 }
 
 /// `[web]`'s sign-in keys: ranges, `admin_on_public` against the public
@@ -5177,6 +5235,59 @@ peer_connected = { enabled = true, destination = "to_air" }
             env.inline_credentials_mode_warning(&path).is_none(),
             "no inline credentials"
         );
+    }
+
+    #[test]
+    fn portal_auth_defaults_to_appauth_first_and_takes_the_four_spellings() {
+        let base = "[portal]\nuser = \"N0CALL\"\nnode = \"12345\"\n";
+        let cfg = NodeFileConfig::from_toml_str(&format!("{}\n{base}", minimal_toml())).unwrap();
+        assert_eq!(
+            cfg.portal.unwrap().auth,
+            astar_station::PortalAuth::AppAuthFirst
+        );
+        for m in astar_station::PortalAuth::ALL {
+            let text = format!("{}\n{base}auth = \"{m}\"\n", minimal_toml());
+            let cfg = NodeFileConfig::from_toml_str(&text).unwrap();
+            assert_eq!(cfg.portal.unwrap().auth, m);
+        }
+        let text = format!("{}\n{base}auth = \"appauth\"\n", minimal_toml());
+        let err = NodeFileConfig::from_toml_str(&text).unwrap_err();
+        assert!(err.contains("appauth-first"), "names the choices: {err}");
+    }
+
+    #[test]
+    fn the_appauth_client_id_is_made_once_and_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = tmp.path().join("state");
+        let (first, err) = appauth_client_id(&state);
+        assert!(err.is_none(), "{err:?}");
+        assert!(astar_station::is_client_id(&first), "{first}");
+        let (again, err) = appauth_client_id(&state);
+        assert!(err.is_none());
+        assert_eq!(again, first, "stable across starts");
+        assert_eq!(
+            std::fs::read_to_string(state.join(APPAUTH_CLIENT_ID_FILE))
+                .unwrap()
+                .trim(),
+            first
+        );
+        // A damaged file is replaced, and the replacement then sticks.
+        std::fs::write(state.join(APPAUTH_CLIENT_ID_FILE), "garbage").unwrap();
+        let (fresh, _) = appauth_client_id(&state);
+        assert_ne!(fresh, first);
+        assert!(astar_station::is_client_id(&fresh));
+        assert_eq!(appauth_client_id(&state).0, fresh);
+    }
+
+    #[test]
+    fn an_unwritable_state_dir_still_yields_a_client_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        // A file where the directory should be: nothing can be created under it.
+        let blocker = tmp.path().join("state");
+        std::fs::write(&blocker, "").unwrap();
+        let (id, err) = appauth_client_id(&blocker);
+        assert!(astar_station::is_client_id(&id));
+        assert!(err.is_some());
     }
 
     #[test]

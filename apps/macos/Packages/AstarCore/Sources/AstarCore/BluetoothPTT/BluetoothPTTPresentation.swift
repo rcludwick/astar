@@ -26,18 +26,45 @@ public enum BluetoothPTTPresentation {
     /// `transmitBlocked` (listen-only or a receive-only network) overrides
     /// everything else, so Rob is never told the button is ready when it
     /// cannot transmit.
+    ///
+    /// `pressRefused` means the call, not the link, refused the last press:
+    /// no call was answered. The machine then waits for a release exactly as
+    /// after a loss, but the text says why rather than "release to arm".
+    ///
+    /// `pressDialed` means the press found no call and started a dial
+    /// instead of keying. It wins over `pressRefused`.
     public static func chipText(
-        status: BLELinkStatus, signal: BLESignalBand?, shortName: String, transmitBlocked: Bool
+        status: BLELinkStatus, signal: BLESignalBand?, shortName: String, transmitBlocked: Bool,
+        pressRefused: Bool = false, pressDialed: Bool = false
     ) -> String? {
         if status == .disabled { return nil }
         if transmitBlocked { return "\(shortName) · won't transmit" }
+        if dialedByPress(status, pressDialed) { return "\(shortName) · dialing…" }
+        if refusedByCall(status, pressRefused) { return "\(shortName) · no call" }
         return "\(shortName) · \(chipWord(status: status, signal: signal))"
+    }
+
+    /// A press the call refused (no answered call) is not a link problem.
+    private static func refusedByCall(_ status: BLELinkStatus, _ pressRefused: Bool) -> Bool {
+        status == .releaseToArm && pressRefused
+    }
+
+    /// A press with no call that started a dial instead of keying.
+    private static func dialedByPress(_ status: BLELinkStatus, _ pressDialed: Bool) -> Bool {
+        status == .releaseToArm && pressDialed
     }
 
     /// Secondary while things are normal or still coming up; orange when
     /// something needs Rob.
-    public static func chipTone(status: BLELinkStatus, transmitBlocked: Bool) -> BluetoothPTTTone {
-        if transmitBlocked { return .secondary }
+    public static func chipTone(
+        status: BLELinkStatus, transmitBlocked: Bool, pressRefused: Bool = false,
+        pressDialed: Bool = false
+    ) -> BluetoothPTTTone {
+        if transmitBlocked || refusedByCall(status, pressRefused)
+            || dialedByPress(status, pressDialed)
+        {
+            return .secondary
+        }
         switch status {
         case .disabled, .ready, .searching, .connecting, .needsConfirm:
             return .secondary
@@ -51,10 +78,15 @@ public enum BluetoothPTTPresentation {
 
     /// VoiceOver reads the chip as a sentence, with the unit's own name.
     public static func chipAccessibilityValue(
-        name: String, status: BLELinkStatus, signal: BLESignalBand?, transmitBlocked: Bool
+        name: String, status: BLELinkStatus, signal: BLESignalBand?, transmitBlocked: Bool,
+        pressRefused: Bool = false, pressDialed: Bool = false
     ) -> String {
         let base: String
         switch status {
+        case .releaseToArm where pressDialed:
+            base = "\(name), dialing"
+        case .releaseToArm where pressRefused:
+            base = "\(name), press ignored: no call is up"
         case .ready:
             if let signal {
                 base = "\(name), connected, signal \(signalWord(signal))"
@@ -77,9 +109,12 @@ public enum BluetoothPTTPresentation {
     }
 
     /// The status line in the config card.
-    public static func settingsStatus(status: BLELinkStatus, signal: BLESignalBand?)
-        -> (text: String, tone: BluetoothPTTTone)
-    {
+    public static func settingsStatus(
+        status: BLELinkStatus, signal: BLESignalBand?, pressRefused: Bool = false,
+        pressDialed: Bool = false
+    ) -> (text: String, tone: BluetoothPTTTone) {
+        if dialedByPress(status, pressDialed) { return (dialingText, .secondary) }
+        if refusedByCall(status, pressRefused) { return (noCallText, .secondary) }
         switch status {
         case .ready:
             if let signal { return ("Ready · signal \(signalWord(signal))", .ready) }
@@ -99,9 +134,10 @@ public enum BluetoothPTTPresentation {
 
     /// The compact line in Quick settings. When ready it uses the chip's
     /// wording; problems read the same as in the config card.
-    public static func quickStatus(status: BLELinkStatus, signal: BLESignalBand?, shortName: String)
-        -> (text: String, tone: BluetoothPTTTone)
-    {
+    public static func quickStatus(
+        status: BLELinkStatus, signal: BLESignalBand?, shortName: String,
+        pressRefused: Bool = false, pressDialed: Bool = false
+    ) -> (text: String, tone: BluetoothPTTTone) {
         switch status {
         case .searching: return ("Searching…", .secondary)
         case .connecting: return ("Connecting…", .secondary)
@@ -109,9 +145,19 @@ public enum BluetoothPTTPresentation {
         case .ready:
             return ("\(shortName) · \(chipWord(status: .ready, signal: signal))", .secondary)
         default:
-            return settingsStatus(status: status, signal: signal)
+            return settingsStatus(
+                status: status, signal: signal, pressRefused: pressRefused,
+                pressDialed: pressDialed)
         }
     }
+
+    /// The settings and Quick settings line while a press the call refused is
+    /// still held. The button works; astar keys only on an answered call.
+    public static let noCallText = "Press ignored: no call is up. The button works."
+
+    /// The settings and Quick settings line while a press that started a dial
+    /// is still held. It never keys; release, then press on the call to talk.
+    public static let dialingText = "Dialing…"
 
     /// The banner for a release the Bluetooth machine forced. An ordinary
     /// release, or detaching the button, needs none.

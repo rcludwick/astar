@@ -49,13 +49,13 @@ Open Settings → **Backup** → **Export…** and select which sections to incl
 |---|---|
 | **Audio configs** | Your rigs and the mic profiles they reference |
 | **Node directory** | Favorites and recents, from every network |
-| **Audio and serial settings** | Devices, gains, VOX, compression, serial and Bluetooth PTT |
+| **Audio, serial and sign-in settings** | Devices, gains, VOX, compression, serial and Bluetooth PTT, and the AllStarLink sign-in method |
 | **Callsign** | Your M17 callsign |
 | **Window and panel state** | Which panels are open, Dock icon, selected network |
 
 Export writes a plain-text JSON file with an `.astarconfig` extension, which you can inspect in any text editor before sharing or importing.
 
-Audio and serial settings include the app-wide transmit timeout. A config using a Bluetooth PTT button exports the button model and advertised name (for example, `B02PTT-6522`), but never the local Mac's confirmation. On another Mac, the button arrives unconfirmed and prompts for setup.
+Audio, serial and sign-in settings include the app-wide transmit timeout and the AllStarLink **Sign-in method** (never the account password). A config using a Bluetooth PTT button exports the button model and advertised name (for example, `B02PTT-6522`), but never the local Mac's confirmation. On another Mac, the button arrives unconfirmed and prompts for setup.
 
 !!! warning "Callsign is what makes a file personal"
 

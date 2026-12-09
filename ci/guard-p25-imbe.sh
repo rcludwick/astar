@@ -75,9 +75,9 @@ if ! cargo tree -p astar-sys -e normal --prefix none --features p25 2>/dev/null 
 fi
 
 # 3. Shipped where intended, and only there.
-if ! grep -qE 'ASTAR_P25_SOFT_IMBE:-1\}' bindings/swift/build-xcframework.sh ||
-  ! grep -qE -- '--features p25\)' bindings/swift/build-xcframework.sh; then
-  echo "FAIL: bindings/swift/build-xcframework.sh no longer builds P25 in by default" >&2
+if ! grep -qE 'ASTAR_P25_SOFT_IMBE:-1\}' bindings/astar-station/build-xcframework.sh ||
+  ! grep -qE -- '--features p25\)' bindings/astar-station/build-xcframework.sh; then
+  echo "FAIL: bindings/astar-station/build-xcframework.sh no longer builds P25 in by default" >&2
   echo "      (ASTAR_P25_SOFT_IMBE defaults to 1 and adds --features p25)." >&2
   fail=1
 fi

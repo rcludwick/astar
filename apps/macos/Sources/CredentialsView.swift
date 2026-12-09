@@ -3,6 +3,7 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarCore
+import AstarStation
 import SwiftUI
 
 /// AllStar account credentials for the WebTransceiver (WT) path (au-dee9).
@@ -35,7 +36,7 @@ import SwiftUI
 /// retype a password because they fixed a typo in their callsign would be
 /// theatre, not security.
 struct CredentialsView: View {
-    @EnvironmentObject private var session: CallSession
+    @Environment(CallSession.self) private var session
     private let store = KeychainCredentialStore()
 
     @State private var accountPassword = ""
@@ -51,6 +52,11 @@ struct CredentialsView: View {
     private enum TokenTestResult { case untested, success, failure }
     /// Gates the destructive "Clear" action behind a confirmation.
     @State private var confirmingClear = false
+    /// The Advanced disclosure (sign-in method), folded by default.
+    @State private var showAdvanced = false
+    /// Draws Advanced open for the offscreen picture check, which cannot
+    /// click it. Always false in the app.
+    @Environment(\.signInAdvancedOpen) private var advancedHeldOpen
 
     /// iax-6b58 landed `Station.testMintToken()` (mint + discard, no call) and
     /// it's vendored, so the Test button is live.
@@ -153,7 +159,7 @@ struct CredentialsView: View {
                         .buttonStyle(.bordered)
                         .tint(testTint)
                         .disabled(!Self.tokenTestAvailable || testing)
-                        .help("Validate WebTransceiver token minting without placing a call")
+                        .help("Sign in with the chosen method, without placing a call")
                     Button("Clear", role: .destructive) { confirmingClear = true }
                         .buttonStyle(.bordered)
                 }
@@ -163,6 +169,8 @@ struct CredentialsView: View {
                 }
                 Spacer()
             }
+
+            advancedSection
 
             // The mint-only engine entry point (iax-6b58) isn't vendored yet, so
             // the Test button is disabled until then (the only mint path today is
@@ -199,6 +207,44 @@ struct CredentialsView: View {
                 "This deletes your saved password from the Keychain. Your callsign stays — it is not part of this account."
             )
         }
+    }
+
+    /// Advanced: how astar signs in to AllStarLink. Folded, because the
+    /// default (WebTransceiver, then AppAuth) is right for nearly everyone
+    /// until AllStarLink retires WebTransceiver sign-in.
+    private var advancedSection: some View {
+        DisclosureGroup(
+            "Advanced",
+            isExpanded: Binding(
+                get: { showAdvanced || advancedHeldOpen },
+                set: { showAdvanced = $0 })
+        ) {
+            VStack(alignment: .leading, spacing: 6) {
+                Picker(
+                    "Sign-in method",
+                    selection: Binding(
+                        get: { session.signInMethod },
+                        set: { method in
+                            session.setSignInMethod(method)
+                            // A different method may pass where the last one
+                            // failed, so an earlier result no longer applies.
+                            testResult = .untested
+                            message = nil
+                        })
+                ) {
+                    ForEach(PortalAuth.allCases, id: \.self) { method in
+                        Text(AllStarSignIn.label(method)).tag(method)
+                    }
+                }
+                .help("Which AllStarLink sign-in astar uses for each call and for Test")
+                Text(AllStarSignIn.retirementNote)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 6)
+        }
+        .font(.callout)
     }
 
     /// How to draw the password field (astar-4e8a). `saved` is what keeps a
@@ -328,9 +374,21 @@ struct CredentialsView: View {
     }
 }
 
+private struct SignInAdvancedOpenKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// See `CredentialsView.advancedHeldOpen`.
+    var signInAdvancedOpen: Bool {
+        get { self[SignInAdvancedOpenKey.self] }
+        set { self[SignInAdvancedOpenKey.self] = newValue }
+    }
+}
+
 #Preview {
     CredentialsView()
-        .environmentObject(CallSession(station: NullStation()))
+        .environment(CallSession(station: NullStation()))
         .frame(width: 288)
         .padding()
 }

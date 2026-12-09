@@ -272,9 +272,15 @@ extension CallSession {
     /// negotiation. Pure, so tests can prove the wiring without constructing an
     /// engine (astar-eb6c).
     public static func stationConfig(
-        credentials: Credentials?, audio: AudioSettings, vocoderSerials: [String] = []
+        credentials: Credentials?, audio: AudioSettings, vocoderSerials: [String] = [],
+        appClientId: String? = nil, portalAuth: PortalAuth = AllStarSignIn.defaultMethod
     ) -> StationConfig {
         var config = StationConfig()
+        // AllStarLink AppAuth's per-install id. Not a credential: it only
+        // rate-limits.
+        config.appClientId = appClientId
+        // How it signs in: Settings → AllStarLink account → Advanced.
+        config.portalAuth = portalAuth
         // The only sticks the engine may open (vocoder trust). Empty — a Mac
         // nobody has added a stick on — opens no vocoder port at all.
         config.vocoderSerials = vocoderSerials
@@ -301,7 +307,8 @@ extension CallSession {
     ) {
         let config = stationConfig(
             credentials: credentials, audio: audio,
-            vocoderSerials: vocoderTrust.load().map(\.serial))
+            vocoderSerials: vocoderTrust.load().map(\.serial),
+            appClientId: AppAuthClientID.load(), portalAuth: AllStarSignIn.load())
         if let station = try? Station(config: config) {
             return (station, credentials != nil)
         }

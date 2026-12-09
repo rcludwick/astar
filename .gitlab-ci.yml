@@ -313,7 +313,7 @@ docs-site:
 # runner is registered leaves it pending, which is the honest outcome.
 #
 # UNTIL A MAC RUNNER EXISTS, THE SWIFT APP IS GATED BY HAND: run `just ci-full`
-# on the Mac before merging anything under apps/macos/ or bindings/swift*/.
+# on the Mac before merging anything under apps/macos/ or bindings/swift-serial/ or bindings/astar-station/.
 #
 # The one safety rule that still applies if these are ever switched on: that
 # Mac is the machine with a ThumbDV *and* a UCI150 attached, so
@@ -347,9 +347,9 @@ macos:swift-tests:
   extends: .macos
   timeout: 60m
   script:
-    - ./bindings/swift/build-xcframework.sh
+    - ./bindings/astar-station/build-xcframework.sh
     - ./bindings/swift-serial/build-xcframework.sh
-    - cd bindings/swift && swift test && cd ../..
+    - cd bindings/astar-station && swift test && cd ../..
     - cd bindings/swift-serial && swift test && cd ../..
     - cd apps/macos/Packages/AstarCore && swift test
 
@@ -361,7 +361,7 @@ macos:app-dmg:
   extends: .macos
   timeout: 60m
   script:
-    - ./bindings/swift/build-xcframework.sh
+    - ./bindings/astar-station/build-xcframework.sh
     - ./bindings/swift-serial/build-xcframework.sh
     - ./apps/macos/Tools/make-dmg.sh
   artifacts:

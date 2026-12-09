@@ -11,10 +11,10 @@
     /// config. Editing autosaves; the radio applies; drag to reorder; ★ sets the
     /// launch default. Editing the *active* config also takes effect live.
     struct SetupsView: View {
-        @EnvironmentObject private var setups: SetupController
+        @Environment(SetupController.self) private var setups
         // Reactive, hotplug-backed device list (no enumeration on appear).
-        @EnvironmentObject private var deviceMonitor: AudioDeviceMonitor
-        @EnvironmentObject private var disclosure: SettingsDisclosure
+        @Environment(AudioDeviceMonitor.self) private var deviceMonitor
+        @Environment(SettingsDisclosure.self) private var disclosure
 
         /// The settings `List`'s own scroll proxy, so + can scroll a newly created
         /// card into view instead of leaving it appended below the fold.
@@ -89,7 +89,7 @@
     /// the delete button would be offering edits that silently go nowhere. What it
     /// *is* gets said in one caption instead.
     private struct SystemDefaultCard: View {
-        @EnvironmentObject private var setups: SetupController
+        @Environment(SetupController.self) private var setups
 
         private var isActive: Bool { setups.selectedID == SystemDefaultSetup.id }
         private var isDefault: Bool { setups.defaultID == SystemDefaultSetup.id }
@@ -142,11 +142,11 @@
         let inputs: [String]
         let outputs: [String]
 
-        @EnvironmentObject private var setups: SetupController
-        @EnvironmentObject private var session: CallSession
-        @EnvironmentObject private var serial: SerialController
-        @EnvironmentObject private var micAnalyzer: MicAnalyzerController
-        @EnvironmentObject private var bluetooth: BluetoothPTTController
+        @Environment(SetupController.self) private var setups
+        @Environment(CallSession.self) private var session
+        @Environment(SerialController.self) private var serial
+        @Environment(MicAnalyzerController.self) private var micAnalyzer
+        @Environment(BluetoothPTTController.self) private var bluetooth
         /// Why the last "Set up the B02PTT on this Mac" click on this card
         /// started nothing (an apply refused for a missing device), shown
         /// under the button.
@@ -432,9 +432,9 @@
         /// (and applies live if this is the active config).
         private var micProfileRow: some View {
             HStack(spacing: 8) {
-                Text("Profile").foregroundStyle(.secondary)
+                Text("Mic Profile").foregroundStyle(.secondary)
                 Picker(
-                    "Profile",
+                    "Mic Profile",
                     selection: Binding(
                         get: { setup.micProfileID },
                         set: { v in
@@ -839,14 +839,17 @@
     /// is always level-driven (the engine forces it), so there's no RX-mode control.
     private struct ConfigSerialEditor: View {
         @Binding var spec: SerialLineSpec
+        /// Asked for the port lists, so they come from wherever the controller
+        /// was told to look.
+        @Environment(SerialController.self) private var serial
         private static let labelWidth: CGFloat = 80
 
         private static let keyLines = ["CTS", "DCD", "DSR", "RI"]
         private static let radioLines = ["RTS", "DTR"]
 
         var body: some View {
-            let ports = SerialController.usbSerialPorts()
-            let detected = SerialController.detectedPort()
+            let ports = serial.usbSerialPorts()
+            let detected = serial.autodetectedPort()
             return VStack(alignment: .leading, spacing: 6) {
                 row("Serial port") {
                     Picker("", selection: autodetectBinding(ports: ports, detected: detected)) {

@@ -309,6 +309,31 @@ public enum BluetoothPTTSettingsText {
         }
     }
 
+    /// The toggle under the extra-keys line.
+    public static let speakNamesToggle = "Speak repeater names"
+
+    /// The button that opens Input Monitoring in System Settings.
+    public static let remoteKeysLink = BluetoothPTTSettingsLink(
+        title: "Open Privacy & Security…",
+        url: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
+
+    /// The one line about a button's extra keys: the permission hint when
+    /// Input Monitoring is refused, else the pairing hint when the keys'
+    /// device is not there, nil when all is well or the button has no extra
+    /// keys.
+    public static func remoteKeysLine(
+        device: BLEButtonDevice, present: Bool, access: RemoteKeysAccess, shortName: String
+    ) -> String? {
+        guard device.remoteKeys != nil else { return nil }
+        // Permission first: without Input Monitoring the seize fails, so the
+        // device never reads as present even when it is paired.
+        if access == .denied { return "Extra keys need Input Monitoring." }
+        if !present {
+            return "Pair the \(shortName) in System Settings to use its +/− and ←/→ keys."
+        }
+        return nil
+    }
+
     /// Names the lookalike that was rejected, under "Not a supported PTT button".
     public static func rejectedDetail(status: BLELinkStatus, rejectedName: String?) -> String? {
         guard status == .notSupportedDevice, let rejectedName else { return nil }

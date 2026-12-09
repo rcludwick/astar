@@ -1,0 +1,26 @@
+{
+  "levels-open-light.png": {
+    "max_fraction": 0.005,
+    "max_delta": 8
+  },
+  "levels-open-dark.png": {
+    "max_fraction": 0.005,
+    "max_delta": 8
+  },
+  "mic-analyzer-light.png": {
+    "max_fraction": 0.01,
+    "max_delta": 1
+  },
+  "mic-analyzer-dark.png": {
+    "max_fraction": 0.01,
+    "max_delta": 1
+  },
+  "forced-stop-light.png": {
+    "max_fraction": 0,
+    "max_delta": 0
+  },
+  "forced-stop-dark.png": {
+    "max_fraction": 0,
+    "max_delta": 0
+  }
+}

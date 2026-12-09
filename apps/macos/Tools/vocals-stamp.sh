@@ -10,7 +10,7 @@
 # into the library. vocals has no licence for redistribution, so such a
 # library must never reach a DMG. Two independent signals say "vocals":
 #
-#   1. The stamp: bindings/swift/VOCALS_BUILD holds 1 or 0, written by
+#   1. The stamp: bindings/astar-station/VOCALS_BUILD holds 1 or 0, written by
 #      build-xcframework.sh after every build.
 #   2. The library itself: `nm` finds the C symbol `_voc_golay23_syndrome`
 #      defined in it. That symbol comes from the real vocals crate's C tables
@@ -25,7 +25,7 @@
 VOCALS_MARKER_SYMBOL="_voc_golay23_syndrome"
 VOCALS_REFUSAL="This xcframework was built with ASTAR_VOCALS=1. vocals has no licence for redistribution yet; rebuild with plain just xcframework before making a DMG."
 
-# vocals_stamp_value <bindings/swift dir>: 0 or 1; a missing stamp reads as 0
+# vocals_stamp_value <bindings/astar-station dir>: 0 or 1; a missing stamp reads as 0
 # (every build before the switch existed was plain).
 vocals_stamp_value() {
   local v
@@ -51,7 +51,7 @@ vocals_lib_has_vocals() {
   return 1
 }
 
-# vocals_have_value <bindings/swift dir>: 1 when the stamp or the library says
+# vocals_have_value <bindings/astar-station dir>: 1 when the stamp or the library says
 # vocals, else 0. build.sh decides its rebuild on this, so a stale stamp 0
 # sitting on a vocals library still rebuilds for a plain run.
 vocals_have_value() {
@@ -62,7 +62,7 @@ vocals_have_value() {
   fi
 }
 
-# vocals_refuse_for_dmg <bindings/swift dir>: print the refusal and fail when
+# vocals_refuse_for_dmg <bindings/astar-station dir>: print the refusal and fail when
 # the stamp or the library says vocals.
 vocals_refuse_for_dmg() {
   if [ "$(vocals_stamp_value "$1")" = 1 ] || vocals_lib_has_vocals "$1/astar.xcframework"; then

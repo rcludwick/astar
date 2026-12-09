@@ -21,7 +21,7 @@
     /// it has no caller to throw at — `ReflectorDirectory.lastSyncError` is
     /// where its failure lands, and this is the only place it is visible.
     struct ReflectorSettingsView: View {
-        @EnvironmentObject private var reflectors: ReflectorDirectory
+        @Environment(ReflectorDirectory.self) private var reflectors
 
         /// What the most recent press did. Transient by design — it belongs to
         /// the press, while the freshness line above it is what persists.
@@ -140,7 +140,7 @@
     /// attribution the feed carries. Same shape as the reflector block above,
     /// reading `AllStarDirectory` instead.
     private struct AllStarSettingsBlock: View {
-        @EnvironmentObject private var allstar: AllStarDirectory
+        @Environment(AllStarDirectory.self) private var allstar
 
         @State private var outcome: String?
         @State private var syncing = false

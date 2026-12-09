@@ -3,7 +3,6 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
-import Combine
 import XCTest
 
 @testable import AstarCore
@@ -263,18 +262,19 @@ final class CallSessionLastHeardTests: XCTestCase {
         fake.heardValue = [HeardEntry(callsign: "W6VS", network: "m17", ageMs: 500)]
         session.poll()
 
-        var publishes = 0
-        let cancellable = session.$heardHistory.sink { _ in publishes += 1 }
-        defer { cancellable.cancel() }
-        XCTAssertEqual(publishes, 1, "@Published hands the current value to a new subscriber")
+        // One observation per poll: a report means a view showing the list
+        // would redraw for that poll.
+        func redraws(_ poll: () -> Void) -> Int {
+            observationReports(of: { _ = session.heardHistory }, during: poll)
+        }
 
         fake.heardValue = [HeardEntry(callsign: "W6VS", network: "m17", ageMs: 900)]
-        session.poll()
-        XCTAssertEqual(publishes, 1, "still under a second old — nothing to redraw")
+        XCTAssertEqual(
+            redraws { session.poll() }, 0, "still under a second old — nothing to redraw")
 
         fake.heardValue = [HeardEntry(callsign: "W6VS", network: "m17", ageMs: 1_600)]
-        session.poll()
-        XCTAssertEqual(publishes, 2, "the displayed second changed, so the list publishes")
+        XCTAssertEqual(
+            redraws { session.poll() }, 1, "the displayed second changed, so the list publishes")
         XCTAssertEqual(session.heardHistory.first?.ageMs, 1_000, "rounded down to whole seconds")
     }
 

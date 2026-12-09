@@ -6,7 +6,7 @@ icon: lucide/hammer
 
 The macOS app is published prebuilt on the
 [releases page](https://github.com/rcludwick/astar/releases/latest), Developer
-ID-signed and notarized, for macOS 13 or later: `astar.dmg` for Apple Silicon
+ID-signed and notarized, for macOS 14 or later: `astar.dmg` for Apple Silicon
 Macs and `astar-intel.dmg` for Intel Macs. Everything else (the engine,
 `astar-server` and the Iced client) must be built from source.
 
@@ -91,7 +91,7 @@ configures the toolchain channel and components in `rust-toolchain.toml`, so
 | Rust binaries and libraries | `target/debug/`, `target/release/` |
 | The macOS app | `apps/macos/build/DD/Build/Products/Debug/astar.app` |
 | A local disk image | `apps/macos/build/astar.dmg` |
-| The Swift xcframeworks | `bindings/swift/astar.xcframework`, `bindings/swift-serial/astarserial.xcframework` |
+| The Swift xcframeworks | `bindings/astar-station/astar.xcframework`, `bindings/swift-serial/astarserial.xcframework` |
 | The documentation site | `docs/.site/` |
 
 All of these outputs are gitignored and regenerable. Deleting `target/` or an

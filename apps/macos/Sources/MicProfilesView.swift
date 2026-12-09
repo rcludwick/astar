@@ -10,9 +10,9 @@
     /// deletable, showing the frequencies it filters — with a header "+" to start
     /// a new one. Rendered inside the Settings `List`, below Audio configs.
     struct MicProfilesView: View {
-        @EnvironmentObject private var session: CallSession
-        @EnvironmentObject private var micAnalyzer: MicAnalyzerController
-        @EnvironmentObject private var disclosure: SettingsDisclosure
+        @Environment(CallSession.self) private var session
+        @Environment(MicAnalyzerController.self) private var micAnalyzer
+        @Environment(SettingsDisclosure.self) private var disclosure
 
         var body: some View {
             SettingsSection(.micProfiles) {
@@ -45,7 +45,7 @@
     /// and a trash button. Mirrors the saved-config card styling.
     private struct MicProfileRow: View {
         let profile: MicProfile
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
         @State private var name: String
 
         init(profile: MicProfile) {

@@ -13,21 +13,23 @@
     /// WebTransceiver path, watch status / RTT / TX-RX meters, and hang up. State is
     /// driven by the live `CallSession`, polled while the popover is open.
     struct MenuPopover: View {
-        @EnvironmentObject private var session: CallSession
-        @EnvironmentObject private var serial: SerialController
+        @Environment(CallSession.self) private var session
+        @Environment(SerialController.self) private var serial
         /// The Bluetooth PTT button. Read here for the poll exemption; the PTT
         /// chip, the forced-stop banner and the PTT settings read it too.
-        @EnvironmentObject private var bluetooth: BluetoothPTTController
+        @Environment(BluetoothPTTController.self) private var bluetooth
         /// The cached reflector directory (astar-refl-ui), for the search
         /// pane and the module picker. The *dial* path does not go through
         /// this — it holds the directory's frozen `index` value instead, so
         /// resolution can run off the main thread (see `ReflectorIndex`).
-        @EnvironmentObject private var reflectors: ReflectorDirectory
+        @Environment(ReflectorDirectory.self) private var reflectors
         /// Which pane to show. Shared (not `@State`) so the main menu's `Settings…`
         /// item can open this same pane — see `AppNavigation`.
-        @EnvironmentObject private var navigation: AppNavigation
-        @State private var node = ""
-        @State private var errorText: String?
+        @Environment(AppNavigation.self) private var navigation
+        /// The dial field, the network it dials on, the error line and the
+        /// routing behind Connect. Shared with the rest of the app so a dial
+        /// can start while this window is closed — see `Dialer`.
+        @Environment(Dialer.self) private var dialer
         /// This view's own press (pointer or Space), kept only to pair each
         /// press with its release. What the button SHOWS is `session.ptt`, the
         /// radio's state, because the Bluetooth button, serial, VOX or a remote
@@ -45,25 +47,21 @@
         /// so the prompt doesn't vanish mid-keystroke (it hides once
         /// `session.m17Callsign` is non-empty).
         @State private var callsignDraft = ""
-        /// Bumped after favorite edits so the (non-@Published) directory UI re-renders.
+        /// Bumped after favorite edits so the (unobserved) directory UI re-renders.
         @State private var directoryRevision = 0
-        /// The network the next dial goes out on (astar-9b3e). Remembered across
-        /// launches; resolves through `Network.resolve` so a stale/unavailable
-        /// raw value falls back to `.allstar`. Gated on `session.m17Available`
-        /// (astar-c2e5/iax-f2b8 Task 8) — the picker itself stays Task 9's job.
         /// Live device lists, for the duplicate-name warning below the dial
         /// card (astar-9d41). Already in the environment for QuickConfigView.
-        @EnvironmentObject private var deviceMonitor: AudioDeviceMonitor
+        @Environment(AudioDeviceMonitor.self) private var deviceMonitor
         /// Owns the mic analyzer's model, so the pane keeps its picker + profile
         /// name across a trip back to the call card.
-        @EnvironmentObject private var micAnalyzer: MicAnalyzerController
+        @Environment(MicAnalyzerController.self) private var micAnalyzer
         /// So the settings pane can clear a stranded `focusNewID` on the way
         /// out — see `devicesPane`'s `onDisappear`.
-        @EnvironmentObject private var setups: SetupController
+        @Environment(SetupController.self) private var setups
         /// Settings → Vocoders' model: which AMBE sticks this Mac trusts. The
         /// call card reads it only for the "add your vocoder" hint and the
         /// connect error's way out.
-        @EnvironmentObject private var vocoders: VocoderSettings
+        @Environment(VocoderSettings.self) private var vocoders
         /// The operator dismissed the "a vocoder may be plugged in" hint. A
         /// convenience, remembered so it never nags after a "not now".
         @AppStorage("ui.vocoderHintDismissed") private var vocoderHintDismissed = false
@@ -72,26 +70,11 @@
         /// `AudioSettings` persists, read-only here.
         @AppStorage("audio.input") private var selectedInputDevice: String?
         @AppStorage("audio.output") private var selectedOutputDevice: String?
-        @AppStorage("ui.network") private var networkRaw = Network.allstar.rawValue
-        /// The networks the engine can drive right now. `dstar` is a fact
-        /// about the desk rather than the build — the segment appears when a
-        /// ThumbDV is attached, because D-Star voice is AMBE and astar has no
-        /// software vocoder to offer without one.
-        private var availableNetworks: [Network] {
-            Network.available(
-                m17: session.m17Available, dstar: session.dstarAvailable,
-                ysf: session.ysfAvailable, nxdn: session.nxdnAvailable,
-                dmr: session.dmrAvailable, p25: session.p25Available,
-                echolink: session.echolinkAvailable)
-        }
+        /// The networks the engine can drive right now (see `Dialer`).
+        private var availableNetworks: [Network] { dialer.availableNetworks }
 
-        private var selectedNetwork: Network {
-            Network.resolve(
-                networkRaw, m17: session.m17Available, dstar: session.dstarAvailable,
-                ysf: session.ysfAvailable, nxdn: session.nxdnAvailable,
-                dmr: session.dmrAvailable, p25: session.p25Available,
-                echolink: session.echolinkAvailable)
-        }
+        /// The network the next dial goes out on (see `Dialer`).
+        private var selectedNetwork: Network { dialer.selectedNetwork }
 
         /// The network picker's binding, and the one place a network change
         /// clears the dial field.
@@ -111,16 +94,18 @@
         /// target they just filled in.
         private var networkSelection: Binding<String> {
             Binding(
-                get: { networkRaw },
+                get: { dialer.networkRaw },
                 set: { raw in
-                    guard raw != networkRaw else { return }
-                    networkRaw = raw
-                    node = ""
+                    guard raw != dialer.networkRaw else { return }
+                    dialer.networkRaw = raw
+                    dialer.target = ""
                     // A lost P25 link is the P25 dial area's news. Moving to
                     // another network is the operator moving on: the title,
                     // the dot, the line and the Reconnect row go with it.
                     if raw != Network.p25.rawValue, session.p25LostTarget != nil {
-                        if errorText == CallSession.p25LinkLostMessage { errorText = nil }
+                        if dialer.errorText == CallSession.p25LinkLostMessage {
+                            dialer.clearError()
+                        }
                         session.dismissP25LinkLost()
                     }
                 }
@@ -163,10 +148,20 @@
         /// FFT poll stays off until opened (astar-8b5b).
         @AppStorage("ui.spectrumExpanded") private var spectrumExpanded = false
         /// Polls the live TX/RX FFT only while the disclosure is open AND connected.
-        @StateObject private var callSpectrum = CallSpectrum()
+        /// Cheap to build: no timer starts until `start()`, so the spare instances
+        /// `@State` builds and discards on re-init cost nothing.
+        @State private var callSpectrum = CallSpectrum()
         /// Which Settings sections are open (`SettingsSection`), remembered
         /// under `ui.settings.<id>.expanded`.
-        @StateObject private var settingsDisclosure = SettingsDisclosure()
+        @State private var settingsDisclosure: SettingsDisclosure
+
+        /// `settingsDisclosure` is the one to use instead of a fresh one read
+        /// from the preferences. The app passes none; the offscreen picture
+        /// check passes its own, so it can open a section on a live view.
+        init(settingsDisclosure: SettingsDisclosure? = nil) {
+            _settingsDisclosure = State(
+                initialValue: settingsDisclosure ?? SettingsDisclosure())
+        }
 
         private var isInCall: Bool { session.status == .dialing || session.status == .answered }
 
@@ -263,7 +258,7 @@
             // the connect-time failures. nil (cleared on redial/answer) leaves
             // errorText alone: connect() already resets it per attempt.
             .onChange(of: session.lastDialFailure) { failure in
-                if let failure { errorText = failure }
+                if let failure { dialer.showError(failure) }
             }
         }
 
@@ -356,7 +351,7 @@
                             .transition(.opacity)
                         }
 
-                        if let errorText {
+                        if let errorText = dialer.errorText {
                             Text(errorText)
                                 .font(.caption)
                                 // Orange, not red: this is the app's warning
@@ -468,7 +463,7 @@
                     // below (`isInCall` card, `levelsAndSpectrum`) are driven by
                     // `session`/`CallMeters` state, not `networkRaw`, so they stay
                     // un-animated here — no risk of mushy VU meters.
-                    .animation(.easeInOut(duration: 0.18), value: networkRaw)
+                    .animation(.easeInOut(duration: 0.18), value: dialer.networkRaw)
                 }
 
                 Divider()
@@ -560,7 +555,7 @@
             // appears it would spontaneously re-expand and steal the keyboard,
             // long after "new" stopped being true.
             .onDisappear { setups.focusNewID = nil }
-            .environmentObject(settingsDisclosure)
+            .environment(settingsDisclosure)
         }
 
         /// Scroll Settings to the anchor something outside it asked for. On the
@@ -597,13 +592,13 @@
                     if let appNetwork = network.appNetwork,
                         availableNetworks.contains(appNetwork)
                     {
-                        networkRaw = appNetwork.rawValue
+                        dialer.networkRaw = appNetwork.rawValue
                     }
                     // The pane hands back dial text, not a target: the dial field
                     // stays the single source of truth for what Connect will dial.
                     // Selecting never connects — that is still a deliberate second
                     // action.
-                    node = text
+                    dialer.target = text
                 }
             )
         }
@@ -618,8 +613,8 @@
                 onChoose: { text in
                     // The pane is only reachable with EchoLink selected, but
                     // say so anyway: the field's text means nothing elsewhere.
-                    networkRaw = Network.echolink.rawValue
-                    node = text
+                    dialer.networkRaw = Network.echolink.rawValue
+                    dialer.target = text
                 },
                 onOpenSettings: { navigation.showSettings(at: .echolink) })
         }
@@ -929,7 +924,8 @@
         }
 
         private var connectControls: some View {
-            VStack(alignment: .leading, spacing: 6) {
+            @Bindable var dialer = dialer
+            return VStack(alignment: .leading, spacing: 6) {
                 // Network picker (astar-9b3e): latent until a second network is
                 // available — hidden entirely today so the dial form is
                 // pixel-identical to pre-9b3e.
@@ -975,7 +971,7 @@
                 // smart field (astar-427f): digits dial a node through the
                 // registrar; a host or host:port dials that address directly.
                 HStack(spacing: 8) {
-                    TextField(selectedNetwork.dialPlaceholder, text: $node)
+                    TextField(selectedNetwork.dialPlaceholder, text: $dialer.target)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(connect)
                         .disabled(needsCredentials)
@@ -989,11 +985,11 @@
                         // drop anything else as it's typed or pasted. Filter is
                         // per-network (astar-9b3e); AllStar's rule is identical
                         // to the pre-9b3e behavior verbatim.
-                        .onChange(of: node) { value in
+                        .onChange(of: dialer.target) { value in
                             let filtered = value.filter {
                                 selectedNetwork.admitsDialCharacter($0)
                             }
-                            if filtered != value { node = filtered }
+                            if filtered != value { dialer.target = filtered }
                         }
                         .help(dialFieldHelp)
                     searchButton
@@ -1047,7 +1043,7 @@
                 if selectedNetwork == .echolink {
                     EchoLinkLoginLine(onOpenSettings: { navigation.showSettings(at: .echolink) })
                         .transition(.opacity.combined(with: .move(edge: .top)))
-                    if let problem = session.echolinkDialProblem(node) {
+                    if let problem = session.echolinkDialProblem(dialer.target) {
                         echolinkDialProblemLine(problem)
                             .transition(.opacity.combined(with: .move(edge: .top)))
                     }
@@ -1067,7 +1063,7 @@
                 // stock AllStarLink node hangs up on a call that names no node
                 // (issue #2). Say how to name one, without turning Connect off.
                 if selectedNetwork == .allstar, !needsCredentials,
-                    let hint = DialTarget.bareAddressHint(node)
+                    let hint = DialTarget.bareAddressHint(dialer.target)
                 {
                     Text(hint)
                         .font(.caption)
@@ -1285,7 +1281,7 @@
         /// Looked up in the cached groups (185 masters at most) rather than in
         /// the whole 3,415-row directory.
         private var dmrSystemLabel: String {
-            let address = DmrDialText.parts(node).address
+            let address = DmrDialText.parts(dialer.target).address
             guard !address.isEmpty else { return "Network…" }
             for group in dmrGroupsCache {
                 if let match = group.systems.first(where: { $0.entryID == address }) {
@@ -1300,7 +1296,7 @@
         /// any lookup runs.
         private var dmrTalkgroupOptions: [DmrTalkgroup] {
             guard !session.dmrTalkgroups.isEmpty else { return [] }
-            let address = DmrDialText.parts(node).address
+            let address = DmrDialText.parts(dialer.target).address
             guard let slug = DmrSystemCatalog.slug(forEntryID: address, in: reflectors.entries)
             else { return [] }
             return session.dmrTalkgroups[slug] ?? []
@@ -1308,27 +1304,27 @@
 
         private var dmrTalkgroupBinding: Binding<String> {
             Binding(
-                get: { DmrDialText.parts(node).talkgroup },
+                get: { DmrDialText.parts(dialer.target).talkgroup },
                 set: { talkgroup in
-                    let parts = DmrDialText.parts(node)
-                    node = DmrDialText.compose(
+                    let parts = DmrDialText.parts(dialer.target)
+                    dialer.target = DmrDialText.compose(
                         address: parts.address, talkgroup: talkgroup, timeslot: parts.timeslot)
                 })
         }
 
         private var dmrTimeslotBinding: Binding<UInt8> {
             Binding(
-                get: { DmrDialText.parts(node).timeslot },
+                get: { DmrDialText.parts(dialer.target).timeslot },
                 set: { timeslot in
-                    let parts = DmrDialText.parts(node)
-                    node = DmrDialText.compose(
+                    let parts = DmrDialText.parts(dialer.target)
+                    dialer.target = DmrDialText.compose(
                         address: parts.address, talkgroup: parts.talkgroup, timeslot: timeslot)
                 })
         }
 
         private func selectDMRSystem(_ entryID: String) {
-            let parts = DmrDialText.parts(node)
-            node = DmrDialText.compose(
+            let parts = DmrDialText.parts(dialer.target)
+            dialer.target = DmrDialText.compose(
                 address: entryID, talkgroup: parts.talkgroup, timeslot: parts.timeslot)
         }
 
@@ -1507,7 +1503,8 @@
                 ForEach(options, id: \.self) { letter in
                     Button {
                         moduleMemory.remember(letter, for: entry)
-                        node = ReflectorDialText.applying(module: letter, to: node)
+                        dialer.target = ReflectorDialText.applying(
+                            module: letter, to: dialer.target)
                     } label: {
                         // The remembered letter is marked, not pre-applied:
                         // it is a thing the operator did, shown back to them,
@@ -1702,18 +1699,17 @@
         /// One saved-nodes row: the network's symbol, the name, the target
         /// when it says something the name does not, and the network's name.
         private func directoryMenuItem(_ entry: NodeEntry, title: String) -> some View {
-            let available = availableNetworks.contains(entry.network)
+            let available = dialer.isAvailable(entry)
             let target = entry.node.trimmingCharacters(in: .whitespaces)
             let name = title.trimmingCharacters(in: .whitespaces)
             var text = name.isEmpty || name == target ? target : "\(name) — \(target)"
             text += " · \(entry.network.displayName)"
             if !available { text += " (not available)" }
             return Button {
-                // The network first, then the text: `networkRaw` directly,
-                // not `networkSelection`, so the switch does not clear the
-                // field it is about to fill.
-                networkRaw = entry.network.rawValue
-                node = entry.node
+                // The network first, then the text (`Dialer.select`), not
+                // through `networkSelection`, so the switch does not clear
+                // the field it is about to fill.
+                dialer.select(entry)
             } label: {
                 Label(text, systemImage: entry.network.symbol)
             }
@@ -2389,7 +2385,7 @@
 
         // MARK: - Actions
 
-        private var trimmedNode: String { node.trimmingCharacters(in: .whitespaces) }
+        private var trimmedNode: String { dialer.trimmedTarget }
 
         /// Whether the dial field currently holds a COMPLETE target for the
         /// selected network — gates the Connect button and, via `connect()`,
@@ -2403,7 +2399,7 @@
         /// is wrong, the form is unfinished, and `resolvedReflectorLine` says
         /// so below the field.
         private var isDialTargetValid: Bool {
-            session.canDial(node, network: selectedNetwork)
+            session.canDial(dialer.target, network: selectedNetwork)
         }
 
         /// The resolved-target line under the dial field (astar-refl-ship):
@@ -2446,8 +2442,8 @@
                 Button {
                     // `networkRaw` directly, not `networkSelection`, so the
                     // switch does not clear the field it is about to fill.
-                    networkRaw = Network.p25.rawValue
-                    node = target
+                    dialer.networkRaw = Network.p25.rawValue
+                    dialer.target = target
                     connect()
                 } label: {
                     Label("Reconnect to \(target)", systemImage: "arrow.clockwise")
@@ -2473,106 +2469,18 @@
         /// reflector, so nothing is shown.
         private var reflectorResolution: ReflectorDialResolution {
             guard let network = selectedNetwork.reflectorNetwork else { return .notInDirectory }
-            return session.resolveReflector(node, network: network)
+            return session.resolveReflector(dialer.target, network: network)
         }
 
+        /// Connect, through the shared `Dialer` (smart routing, the
+        /// background dial and the error line all live there). The callsign
+        /// prompt is committed right before a reflector dial.
         private func connect() {
-            guard !session.isConnecting else { return }
-            // The selected network is read here (main thread), once, rather
-            // than inside the background closures below.
-            let network = selectedNetwork
-            switch network {
-            case .allstar, .hamlink:
-                // Smart dial routing (astar-427f): digits dial as a node through
-                // the registrar; a host/host:port dials that address directly,
-                // and node@host[:port] dials that node at that address. The
-                // typed text doubles as the display/recents label. The WT
-                // dial's CALLING_NUMBER is the destination node selector, so
-                // a bare address sends the address itself there; only the
-                // node@ form names a node the far end can `Rpt()` into
-                // (`CallSession.connectAllStar` splits it). Unparseable text
-                // is unreachable via the button (disabled) but can arrive via
-                // onSubmit — refuse it the same way as empty input.
-                guard let target = DialTarget.parse(node) else { return }
-                switch target {
-                case .node(let value):
-                    dispatchConnect(node: value, network: network, address: nil)
-                case .address(let value):
-                    dispatchConnect(node: value, network: network, address: value)
-                case .nodeAtAddress(_, let address):
-                    dispatchConnect(node: trimmedNode, network: network, address: address)
-                }
-            case .m17, .dstar, .ysf, .nxdn, .dmr, .p25:
-                // Every reflector network resolves its target engine-side
-                // (`CallSession.connect(node:network:)` → `m17Target` /
-                // `dstarTarget` / `ysfTarget` / `nxdnTarget` / `dmrTarget` /
-                // `p25Target`,
-                // directory first and address second) — this is
-                // only the same "unreachable via the disabled button, but
-                // refuse it on Enter too" guard as above.
-                guard session.canDial(node, network: network) else { return }
-                // Pick up whatever's in the callsign prompt (if it's still
-                // showing) before dialing, so a dial started without leaving
-                // that field still uses what was typed (astar-c2e5 Task 9).
-                commitCallsignDraft()
-                dispatchConnect(node: trimmedNode, network: network, address: nil)
-            case .echolink:
-                // A station from the directory's list, by node number or
-                // callsign; `CallSession.echolinkTarget` is the question both
-                // the button and this guard ask. EchoLink dials with its own
-                // login callsign, so there is no callsign prompt to commit.
-                guard session.canDial(node, network: network) else { return }
-                dispatchConnect(node: trimmedNode, network: network, address: nil)
-            }
-        }
-
-        /// Common tail of `connect()`: dial `n` on `network` (or `address`
-        /// directly, the AllStar manual-address escape hatch) off the main
-        /// thread, then hop back to publish the result. `session.connect`
-        /// blocks (the WT path mints a portal token over HTTP, ~400ms) — run it
-        /// off the main thread so the popover stays responsive. `isConnecting`
-        /// drives the spinner and disables the button against double-taps.
-        private func dispatchConnect(node n: String, network: Network, address: String?) {
-            errorText = nil
-            session.setConnecting(true)
-            DispatchQueue.global(qos: .userInitiated).async {
-                do {
-                    // records dialedNode on the session
-                    if let address {
-                        try session.connect(node: n, address: address)
-                    } else {
-                        try session.connect(node: n, network: network)
-                    }
-                    DispatchQueue.main.async {
-                        errorText = nil
-                        session.setConnecting(false)
-                    }
-                } catch {
-                    NSLog("[astar] connect FAILED node=%@: %@", n, String(describing: error))
-                    // `dialedNode` is NOT cleared here (astar-dialrace): a
-                    // stale dial's own failure would otherwise clobber a
-                    // NEWER dial's already-published intent the same way the
-                    // original wedge did, just at this one field. `session
-                    // .connect` now drops `dialedNode` itself, generation-
-                    // gated, on a genuinely-current failed dial — see
-                    // `CallSession.connectAllStar`/`connectM17`.
-                    DispatchQueue.main.async {
-                        // Mapped, not localizedDescription: StationError isn't
-                        // LocalizedError, so the default text is useless (astar-0217).
-                        errorText = connectFailureMessage(for: error, node: n)
-                        session.setConnecting(false)
-                    }
-                }
-            }
+            dialer.connect(beforeReflectorDial: commitCallsignDraft)
         }
 
         private func disconnect() {
-            do {
-                try session.disconnect()  // clears dialedNode on the session
-                errorText = nil
-            } catch {
-                errorText = error.localizedDescription
-            }
+            dialer.disconnect()
         }
 
         // MARK: - Dialpad actions (astar-b74d)
@@ -2605,7 +2513,7 @@
                 // Defensive: A-D are DTMF-only and disabled while idle, so they
                 // must never land in a node number even if a tap slips through.
                 guard !Self.letterKeys.contains(key) else { return }
-                node.append(digit)
+                dialer.target.append(digit)
             }
         }
 
@@ -2711,7 +2619,7 @@
     /// The status card's RTT readout. A leaf that observes `CallMeters` directly
     /// so RTT ticks re-render only this label, not the whole popover (astar-3e04).
     private struct RTTLabel: View {
-        @ObservedObject var meters: CallMeters
+        let meters: CallMeters
 
         var body: some View {
             if let rtt = meters.rttMS {
@@ -2754,8 +2662,8 @@
     /// the session (astar-3e04 — the old whole-popover churn saturated the main
     /// thread and beach-balled after hours).
     private struct VUMetersPane: View {
-        @ObservedObject var session: CallSession
-        @ObservedObject var meters: CallMeters
+        let session: CallSession
+        let meters: CallMeters
 
         var body: some View {
             VStack(spacing: 7) {
@@ -2923,18 +2831,23 @@
         let previewSession = CallSession(station: NullStation())
         let previewNavigation = AppNavigation()
         MenuPopover()
-            .environmentObject(previewSession)
-            .environmentObject(SerialController())
+            .environment(previewSession)
+            .environment(
+                Dialer(
+                    session: previewSession,
+                    defaults: UserDefaults(suiteName: "astar.preview")!)
+            )
+            .environment(SerialController())
             // Never attached, so the factory never runs and no Bluetooth
             // central exists in a preview.
-            .environmentObject(BluetoothPTTController(centralFactory: { CoreBluetoothCentral() }))
-            .environmentObject(SetupController())
-            .environmentObject(
+            .environment(BluetoothPTTController(centralFactory: { CoreBluetoothCentral() }))
+            .environment(SetupController())
+            .environment(
                 MicAnalyzerController(session: previewSession, navigation: previewNavigation)
             )
-            .environmentObject(AudioDeviceMonitor(session: previewSession))
-            .environmentObject(previewNavigation)
-            .environmentObject(
+            .environment(AudioDeviceMonitor(session: previewSession))
+            .environment(previewNavigation)
+            .environment(
                 VocoderSettings(
                     store: UserDefaultsVocoderTrustStore(UserDefaults(suiteName: "astar.preview")!),
                     enroller: NoVocoderEnroller()))

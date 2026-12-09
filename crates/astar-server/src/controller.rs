@@ -869,6 +869,12 @@ impl NodeController {
         busy_reason(calls, snap.links.len(), echolink, discord_joined)
     }
 
+    /// Change the `AllStarLink` sign-in method `wt-guest` dials use (the
+    /// settings page's live `portal.auth`). Takes effect at the next mint.
+    pub fn set_portal_auth(&self, mode: astar_station::PortalAuth) {
+        self.station.set_portal_auth(mode);
+    }
+
     /// The settings live tier's one door to the bridge: the whole
     /// `[bridge]`/`[parrot]` shape as `to_bridge_config` builds it, applied
     /// as `main` applies it at start-up. Narrow on purpose — it reaches
@@ -1868,14 +1874,16 @@ impl NodeController {
                         .unwrap_or(LinkShape::Standard);
                     // wt-guest: the ASL3 `[allstar-public]` dialplan validates
                     // `CALLING_NAME` server-side (authwebphone.pl) and clears
-                    // tokenless calls ~1 s after answer — mint a fresh portal
-                    // token per dial (iax-b7f2). No portal config / mint
+                    // tokenless calls ~1 s after answer — mint a fresh
+                    // caller name per dial (iax-b7f2), by the station's
+                    // `portal_auth` (`[portal] auth`, default AppAuth then
+                    // WT). No portal config / mint
                     // failure falls back to the node-id name (pre-b7f2
                     // behavior, rejected by WT contexts but harmless).
                     // Blocking HTTPS; runs on the HTTP worker (or, for
                     // DTMF-initiated dials, the pump — see iax-b7f2 notes).
                     let wt_token = if shape == LinkShape::WtGuest {
-                        self.station.mint_wt_token().ok()
+                        self.station.mint_caller_name().ok()
                     } else {
                         None
                     };
@@ -5465,7 +5473,7 @@ mod tests {
     }
 
     /// `PortalTest` with no `[portal]` section is the station's own
-    /// refusal, verbatim: `mint_wt_token` fails on the missing credentials
+    /// refusal, verbatim: `mint_caller_name` fails on the missing credentials
     /// before any HTTPS is attempted, so this is hermetic. The sentence is
     /// pinned because the page shows it as-is.
     #[test]

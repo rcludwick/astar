@@ -36,7 +36,7 @@ dstar = ["astar-station/dstar"]
 sstv = ["astar-station/sstv"]
 # The software D-Star vocoder (astar-dstar-perens; LGPL-3.0-or-later, see
 # LICENSE-EXCEPTIONS.md section 9). Not a cargo default, like codec2-static,
-# but the shipped app turns it on: bindings/swift/build-xcframework.sh builds
+# but the shipped app turns it on: bindings/astar-station/build-xcframework.sh builds
 # it in unless ASTAR_DSTAR_SOFT_AMBE=0 (Rob, 2026-11-01). D-Star only.
 dstar-soft-ambe = ["astar-station/dstar-soft-ambe"]
 # M17, ON by default — it mirrors `astar-station`'s OWN default, so this
@@ -107,7 +107,7 @@ p25-soft-imbe = ["astar-station/p25-soft-imbe"]
 vocals = ["astar-station/vocals"]
 # P25 Phase 1 receive. Deliberately NOT in `default`, unlike `nxdn` and
 # `dmr`: it pulls the GPL vocoder, which a plain build must not link. The
-# shipped app turns it on by name: bindings/swift/build-xcframework.sh builds
+# shipped app turns it on by name: bindings/astar-station/build-xcframework.sh builds
 # it in unless ASTAR_P25_SOFT_IMBE=0 (Rob, 2026-11-21, App Store build
 # included; see LICENSE-EXCEPTIONS.md section 15).
 p25 = ["astar-station/p25", "p25-soft-imbe"]
@@ -126,13 +126,13 @@ sstv-tx = ["astar-station/sstv-tx"]
 test-hooks = []
 
 [dependencies]
-astar-station = { path = "../astar-station", version = "0.1.27-beta" }
+astar-station = { path = "../astar-station", version = "0.1.28-beta" }
 # The Bluetooth PTT button's device table and pure ButtonMachine, exposed by
 # src/ble_ptt.rs. A normal dependency because the macOS app links this crate's
 # staticlib and must get the same machine the Rust tests prove. The crate has
 # zero dependencies of its own, and astar-server does not depend on astar-sys,
 # so the node never links it (ci/guard-ble-ptt.sh checks both).
-astar-ble-ptt = { path = "../astar-ble-ptt", version = "0.1.27-beta" }
+astar-ble-ptt = { path = "../astar-ble-ptt", version = "0.1.28-beta" }
 # Serialize the secret-free MicProfile to/from JSON for the characterize /
 # set-mic-profile FFI (iax-5fb6 / iax-2095).
 serde_json.workspace = true
@@ -144,13 +144,13 @@ zeroize.workspace = true
 # Every EchoLink socket refuses a non-loopback address in a test build. No
 # test here logs in or calls anyone, and this makes that a property of the
 # code rather than a promise.
-astar-station = { path = "../astar-station", version = "0.1.27-beta", features = [
+astar-station = { path = "../astar-station", version = "0.1.28-beta", features = [
     "echolink-loopback-only",
     "test-hooks",
 ] }
 # The FFI tests build the real station; the test-backend feature keeps any
 # device-enumeration path hardware-free.
-astar-audio = { path = "../astar-audio", version = "0.1.27-beta", features = [
+astar-audio = { path = "../astar-audio", version = "0.1.28-beta", features = [
     "test-backend",
 ] }
 # Forces the LGPL `codec2-static` backend on for every TEST build of this
@@ -158,14 +158,14 @@ astar-audio = { path = "../astar-audio", version = "0.1.27-beta", features = [
 # astar-console's Cargo.toml for the full licensing note) so the M17 loopback
 # PTT test has a working Codec 2 instance without depending on a system
 # libcodec2 being installed. Never part of any default feature set.
-astar-codec = { path = "../astar-codec", version = "0.1.27-beta", features = ["codec2-static"] }
+astar-codec = { path = "../astar-codec", version = "0.1.28-beta", features = ["codec2-static"] }
 # tests/picture_ffi.rs: this crate's own `test-hooks` (the handle wrapper),
 # a session the test can dial a loopback peer with, the peer's IAX2 framing,
 # and the decoder that reads back what the peer heard.
-astar-sys = { path = ".", version = "0.1.27-beta", features = ["test-hooks"] }
-astar-console = { path = "../astar-console", version = "0.1.27-beta" }
-astar-iax-core = { path = "../astar-iax-core", version = "0.1.27-beta" }
-astar-sstv = { path = "../astar-sstv", version = "0.1.27-beta" }
+astar-sys = { path = ".", version = "0.1.28-beta", features = ["test-hooks"] }
+astar-console = { path = "../astar-console", version = "0.1.28-beta" }
+astar-iax-core = { path = "../astar-iax-core", version = "0.1.28-beta" }
+astar-sstv = { path = "../astar-sstv", version = "0.1.28-beta" }
 
 [[test]]
 name = "picture_ffi"

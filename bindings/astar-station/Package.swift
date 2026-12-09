@@ -60,7 +60,7 @@
 import Foundation
 import PackageDescription
 
-// The repo root is two levels up from this Package.swift (bindings/swift/).
+// The repo root is two levels up from this Package.swift (bindings/astar-station/).
 let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 let repoRoot = here.deletingLastPathComponent().deletingLastPathComponent()
 let profile = ProcessInfo.processInfo.environment["ASTAR_LINK_RELEASE"] == "1"

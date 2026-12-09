@@ -22,7 +22,7 @@
     /// Not to be confused with VOX's Hang Timeout in Quick settings, which is how
     /// long VOX waits after you stop talking, and is unchanged.
     struct TransmitTimeoutSettingsView: View {
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
 
         var body: some View {
             SettingsSection(.transmit) {

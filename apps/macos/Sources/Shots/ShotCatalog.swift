@@ -1,0 +1,705 @@
+// astar — Copyright (c) 2026 Rob Ludwick.
+// SPDX-License-Identifier: AGPL-3.0-only
+// Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
+
+#if os(macOS)
+    import AstarCore
+    import AstarStation
+    import SwiftUI
+
+    /// One picture: a name, light or dark, a size in points, what to do to a
+    /// fresh `ShotEnvironment` first, and the view to draw.
+    struct ShotState {
+        let name: String
+        let scheme: ColorScheme
+        let size: CGSize
+        let setup: @MainActor (ShotEnvironment) -> Void
+        let view: @MainActor (ShotEnvironment) -> AnyView
+    }
+
+    /// One proof that a screen still follows its model: draw `before`, run
+    /// `mutate` on the same live view, let the run loop turn, draw again. The
+    /// new picture must differ from `before` AND match a fresh drawing of
+    /// `target`, the state the mutation should have reached. A view that
+    /// draws its first frame correctly but stopped observing the model fails
+    /// here and nowhere else, even when something else on screen did move.
+    struct ShotChangeCheck {
+        let name: String
+        let before: ShotState
+        let mutate: @MainActor (ShotEnvironment) -> Void
+        let target: ShotState
+    }
+
+    /// Every state the picture check draws, and the fixed data behind them.
+    enum ShotCatalog {
+        // MARK: - Fixed data
+
+        static let callsign = "N0CALL"
+        static let node = "516228"
+        static let nodeLabel = "AR Newswire"
+
+        /// Window sizes in points. Widths are the panes' ideal widths in
+        /// `MenuPopover`; heights are tall enough to show every row the state
+        /// opens.
+        static let mainSize = CGSize(width: 470, height: 760)
+        static let settingsSize = CGSize(width: 390, height: 1400)
+        static let analyzerSize = CGSize(width: 480, height: 720)
+
+        /// What a fresh suite holds before anything is built: the operator's
+        /// callsign, and the fixed node saved as a favorite so a call to it
+        /// shows its name.
+        static func seed(_ defaults: UserDefaults) {
+            defaults.set(callsign, forKey: "m17.callsign")
+            UserDefaultsNodeDirectoryStore(defaults).upsert(
+                NodeEntry(
+                    id: "shots-favorite", label: nodeLabel, node: node, favorite: true,
+                    lastUsed: ShotEnvironment.frozenNow))
+        }
+
+        /// The level graph's fixed history: 120 samples, a slow receive swell
+        /// with one transmit burst in the middle, the same every run.
+        static let levelHistory: LevelHistory = {
+            var history = LevelHistory(capacity: 40)
+            for i in 0..<120 {
+                let t = Double(i)
+                let rx = -60 + 42 * (0.5 + 0.5 * sin(t * 0.23)) * (i % 7 == 0 ? 0.6 : 1)
+                let tx: Double = (95..<112).contains(i) ? -24 + 6 * sin(t * 0.9) : -60
+                history.append(tx: Float(tx), rx: Float(rx))
+            }
+            return history
+        }()
+
+        static let reflectorFeed = """
+            {"api_version": "v1", "attribution": "Fixed reflector data for the picture check.",
+             "client_refresh_days": 7, "count": 2, "generated": "2026-01-01",
+             "reflectors": [
+              {"id": "M17-002", "name": "Picture Check M17", "network": "m17", "country": "GB",
+               "source": "dvref",
+               "dial": {"kind": "m17", "callsign": "M17-002", "host": "m17.invalid",
+                        "port": 17000, "modules": ["A", "B"]}},
+              {"id": "XLX000", "name": "XLX000", "network": "dstar", "country": "BR",
+               "source": "xlx", "aliases": ["XRF000"],
+               "dial": {"kind": "dextra", "callsign": "XRF000", "host": "xlx.invalid",
+                        "port": 30001}}
+             ]}
+            """
+
+        static let allstarFeed = """
+            {"api_version": "v1", "attribution": "Fixed AllStar data for the picture check.",
+             "client_refresh_days": 7, "count": 2, "generated": "2026-01-01",
+             "nodes": [
+              {"node": "516228", "callsign": "N0CALL", "description": "AR Newswire",
+               "location": "Picture check"},
+              {"node": "2000", "callsign": "N0CALL", "description": "Public hub",
+               "location": "Picture check"}
+             ]}
+            """
+
+        /// What the directory change checks sync to: nothing at all, then
+        /// three rows.
+        static let emptyReflectorFeed = """
+            {"api_version": "v1", "attribution": "Fixed reflector data for the picture check.",
+             "client_refresh_days": 7, "count": 0, "generated": "2026-01-01", "reflectors": []}
+            """
+
+        static let threeReflectorFeed = """
+            {"api_version": "v1", "attribution": "Fixed reflector data for the picture check.",
+             "client_refresh_days": 7, "count": 3, "generated": "2026-01-01",
+             "reflectors": [
+              {"id": "M17-002", "name": "Picture Check M17", "network": "m17", "country": "GB",
+               "source": "dvref",
+               "dial": {"kind": "m17", "callsign": "M17-002", "host": "m17.invalid",
+                        "port": 17000, "modules": ["A", "B"]}},
+              {"id": "M17-003", "name": "Second Picture M17", "network": "m17", "country": "DE",
+               "source": "dvref",
+               "dial": {"kind": "m17", "callsign": "M17-003", "host": "m17b.invalid",
+                        "port": 17000, "modules": ["C"]}},
+              {"id": "XLX000", "name": "XLX000", "network": "dstar", "country": "BR",
+               "source": "xlx", "aliases": ["XRF000"],
+               "dial": {"kind": "dextra", "callsign": "XRF000", "host": "xlx.invalid",
+                        "port": 30001}}
+             ]}
+            """
+
+        static let emptyAllStarFeed = """
+            {"api_version": "v1", "attribution": "Fixed AllStar data for the picture check.",
+             "client_refresh_days": 7, "count": 0, "generated": "2026-01-01", "nodes": []}
+            """
+
+        static let threeAllStarFeed = """
+            {"api_version": "v1", "attribution": "Fixed AllStar data for the picture check.",
+             "client_refresh_days": 7, "count": 3, "generated": "2026-01-01",
+             "nodes": [
+              {"node": "516228", "callsign": "N0CALL", "description": "AR Newswire",
+               "location": "Picture check"},
+              {"node": "2000", "callsign": "N0CALL", "description": "Public hub",
+               "location": "Picture check"},
+              {"node": "2001", "callsign": "N0CALL", "description": "Second hub",
+               "location": "Picture check"}
+             ]}
+            """
+
+        /// The B02PTT unit the Bluetooth change check links. Never a real
+        /// device: the central is the no-op one, and every link event is fed
+        /// by hand.
+        static let bluetoothUnit = UUID(uuidString: "5A0C0000-0000-4000-8000-000000000001")!
+        static let bluetoothName = "B02PTT-0000"
+        static let bluetoothDeviceID = "inrico-b02ptt"
+
+        /// The saved config the setup change check switches to: a headset,
+        /// so applying it opens no serial device.
+        static let headsetSetup = Setup(
+            id: "shots-headset", name: "Desk headset",
+            hardwareProfileID: HardwareProfileRegistry.headsetID)
+
+        /// The capture device the device-list check selects, then sees a
+        /// second copy of plugged in.
+        static let clashingInput = ShotStation.inputs[1]
+
+        static let serialSize = CGSize(width: 420, height: 520)
+        static let signInSize = CGSize(width: 420, height: 360)
+
+        // MARK: - Driving the session
+
+        /// Dial the fixed node and let the station answer with `snapshot`.
+        @MainActor
+        static func call(_ env: ShotEnvironment, _ snapshot: CallSnapshot = ShotStation.answered) {
+            try? env.session.connect(node: node, network: .allstar)
+            env.station.snapshot = snapshot
+            env.session.poll()
+        }
+
+        @MainActor
+        static func receiving(_ env: ShotEnvironment) {
+            var snap = ShotStation.answered
+            snap.rxDB = ShotStation.rxDB86
+            snap.remotePTT = true
+            call(env, snap)
+        }
+
+        /// A P25 talkgroup, linked, with a talker on the air. P25 is
+        /// receive only and software, so this needs no stick; the reflector
+        /// is a `.invalid` host and the dial reaches only `ShotStation`.
+        @MainActor
+        static func p25Receiving(_ env: ShotEnvironment, talker: String = p25Talker) {
+            var available = ShotStation.idle
+            available.p25Available = true
+            env.station.snapshot = available
+            env.session.poll()
+            env.session.reflectorIndex = ReflectorIndex(entries: [
+                DirectoryEntry(
+                    network: .p25, id: "10200", name: "P25 10200",
+                    dial: .p25(host: "p25.invalid", port: 41000))
+            ])
+            try? env.session.connect(node: "10200", network: .p25)
+            var snap = ShotStation.answered
+            snap.p25Available = true
+            snap.p25Active = true
+            snap.rxDB = ShotStation.rxDB86
+            snap.remotePTT = true
+            env.station.p25 = p25State(talker: talker)
+            env.station.snapshot = snap
+            env.session.poll()
+        }
+
+        /// The talker the P25 picture shows, and the one the talker change
+        /// check starts from.
+        static let p25Talker = "3112345"
+        static let p25EarlierTalker = "3119876"
+
+        static func p25State(talker: String, vocoderNotice: String? = nil) -> P25State {
+            P25State(
+                link: .linked, reflector: "p25.invalid:41000", lastHeard: talker,
+                lastHeardID: UInt32(talker), talkgroup: 10200, framesRx: 90, receiving: true,
+                vocoderNotice: vocoderNotice)
+        }
+
+        /// What the vocoder notice check has the live P25 link report.
+        static let p25VocoderNotice =
+            "The chosen P25 vocoder could not be used, so this link uses OP25 IMBE."
+
+        /// Settings → Vocoders as a build with the vocals vocoder shows it.
+        @MainActor
+        static func vocalsVocoders(_ env: ShotEnvironment) {
+            env.pretendVocalsBuild()
+            openSettings(env, expanded: .vocoders)
+        }
+
+        @MainActor
+        static func openSettings(_ env: ShotEnvironment, expanded: SettingsSectionID?) {
+            for id in SettingsSectionID.allCases {
+                env.settingsDisclosure.setExpanded(id, id == expanded)
+            }
+            env.navigation.pane = .settings
+        }
+
+        /// Sync the reflector directory to `feed`, from memory. The sync
+        /// lands on the main actor, and the picture waits for it.
+        @MainActor
+        static func syncReflectors(_ env: ShotEnvironment, _ feed: String) {
+            env.reflectorFetcher.payload = Data(feed.utf8)
+            let directory = env.reflectors
+            env.track { _ = try? await directory.sync(trigger: .manual) }
+        }
+
+        /// Sync the AllStar node directory to `feed`, from memory.
+        @MainActor
+        static func syncAllStar(_ env: ShotEnvironment, _ feed: String) {
+            env.allstarFetcher.payload = Data(feed.utf8)
+            let directory = env.allstar
+            env.track { _ = try? await directory.sync(trigger: .manual) }
+        }
+
+        /// Attach the Bluetooth button with one unit confirmed, adapter on,
+        /// searching. Builds only the no-op central; nothing is opened.
+        @MainActor
+        static func bluetoothSearching(_ env: ShotEnvironment) {
+            UserDefaultsBluetoothPTTLocalStore(env.defaults).confirm(
+                BLEConfirmation(
+                    platformID: bluetoothUnit, advertisedName: bluetoothName,
+                    confirmedAt: ShotEnvironment.frozenNow),
+                deviceID: bluetoothDeviceID)
+            env.bluetooth.attach(
+                session: env.session, spec: BluetoothPTTSpec(deviceID: bluetoothDeviceID))
+            env.bluetooth.centralAdapterChanged(.on)
+        }
+
+        /// The searching unit is found, linked and subscribed, fed by hand
+        /// through the controller's own delegate methods.
+        @MainActor
+        static func bluetoothConnect(_ env: ShotEnvironment) {
+            guard let device = env.bluetooth.device else { return }
+            let bt = env.bluetooth
+            bt.centralDiscovered(
+                BLEPeripheralRef(identifier: bluetoothUnit, name: bluetoothName), rssi: -55)
+            bt.centralConnected(bluetoothUnit, epoch: 1)
+            bt.centralDiscoveredGATT(
+                bluetoothUnit, epoch: 1,
+                characteristics: [
+                    BLEGattCharacteristic(
+                        service: device.serviceUUID, uuid: device.characteristicUUID,
+                        properties: 0x10)
+                ])
+            bt.centralSubscribed(bluetoothUnit, epoch: 1)
+        }
+
+        /// Save the headset config and open Settings on the saved configs.
+        @MainActor
+        static func savedHeadset(_ env: ShotEnvironment) {
+            env.setups.update(headsetSetup)
+            openSettings(env, expanded: .savedConfigs)
+        }
+
+        /// Save the headset config naming `input`, and apply it.
+        @MainActor
+        static func applyHeadset(_ env: ShotEnvironment, input: String) {
+            var setup = headsetSetup
+            setup.inputDevice = input
+            env.setups.update(setup)
+            env.setups.apply(id: setup.id)
+        }
+
+        /// The headset config naming `input`, applied, with Quick settings
+        /// open on the call card.
+        @MainActor
+        static func quickSettingsOnHeadset(_ env: ShotEnvironment, input: String) {
+            applyHeadset(env, input: input)
+            env.defaults.set(true, forKey: "ui.quickSettingsExpanded")
+        }
+
+        // MARK: - States
+
+        static func popover(_ env: ShotEnvironment) -> AnyView {
+            AnyView(MenuPopover(settingsDisclosure: env.settingsDisclosure))
+        }
+
+        /// One state in both schemes, `-light` and `-dark`.
+        static func both(
+            _ name: String, size: CGSize = mainSize,
+            _ setup: @escaping @MainActor (ShotEnvironment) -> Void = { _ in }
+        ) -> [ShotState] {
+            [(ColorScheme.light, "light"), (.dark, "dark")].map { scheme, suffix in
+                ShotState(
+                    name: "\(name)-\(suffix)", scheme: scheme, size: size, setup: setup,
+                    view: { popover($0) })
+            }
+        }
+
+        static var mainPanel: [ShotState] {
+            both("idle")
+                + both("connecting") { env in
+                    var snap = ShotStation.idle
+                    snap.status = .dialing
+                    call(env, snap)
+                }
+                + both("connected") { call($0) }
+                + both("receiving") { receiving($0) }
+                + both("transmitting") { env in
+                    var snap = ShotStation.answered
+                    snap.ptt = true
+                    snap.pttSources = [.manual]
+                    snap.txDB = ShotStation.txDB60
+                    snap.inputDB = ShotStation.txDB60
+                    call(env, snap)
+                }
+                + both("forced-stop") { env in
+                    var snap = ShotStation.answered
+                    snap.pttForcedSeq = 1
+                    snap.pttForcedSources = [.manual]
+                    snap.pttForcedReason = .txTimeout
+                    snap.pttLatched = [.manual]
+                    call(env, snap)
+                }
+                + both("levels-open") { env in
+                    env.defaults.set(true, forKey: "ui.spectrumExpanded")
+                    receiving(env)
+                }
+                + both("dialpad-open") { env in
+                    env.defaults.set(true, forKey: "ui.dtmfExpanded")
+                    call(env)
+                }
+                + both("p25-receiving") { p25Receiving($0) }
+        }
+
+        /// One picture per Settings section, that section open and the rest
+        /// folded. From `allCases`, so a new section is drawn without an edit
+        /// here. Then the vocoder pickers as a build with vocals shows them.
+        static var settings: [ShotState] {
+            SettingsSectionID.allCases.flatMap { id in
+                both("settings-\(id.rawValue)", size: settingsSize) { env in
+                    openSettings(env, expanded: id)
+                }
+            }
+                + both("settings-vocoders-vocals", size: settingsSize) { vocalsVocoders($0) }
+        }
+
+        /// The AllStarLink account with Advanced open, showing the sign-in
+        /// method. Drawn on its own, not in Settings: inside the Settings
+        /// `List` the Advanced disclosure draws folded whatever its state
+        /// (backlog `astar-signinadv`), so the picker would not be seen.
+        static var signIn: [ShotState] {
+            [
+                signInState("sign-in-method-light", .light),
+                signInState("sign-in-method-dark", .dark),
+            ]
+        }
+
+        private static func signInState(
+            _ name: String, _ scheme: ColorScheme,
+            _ setup: @escaping @MainActor (ShotEnvironment) -> Void = { _ in }
+        ) -> ShotState {
+            ShotState(
+                name: name, scheme: scheme, size: signInSize,
+                setup: { env in
+                    env.signInAdvancedOpen = true
+                    setup(env)
+                },
+                view: { _ in
+                    AnyView(
+                        CredentialsView()
+                            .padding(16)
+                            .frame(
+                                width: signInSize.width, height: signInSize.height,
+                                alignment: .topLeading))
+                })
+        }
+
+        static var micAnalyzer: [ShotState] {
+            both("mic-analyzer", size: analyzerSize) { env in
+                env.navigation.pane = .micAnalyzer
+            }
+        }
+
+        static var all: [ShotState] { mainPanel + settings + signIn + micAnalyzer }
+
+        // MARK: - Change checks
+
+        private static func state(_ name: String) -> ShotState {
+            guard let state = all.first(where: { $0.name == name }) else {
+                preconditionFailure("no picture state named \(name)")
+            }
+            return state
+        }
+
+        static var changeChecks: [ShotChangeCheck] {
+            [
+                ShotChangeCheck(
+                    name: "status-changes", before: state("idle-light"),
+                    mutate: { call($0) }, target: state("connected-light")),
+                ShotChangeCheck(
+                    name: "p25-talker-changes",
+                    before: ShotState(
+                        name: "p25-earlier-talker-light", scheme: .light, size: mainSize,
+                        setup: { p25Receiving($0, talker: p25EarlierTalker) },
+                        view: { popover($0) }),
+                    mutate: { env in
+                        env.station.p25 = p25State(talker: p25Talker)
+                        env.session.poll()
+                    },
+                    target: state("p25-receiving-light")),
+                ShotChangeCheck(
+                    name: "rx-meter-moves", before: state("connected-light"),
+                    mutate: { env in
+                        // What `receiving` dials with, applied to a live call.
+                        env.station.snapshot.rxDB = ShotStation.rxDB86
+                        env.station.snapshot.remotePTT = true
+                        env.session.poll()
+                    },
+                    target: state("receiving-light")),
+                ShotChangeCheck(
+                    name: "tx-enabled-toggles",
+                    before: ShotState(
+                        name: "tx-disabled-light", scheme: .light, size: mainSize,
+                        setup: { env in
+                            call(env)
+                            env.session.setTxDisabled(true)
+                        },
+                        view: { popover($0) }),
+                    mutate: { $0.session.setTxDisabled(false) },
+                    target: state("connected-light")),
+                ShotChangeCheck(
+                    // A Settings field bound to the session (`@Bindable`)
+                    // follows a write made outside the field.
+                    name: "callsign-changes", before: state("settings-operator-light"),
+                    mutate: { $0.session.operatorCallsign = "K1ABC" },
+                    target: settingsState("settings-operator-k1abc-light") { env in
+                        openSettings(env, expanded: .operatorIdentity)
+                        env.session.operatorCallsign = "K1ABC"
+                    }),
+                ShotChangeCheck(
+                    name: "settings-section-opens",
+                    before: ShotState(
+                        name: "settings-folded-light", scheme: .light, size: settingsSize,
+                        setup: { openSettings($0, expanded: nil) },
+                        view: { popover($0) }),
+                    mutate: { $0.settingsDisclosure.setExpanded(.transmit, true) },
+                    target: state("settings-transmit-light")),
+                ShotChangeCheck(
+                    name: "vocoder-choice-changes", before: state("settings-vocoders-light"),
+                    mutate: { $0.vocoders.setDStarVocoder(.software) },
+                    target: settingsState("settings-vocoders-software-light") { env in
+                        openSettings(env, expanded: .vocoders)
+                        env.vocoders.setDStarVocoder(.software)
+                    }),
+                ShotChangeCheck(
+                    name: "sign-in-method-changes",
+                    before: state("sign-in-method-light"),
+                    mutate: { $0.session.setSignInMethod(.appAuthOnly) },
+                    target: signInState("sign-in-method-appauth-light", .light) { env in
+                        env.session.setSignInMethod(.appAuthOnly)
+                    }),
+                ShotChangeCheck(
+                    // The picker and the caption under it.
+                    name: "p25-vocoder-choice-changes",
+                    before: state("settings-vocoders-vocals-light"),
+                    mutate: { $0.vocoders.setP25Vocoder(.vocals) },
+                    target: settingsState("settings-vocoders-p25-vocals-light") { env in
+                        vocalsVocoders(env)
+                        env.vocoders.setP25Vocoder(.vocals)
+                    }),
+                ShotChangeCheck(
+                    // The engine's fallback sentence reaches the Vocoders
+                    // section through the session's poll, on a live link.
+                    name: "p25-vocoder-notice-appears",
+                    before: settingsState("settings-vocoders-p25-linked-light") { env in
+                        p25Receiving(env)
+                        openSettings(env, expanded: .vocoders)
+                    },
+                    mutate: { env in
+                        env.station.p25 = p25State(
+                            talker: p25Talker, vocoderNotice: p25VocoderNotice)
+                        env.session.poll()
+                    },
+                    target: settingsState("settings-vocoders-p25-notice-light") { env in
+                        p25Receiving(env)
+                        env.station.p25 = p25State(
+                            talker: p25Talker, vocoderNotice: p25VocoderNotice)
+                        env.session.poll()
+                        openSettings(env, expanded: .vocoders)
+                    }),
+                ShotChangeCheck(
+                    // In Settings, not the search pane: the pane caches its
+                    // rows and re-runs the search only when the AllStar
+                    // index changes, so a reflector sync landing while it is
+                    // open does not reach its list (a gap that predates the
+                    // move to Observation).
+                    name: "directory-fills",
+                    before: settingsState("settings-no-reflectors-light") { env in
+                        openSettings(env, expanded: .reflectorDirectory)
+                        syncReflectors(env, emptyReflectorFeed)
+                    },
+                    mutate: { syncReflectors($0, threeReflectorFeed) },
+                    target: settingsState("settings-three-reflectors-light") { env in
+                        openSettings(env, expanded: .reflectorDirectory)
+                        syncReflectors(env, threeReflectorFeed)
+                    }),
+                ShotChangeCheck(
+                    name: "allstar-directory-fills",
+                    before: searchState("search-no-allstar-light") { env in
+                        syncAllStar(env, emptyAllStarFeed)
+                    },
+                    mutate: { syncAllStar($0, threeAllStarFeed) },
+                    target: searchState("search-three-allstar-light") { env in
+                        syncAllStar(env, threeAllStarFeed)
+                    }),
+                ShotChangeCheck(
+                    name: "bluetooth-status-changes",
+                    before: mainState("bluetooth-searching-light") { bluetoothSearching($0) },
+                    mutate: { bluetoothConnect($0) },
+                    target: mainState("bluetooth-connected-light") { env in
+                        bluetoothSearching(env)
+                        bluetoothConnect(env)
+                    }),
+                ShotChangeCheck(
+                    name: "meter-peak-moves", before: state("transmitting-light"),
+                    mutate: { env in
+                        // Only the level moves: the key is already down, so
+                        // nothing on the session changes, only CallMeters.
+                        env.station.snapshot.txDB = ShotStation.txDBLoud
+                        env.station.snapshot.inputDB = ShotStation.txDBLoud
+                        env.session.poll()
+                    },
+                    target: mainState("transmitting-loud-light") { env in
+                        var snap = ShotStation.answered
+                        snap.ptt = true
+                        snap.pttSources = [.manual]
+                        snap.txDB = ShotStation.txDBLoud
+                        snap.inputDB = ShotStation.txDBLoud
+                        call(env, snap)
+                    }),
+                ShotChangeCheck(
+                    name: "navigation-switches", before: state("idle-light"),
+                    mutate: { $0.navigation.pane = .reflectors },
+                    target: searchState("search-open-light") { _ in }),
+                ShotChangeCheck(
+                    // The poll timer reads the station's receive spectrum;
+                    // only CallSpectrum carries it to the canvas.
+                    name: "spectrum-updates", before: state("levels-open-light"),
+                    mutate: { $0.station.rxSpectrumPeak = ShotStation.rxSpectrumPeakQuiet },
+                    target: mainState("levels-open-quiet-light") { env in
+                        env.defaults.set(true, forKey: "ui.spectrumExpanded")
+                        env.station.rxSpectrumPeak = ShotStation.rxSpectrumPeakQuiet
+                        receiving(env)
+                    }),
+                ShotChangeCheck(
+                    // Ten more samples land in the graph's history: the trace
+                    // scrolls left by ten steps. The graph reads the history
+                    // and nothing else, so only it can carry the move.
+                    name: "level-graph-scrolls", before: state("levels-open-light"),
+                    mutate: { appendTenLevels($0) },
+                    target: mainState("levels-open-scrolled-light") { env in
+                        env.defaults.set(true, forKey: "ui.spectrumExpanded")
+                        receiving(env)
+                        appendTenLevels(env)
+                    }),
+                ShotChangeCheck(
+                    // A second device reporting the selected input's name
+                    // appears: the duplicate-name warning under the dial card
+                    // reads the monitor's list.
+                    name: "device-list-changes",
+                    before: mainState("device-selected-light") { env in
+                        env.defaults.set(clashingInput, forKey: "audio.input")
+                    },
+                    mutate: { $0.deviceSource.plugIn(input: clashingInput) },
+                    target: mainState("device-clash-light") { env in
+                        env.defaults.set(clashingInput, forKey: "audio.input")
+                        env.deviceSource.plugIn(input: clashingInput)
+                    }),
+                ShotChangeCheck(
+                    name: "setup-selection-changes",
+                    before: settingsState("setups-headset-saved-light") { savedHeadset($0) },
+                    mutate: { $0.setups.apply(id: headsetSetup.id) },
+                    target: settingsState("setups-headset-applied-light") { env in
+                        savedHeadset(env)
+                        env.setups.apply(id: headsetSetup.id)
+                    }),
+                ShotChangeCheck(
+                    // The selected config is edited to name another input and
+                    // applied again: its id does not change, but Quick
+                    // settings must re-read the devices it stored.
+                    name: "setup-reapply-resyncs",
+                    before: mainState("quick-settings-usb-light") {
+                        quickSettingsOnHeadset($0, input: clashingInput)
+                    },
+                    mutate: { applyHeadset($0, input: ShotStation.inputs[0]) },
+                    target: mainState("quick-settings-builtin-light") {
+                        quickSettingsOnHeadset($0, input: ShotStation.inputs[0])
+                    }),
+                ShotChangeCheck(
+                    // Serial has no opener here, so enabling it only fails
+                    // and starts retrying: the status line says so. Drawn in
+                    // SerialView, the one view that shows that status.
+                    name: "serial-status-changes",
+                    before: serialState("serial-off-light") { _ in },
+                    mutate: { $0.serial.setEnabled(true) },
+                    target: serialState("serial-retrying-light") { $0.serial.setEnabled(true) }),
+                ShotChangeCheck(
+                    name: "mic-analyzer-updates", before: state("mic-analyzer-light"),
+                    mutate: { $0.micAnalyzer.vm.harmonicComb = true },
+                    target: ShotState(
+                        name: "mic-analyzer-comb-light", scheme: .light, size: analyzerSize,
+                        setup: { env in
+                            env.navigation.pane = .micAnalyzer
+                            env.micAnalyzer.vm.harmonicComb = true
+                        },
+                        view: { popover($0) })),
+            ]
+        }
+
+        /// The serial settings view on its own, with `setup` run first.
+        private static func serialState(
+            _ name: String, _ setup: @escaping @MainActor (ShotEnvironment) -> Void
+        ) -> ShotState {
+            ShotState(
+                name: name, scheme: .light, size: serialSize, setup: setup,
+                view: { _ in
+                    // A fixed frame: the view's own width follows what it
+                    // shows, and the live and fresh pictures must match.
+                    AnyView(
+                        SerialView()
+                            .padding(16)
+                            .frame(
+                                width: serialSize.width, height: serialSize.height,
+                                alignment: .topLeading))
+                })
+        }
+
+        /// A light-scheme state used only by a change check, not drawn as a
+        /// picture of its own.
+        /// Ten loud receive samples on top of the fixed level history.
+        private static func appendTenLevels(_ env: ShotEnvironment) {
+            for i in 0..<10 {
+                env.levelHistory.history.append(tx: -60, rx: -12 - Float(i))
+            }
+        }
+
+        private static func mainState(
+            _ name: String, _ setup: @escaping @MainActor (ShotEnvironment) -> Void
+        ) -> ShotState {
+            ShotState(
+                name: name, scheme: .light, size: mainSize, setup: setup,
+                view: { popover($0) })
+        }
+
+        private static func settingsState(
+            _ name: String, _ setup: @escaping @MainActor (ShotEnvironment) -> Void
+        ) -> ShotState {
+            ShotState(
+                name: name, scheme: .light, size: settingsSize, setup: setup,
+                view: { popover($0) })
+        }
+
+        /// The directory search pane, with `setup` run first.
+        private static func searchState(
+            _ name: String, _ setup: @escaping @MainActor (ShotEnvironment) -> Void
+        ) -> ShotState {
+            ShotState(
+                name: name, scheme: .light, size: mainSize,
+                setup: { env in
+                    setup(env)
+                    env.navigation.pane = .reflectors
+                },
+                view: { popover($0) })
+        }
+    }
+#endif

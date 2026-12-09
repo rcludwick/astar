@@ -640,6 +640,10 @@ fn station_config(
     astar_station::StationConfig {
         portal,
         codec_policy: astar_station::CodecPolicy::PreferSlin16,
+        // AllStarLink sign-in: the engine default (Web Transceiver, then
+        // AppAuth) and a per-Station AppAuth client id. The client is paused,
+        // so it has no setting and persists no id; `astar-uiclone` inherits
+        // the engine's `portal_auth` / `app_client_id` when it lands.
         ..astar_station::StationConfig::default()
     }
 }

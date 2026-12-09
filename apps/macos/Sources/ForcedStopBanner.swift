@@ -20,18 +20,25 @@
     /// like a broken button. The text, which of the two stops is newer, and when
     /// it hides (8 s after the stop, or once a new key-up starts after it) are
     /// all `BluetoothPTTPresentation.bannerText`. This view re-reads it once a
-    /// second so the 8 s window closes on its own. No animation: it appears and
+    /// second, from a loop that runs while it is on screen, so the 8 s window
+    /// closes on its own. No animation: it appears and
     /// disappears in place, which also respects Reduce Motion.
     struct ForcedStopBanner: View {
-        @EnvironmentObject private var session: CallSession
-        @EnvironmentObject private var bluetooth: BluetoothPTTController
+        @Environment(CallSession.self) private var session
+        @Environment(BluetoothPTTController.self) private var bluetooth
+
+        /// The clock the 8 s window is measured against, moved on once a
+        /// second by the loop below while the banner could show.
+        @State private var now = Date()
 
         var body: some View {
             if session.lastForcedStop != nil || bluetoothStop != nil {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
+                // A stack, so the once-a-second loop keeps running after the
+                // text hides: a newer stop has to be able to hide again.
+                ZStack {
                     if let text = BluetoothPTTPresentation.bannerText(
                         engine: session.lastForcedStop, bluetooth: bluetoothStop,
-                        shortName: shortName, now: context.date,
+                        shortName: shortName, now: now,
                         keyedSince: session.keyedSince)
                     {
                         Label(text, systemImage: "exclamationmark.triangle.fill")
@@ -45,6 +52,17 @@
                             // the moment it happens; here it is one readable
                             // element for someone exploring the card later.
                             .accessibilityElement(children: .combine)
+                    }
+                }
+                // Before the first frame: a banner coming back for a stop
+                // that is already old must not show it for one frame on a
+                // clock left over from last time.
+                .onAppear { now = Date() }
+                // Cancelled when the banner leaves the view tree.
+                .task {
+                    while !Task.isCancelled {
+                        now = Date()
+                        try? await Task.sleep(nanoseconds: 1_000_000_000)
                     }
                 }
             }

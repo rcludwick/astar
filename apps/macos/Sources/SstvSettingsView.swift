@@ -14,13 +14,14 @@
     /// tells the engine. These keys stay on this Mac: no `.astarconfig`
     /// section carries them.
     struct SstvSettingsView: View {
-        @EnvironmentObject private var session: CallSession
-        @EnvironmentObject private var navigation: AppNavigation
+        @Environment(CallSession.self) private var session
+        @Environment(AppNavigation.self) private var navigation
         /// Why Show in Finder could not make the folder, shown under the
         /// folder row until the next attempt or a new folder.
         @State private var folderError: String?
 
         var body: some View {
+            @Bindable var session = session
             SettingsSection(.sstv) {
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {

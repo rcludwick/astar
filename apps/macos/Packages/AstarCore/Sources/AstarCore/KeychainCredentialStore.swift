@@ -128,11 +128,11 @@ struct KeychainItem {
     let service: String
     let account: String
     var legacyService: String?
-    var backend: KeychainBackend = SecItemBackend()
+    var backend: KeychainBackend = ProcessStorage.keychainBackend
 
     init(
         service: String, account: String, legacyService: String? = nil,
-        backend: KeychainBackend = SecItemBackend()
+        backend: KeychainBackend = ProcessStorage.keychainBackend
     ) {
         self.service = service
         self.account = account

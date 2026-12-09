@@ -15,6 +15,7 @@ them.
 | `guard-no-git-deps.sh` | The repo has no git dependencies; `ambe-thumbdv` and `codec2` are vendored with their licences and must stay. |
 | `guard-distribution-claims.sh` | astar has never been released — fails on any invented install channel. |
 | `guard-spdx-headers.sh` | Every first-party `.rs` / `.swift` / `.sh` / `.py` file carries the `AGPL-3.0-only` SPDX header the README and the docs site promise. `vendor/` and the vendored C libiax2 are exempt — different licences. |
+| `guard-binding-path.sh` | The engine's Swift binding lives in `bindings/astar-station`. Fails if the binding's old folder name (the one before the rename to `astar-station`) comes back, or any tracked file names it; the changelog and the two backlogs may still quote it. Part of `just ci`. |
 | `feature-matrix.sh` | Builds the feature combinations `just ci` never sees: clippy per crate with `--all-features` and with each feature alone, full tests for astar-cli, astar-console and astar-server under `--all-features` and without `stream`, and astar-server's `release` set. `just feature-matrix`; its own CI job. Not in `just ci` (several times as long). Exclusions and reasons are in the script header. |
 | `fetch-m17-reflectors.sh` | Regenerates astar-server's bundled M17 reflector snapshot (`crates/astar-server/data/m17-reflectors.json`) from hamcall-db, or from a local copy of the feed. Validates every row before writing; CC BY 4.0 attribution travels in the file. |
 | `build-docs.sh` | Builds the Zensical site (`docs/site` → `docs/.site`) with `--strict`. Shared by GitLab and the dormant Pages workflow. |
@@ -98,7 +99,18 @@ runner exists leaves it pending, which is the honest result.
 
 **Until a Mac runner is registered, the Swift side is gated by hand:** run
 `just ci-full` on the Mac before merging anything under `apps/macos/`,
-`bindings/swift/`, or `bindings/swift-serial/`.
+`bindings/astar-station/`, or `bindings/swift-serial/`.
+
+For anything under `apps/macos/`, also run `just app-shots-check`. It builds
+the Debug app and draws every screen offscreen (no window on screen, no
+device, no network, none of the real preferences or Keychain items), then
+fails on any picture that differs from the reference set, any picture missing
+or added, or any *change check* where a screen did not follow its model. Draw
+the reference set once per branch, before changing anything, with
+`just app-shots-baseline`; it lives in `apps/macos/build/shots/` and is never
+committed. Only the six graph and banner pictures named in
+`apps/macos/Tools/shots-tolerance.json` may differ, by a few pixels of
+anti-aliasing; difference images land in `apps/macos/build/shots/current/diff/`.
 
 To close the hole: `gitlab-runner register --executor shell --tag-list
 "macos,arm64"` on the Mac, as a launchd service under Rob's user so it inherits

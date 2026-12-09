@@ -66,7 +66,7 @@ done
 if ! cargo tree -p astar-sys -e normal --prefix none --features codec2-static 2>/dev/null | grep -qE '^codec2 v'; then
   echo "FAIL: astar-sys --features codec2-static does NOT pull in codec2." >&2
   echo "      The shipped app builds with this feature (see" >&2
-  echo "      bindings/swift/build-xcframework.sh); M17 would have no codec." >&2
+  echo "      bindings/astar-station/build-xcframework.sh); M17 would have no codec." >&2
   fail=1
 fi
 

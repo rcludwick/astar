@@ -88,7 +88,7 @@ fi
 # 1. Preflight: both xcframeworks must exist (gitignored, regenerable), and the
 #    astar one must be the plain build, never an ASTAR_VOCALS=1 one.
 REPO="$(cd "$HERE/../.." && pwd)"
-SWIFT_DIR="${ASTAR_SWIFT_DIR:-$REPO/bindings/swift}"
+SWIFT_DIR="${ASTAR_SWIFT_DIR:-$REPO/bindings/astar-station}"
 SERIAL_DIR="${ASTAR_SWIFT_SERIAL_DIR:-$REPO/bindings/swift-serial}"
 # shellcheck source=vocals-stamp.sh
 source "$HERE/Tools/vocals-stamp.sh"

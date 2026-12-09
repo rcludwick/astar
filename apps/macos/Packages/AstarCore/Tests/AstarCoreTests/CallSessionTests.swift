@@ -3,7 +3,6 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
-import Combine
 import XCTest
 
 @testable import AstarCore
@@ -11,6 +10,9 @@ import XCTest
 /// A scriptable stand-in for the real `Station`, so CallSession logic is tested
 /// without audio/network. Conforms to `StationDriving`.
 final class FakeStation: StationDriving {
+    /// Every sign-in method applied, in order.
+    private(set) var portalAuthCalls: [PortalAuth] = []
+    func setPortalAuth(_ mode: PortalAuth) throws { portalAuthCalls.append(mode) }
     var snapshotToReturn = CallSnapshot.idle
     var events: [Event] = []
     private(set) var pttCalls: [Bool] = []
@@ -1265,7 +1267,7 @@ final class CallSessionTests: XCTestCase {
         // one's catch runs. That leaves `disconnect()` as the only reachable
         // way to make a dial stale before its catch fires; this test proves
         // the gated catch doesn't re-touch state disconnect() already
-        // settled — using a Combine subscription to prove the write is
+        // settled — using the session's write counter to prove the write is
         // SKIPPED entirely (not merely coincidentally equal), which a naive
         // "does the final value happen to match" assertion can't discriminate
         // (disconnect's own clear and the ungated catch's clear both land on
@@ -1287,9 +1289,6 @@ final class CallSessionTests: XCTestCase {
         fake.connectEntered = entered
         fake.connectGate = gate
         fake.connectWTError = NSError(domain: "test", code: -5)
-        var activeCallNetworkEmissions: [Network?] = []
-        let cancellable = session.$activeCallNetwork.sink { activeCallNetworkEmissions.append($0) }
-        defer { cancellable.cancel() }
 
         let dialDone = expectation(description: "stale, failing AllStar dial completed")
         DispatchQueue.global(qos: .userInitiated).async {
@@ -1310,7 +1309,7 @@ final class CallSessionTests: XCTestCase {
         // Hang up the M17 call — the AllStar dial is now blocked mid-WT-mint
         // and about to become stale.
         try session.disconnect()
-        let emissionsAfterDisconnect = activeCallNetworkEmissions.count
+        let writesAfterDisconnect = session.activeCallNetworkWrites
 
         gate.signal()  // let the stale dial's connectWT throw
         wait(for: [dialDone], timeout: 1.0)
@@ -1324,7 +1323,7 @@ final class CallSessionTests: XCTestCase {
 
         XCTAssertNil(session.activeCallNetwork)
         XCTAssertEqual(
-            activeCallNetworkEmissions.count, emissionsAfterDisconnect,
+            session.activeCallNetworkWrites, writesAfterDisconnect,
             "the stale dial's catch handler must not write activeCallNetwork at all — "
                 + "not even redundantly to the same value disconnect() already set")
     }

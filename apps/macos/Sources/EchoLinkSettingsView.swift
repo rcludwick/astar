@@ -26,7 +26,7 @@
     /// saved one is read from the Keychain only when the operator presses
     /// "Show password", and never logged.
     struct EchoLinkSettingsView: View {
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
 
         @State private var callsign = ""
         @State private var password = ""
@@ -439,8 +439,8 @@
         List {
             EchoLinkSettingsView()
         }
-        .environmentObject(CallSession(station: NullStation()))
-        .environmentObject(SettingsDisclosure())
+        .environment(CallSession(station: NullStation()))
+        .environment(SettingsDisclosure())
         .frame(width: 320, height: 420)
     }
 #endif

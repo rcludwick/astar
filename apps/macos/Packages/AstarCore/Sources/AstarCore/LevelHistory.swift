@@ -2,50 +2,38 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
-/// One time-step of meter levels, in dBFS (−60…0).
-public struct LevelSample: Equatable, Sendable {
-    public var tx: Float
-    public var rx: Float
-
-    public init(tx: Float, rx: Float) {
-        self.tx = tx
-        self.rx = rx
-    }
-}
-
-/// A fixed-capacity ring buffer of recent `(tx, rx)` level samples, oldest first.
+/// The last `capacity` transmit and receive levels (dBFS, −60…0), oldest
+/// first: what the level graph draws.
 ///
-/// Pure value type so it is trivially testable and SwiftUI-friendly (mutate a
-/// `@State`/`@StateObject`-held copy, read `samples` to draw). When full, the
-/// oldest sample is dropped on append, giving a scrolling time window.
+/// A plain value, so it is easy to test and to hand a view. Appending to a
+/// full history drops the oldest sample, which is what makes the graph
+/// scroll. `tx` and `rx` always hold the same number of samples.
 public struct LevelHistory: Equatable, Sendable {
+    /// How many samples the history keeps (at least 1).
     public let capacity: Int
-    private var storage: [LevelSample]
+    /// Transmit levels, oldest first.
+    public private(set) var tx: [Float] = []
+    /// Receive levels, oldest first.
+    public private(set) var rx: [Float] = []
 
-    /// Create a history holding at most `capacity` samples (clamped to ≥ 1).
+    /// A history holding at most `capacity` samples (clamped to at least 1).
     public init(capacity: Int) {
         self.capacity = max(1, capacity)
-        self.storage = []
-        self.storage.reserveCapacity(self.capacity)
+        tx.reserveCapacity(self.capacity)
+        rx.reserveCapacity(self.capacity)
     }
 
-    /// Append a sample, dropping the oldest if at capacity.
-    public mutating func append(tx: Float, rx: Float) {
-        storage.append(LevelSample(tx: tx, rx: rx))
-        if storage.count > capacity {
-            storage.removeFirst(storage.count - capacity)
+    /// Add one sample of each, dropping the oldest when full.
+    public mutating func append(tx txDB: Float, rx rxDB: Float) {
+        tx.append(txDB)
+        rx.append(rxDB)
+        let excess = tx.count - capacity
+        if excess > 0 {
+            tx.removeFirst(excess)
+            rx.removeFirst(excess)
         }
     }
 
-    /// The samples in chronological order (oldest first).
-    public var samples: [LevelSample] { storage }
-
     /// Number of samples currently held.
-    public var count: Int { storage.count }
-
-    /// The TX levels in order.
-    public var txSeries: [Float] { storage.map(\.tx) }
-
-    /// The RX levels in order.
-    public var rxSeries: [Float] { storage.map(\.rx) }
+    public var count: Int { tx.count }
 }

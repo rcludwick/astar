@@ -182,7 +182,7 @@ public final class UserDefaultsHardwareProfileStore: HardwareProfileStore {
 
     private let defaults: UserDefaults
 
-    public init(_ defaults: UserDefaults = .standard) {
+    public init(_ defaults: UserDefaults = ProcessStorage.defaults) {
         self.defaults = defaults
     }
 

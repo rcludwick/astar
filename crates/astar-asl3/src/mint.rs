@@ -24,7 +24,8 @@
 
 use crate::Asl3Error;
 
-const DEFAULT_PORTAL: &str = "https://www.allstarlink.org/portal";
+/// The live `AllStarLink` portal base URL.
+pub const DEFAULT_PORTAL: &str = "https://www.allstarlink.org/portal";
 
 /// The documented Web Transceiver auth endpoint, relative to the portal's
 /// origin (<https://allstarlink.github.io/developers/api/#webtransceiver>).

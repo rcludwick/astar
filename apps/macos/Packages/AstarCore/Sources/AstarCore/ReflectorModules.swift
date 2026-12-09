@@ -55,8 +55,10 @@ public final class ReflectorModuleMemory {
     private let defaults: UserDefaults
     private let key: String
 
-    public init(defaults: UserDefaults = .standard, key: String = ReflectorModuleMemory.defaultsKey)
-    {
+    public init(
+        defaults: UserDefaults = ProcessStorage.defaults,
+        key: String = ReflectorModuleMemory.defaultsKey
+    ) {
         self.defaults = defaults
         self.key = key
     }

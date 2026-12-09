@@ -4,6 +4,7 @@
 
 import AstarStation
 import Foundation
+import Observation
 
 // MARK: - The record
 
@@ -81,7 +82,7 @@ public final class UserDefaultsVocoderTrustStore: VocoderTrustStore {
     public static let key = "vocoder.trusted"
     private let defaults: UserDefaults
 
-    public init(_ defaults: UserDefaults = .standard) {
+    public init(_ defaults: UserDefaults = ProcessStorage.defaults) {
         self.defaults = defaults
     }
 
@@ -119,11 +120,13 @@ public final class UserDefaultsVocoderTrustStore: VocoderTrustStore {
 public enum DStarVocoderPreference {
     public static let key = "vocoder.dstar"
 
-    public static func load(_ defaults: UserDefaults = .standard) -> DStarVocoder {
+    public static func load(_ defaults: UserDefaults = ProcessStorage.defaults) -> DStarVocoder {
         defaults.string(forKey: key).flatMap(DStarVocoder.init(rawValue:)) ?? .dongle
     }
 
-    public static func save(_ vocoder: DStarVocoder, _ defaults: UserDefaults = .standard) {
+    public static func save(
+        _ vocoder: DStarVocoder, _ defaults: UserDefaults = ProcessStorage.defaults
+    ) {
         defaults.set(vocoder.rawValue, forKey: key)
     }
 }
@@ -134,11 +137,13 @@ public enum DStarVocoderPreference {
 public enum P25VocoderPreference {
     public static let key = "vocoder.p25"
 
-    public static func load(_ defaults: UserDefaults = .standard) -> P25Vocoder {
+    public static func load(_ defaults: UserDefaults = ProcessStorage.defaults) -> P25Vocoder {
         defaults.string(forKey: key).flatMap(P25Vocoder.init(rawValue:)) ?? .op25
     }
 
-    public static func save(_ vocoder: P25Vocoder, _ defaults: UserDefaults = .standard) {
+    public static func save(
+        _ vocoder: P25Vocoder, _ defaults: UserDefaults = ProcessStorage.defaults
+    ) {
         defaults.set(vocoder.rawValue, forKey: key)
     }
 }
@@ -233,12 +238,13 @@ public struct LiveVocoderEnroller: VocoderEnrolling {
 /// trusted; it runs only from `enrol(_:)`, which the UI calls only after the
 /// operator has confirmed the CAT-cable warning.
 @MainActor
-public final class VocoderSettings: ObservableObject {
-    @Published public private(set) var trusted: [TrustedVocoder]
+@Observable
+public final class VocoderSettings {
+    public private(set) var trusted: [TrustedVocoder]
     /// Every vocoder-class port attached at the last `refresh()`.
-    @Published public private(set) var candidates: [VocoderCandidate] = []
+    public private(set) var candidates: [VocoderCandidate] = []
     /// The serial being enrolled right now, if any. One at a time.
-    @Published public private(set) var enrollingSerial: String?
+    public private(set) var enrollingSerial: String?
 
     private let store: VocoderTrustStore
     private let enroller: VocoderEnrolling
@@ -246,7 +252,7 @@ public final class VocoderSettings: ObservableObject {
     private let onTrustChanged: ([String]) -> Void
 
     /// D-Star's vocoder: the dongle unless the operator chose software.
-    @Published public private(set) var dstarVocoder: DStarVocoder
+    public private(set) var dstarVocoder: DStarVocoder
     /// Whether this build contains the software D-Star vocoder. When it does
     /// not, Software is offered greyed out with the reason.
     public let softwareVocoderCompiled: Bool
@@ -259,7 +265,7 @@ public final class VocoderSettings: ObservableObject {
     /// P25's fixed row.
     public let vocalsCompiled: Bool
     /// P25's vocoder: OP25's IMBE unless the operator chose vocals.
-    @Published public private(set) var p25Vocoder: P25Vocoder
+    public private(set) var p25Vocoder: P25Vocoder
     private let dstarDefaults: UserDefaults
     private let onDStarVocoderChanged: (DStarVocoder) -> Void
     private let onP25VocoderChanged: (P25Vocoder) -> Void
@@ -269,7 +275,7 @@ public final class VocoderSettings: ObservableObject {
         enroller: VocoderEnrolling = LiveVocoderEnroller(),
         now: @escaping () -> Date = Date.init,
         onTrustChanged: @escaping ([String]) -> Void = { _ in },
-        dstarDefaults: UserDefaults = .standard,
+        dstarDefaults: UserDefaults = ProcessStorage.defaults,
         softwareVocoderCompiled: Bool = Station.dstarSoftwareVocoderCompiled,
         p25Compiled: Bool = Station.p25Compiled,
         onDStarVocoderChanged: @escaping (DStarVocoder) -> Void = { _ in },

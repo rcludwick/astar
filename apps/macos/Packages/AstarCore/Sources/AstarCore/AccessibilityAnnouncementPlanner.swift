@@ -28,18 +28,18 @@ public struct Announcement: Equatable, Sendable {
 /// Pure, testable edge-detector for astar's accessibility announcements
 /// (astar-b167, audit finding F6 + the announcement halves of F12/F21/F22/F24).
 ///
-/// The AppKit-side poster owns one long-lived instance and feeds it each
-/// `CallSession` published property's new value from its own Combine sink —
-/// this type does the rest: remembers the previous value, decides whether the
-/// change is a real transition worth announcing (vs. noise/bounce/the initial
-/// value Combine replays to a fresh subscriber), and produces the exact
-/// wording. ALL wording lives here so the poster stays a dumb relay.
+/// `CallAnnouncementFeed` owns one long-lived instance and feeds it each
+/// watched `CallSession` property's new value — this type does the rest:
+/// remembers the previous value, decides whether the change is a real
+/// transition worth announcing (vs. noise/bounce/the initial value a watch
+/// reports when it starts), and produces the exact wording. ALL wording lives
+/// here so the poster stays a dumb relay.
 ///
 /// Every `...Changed` method independently tracks "have I seen a first value
 /// yet" for its own channel and swallows that first call — the "primed"
-/// guardrail: without it, the poster's very first subscribe (which Combine
-/// delivers the CURRENT value for) would announce e.g. "Call ended" at
-/// launch, before anything real happened.
+/// guardrail: without it, the very first report (the CURRENT value, which a
+/// watch delivers when it starts) would announce e.g. "Call ended" at launch,
+/// before anything real happened.
 public final class AccessibilityAnnouncementPlanner {
     public init() {}
 
@@ -251,7 +251,7 @@ public final class AccessibilityAnnouncementPlanner {
     private var lastForcedStop: PTTForcedStop?
 
     /// Feed every `CallSession.lastForcedStop` delivery. Speaks once per
-    /// forced stop: the value Combine replays on subscribe is swallowed (the
+    /// forced stop: the value a watch reports when it starts is swallowed (the
     /// "primed" rule), a re-publish of the same stop is silent, and the value
     /// clearing to nil says nothing. A stop is compared whole, not by seq: a
     /// station rebuilt after a credential change counts from 1 again, and its
@@ -298,8 +298,8 @@ public final class AccessibilityAnnouncementPlanner {
 
     // MARK: - Bluetooth link-status channel (medium)
 
-    /// `.disabled` until the first delivery. The value Combine replays on
-    /// subscribe can therefore never be a drop: a drop needs a linked
+    /// `.disabled` until the first delivery. The value a watch reports when
+    /// it starts can therefore never be a drop: a drop needs a linked
     /// previous status, and `.disabled` is not one.
     private var lastBluetoothStatus: BLELinkStatus = .disabled
     /// The keyed release (`.linkLost` or `.sleep`) the status channel last
@@ -334,6 +334,36 @@ public final class AccessibilityAnnouncementPlanner {
         defer { lastBluetoothStatus = newStatus }
         guard newStatus == .reconnecting, Self.linkedStatuses.contains(lastBluetoothStatus)
         else { return [] }
+        return bluetoothLinkDropped(lastForcedStop: lastForcedStop, now: now)
+    }
+
+    /// `nil` until the first delivery, which only primes it.
+    private var bluetoothLinkDropsSeen: Int?
+
+    /// Feed every `BluetoothPTTController.linkDrops` delivery, with the
+    /// controller's current `lastForcedStop` and the time. The same rule as
+    /// `bluetoothStatusChanged`, counted rather than seen: a rise in the count
+    /// is a drop, even when the status has already moved on from
+    /// `.reconnecting` (the link drops and Bluetooth goes off before the
+    /// delivery runs). Several drops in one delivery speak once.
+    public func bluetoothLinkDropsChanged(
+        to linkDrops: Int, lastForcedStop: BluetoothForcedRelease?, now: Date
+    ) -> [Announcement] {
+        guard let seen = bluetoothLinkDropsSeen else {
+            bluetoothLinkDropsSeen = linkDrops
+            return []
+        }
+        bluetoothLinkDropsSeen = linkDrops
+        guard linkDrops > seen else { return [] }
+        return bluetoothLinkDropped(lastForcedStop: lastForcedStop, now: now)
+    }
+
+    /// One drop: silent when a fresh keyed release the status channel has not
+    /// used yet explains it (the forced-release channel speaks for it),
+    /// otherwise the `.medium` notice.
+    private func bluetoothLinkDropped(lastForcedStop: BluetoothForcedRelease?, now: Date)
+        -> [Announcement]
+    {
         if let stop = lastForcedStop, Self.keyedLossReasons.contains(stop.reason),
             stop.seq != forcedReleaseSeqSeenByStatus,
             now.timeIntervalSince(stop.at) < Self.keyedLossWindow

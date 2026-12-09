@@ -45,7 +45,7 @@
     /// Log in here always uses what Settings saved: the password never passes
     /// through this view.
     struct EchoLinkLoginLine: View {
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
         /// Open Settings → EchoLink.
         var onOpenSettings: () -> Void
 
@@ -175,7 +175,7 @@
     /// comes back; it never connects. Without a login it says so and offers
     /// the same Log in as the dial row.
     struct EchoLinkStationsPane: View {
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
         var onBack: () -> Void
         /// Put this text in the dial field.
         var onChoose: (String) -> Void
@@ -240,7 +240,7 @@
     /// The Keychain's failure sentence, where the login line and the station
     /// list can both show it: a save fails at the moment the login succeeds.
     private struct EchoLinkKeychainNote: View {
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
 
         var body: some View {
             if let message = session.echolinkKeychainMessage {
@@ -264,7 +264,7 @@
     /// The directory's stations: filter, search, Refresh, the list and
     /// Choose. Choosing hands the station to the dial field; it never calls.
     private struct EchoLinkStationList: View {
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
         var onChoose: (String) -> Void
 
         @State private var filter: EchoLinkFilter = .all
@@ -724,7 +724,7 @@
     /// The far station, its information text and the chat. The meters, PTT
     /// and transmit time-out sit in the popover's call card above this.
     struct EchoLinkCallPane: View {
-        @EnvironmentObject private var session: CallSession
+        @Environment(CallSession.self) private var session
         var onDisconnect: () -> Void
         @State private var draft = ""
         /// The chat with ids that stay with each line (see

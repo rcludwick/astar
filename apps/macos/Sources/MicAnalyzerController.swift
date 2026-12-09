@@ -4,6 +4,7 @@
 
 #if os(macOS)
     import AstarCore
+    import Observation
     import SwiftUI
 
     /// Owns the Mic Analyzer's model and the way into (and out of) its pane.
@@ -18,11 +19,12 @@
     /// The model lives here rather than in the pane so the picker selection and any
     /// unsaved profile name survive a trip back to the call card.
     @MainActor
-    final class MicAnalyzerController: ObservableObject {
+    @Observable
+    final class MicAnalyzerController {
         /// The analyzer's model; `MenuPopover.micAnalyzerPane` hands it to the view.
         let vm = MicCharacterization()
         /// Weak: the app delegate owns both this controller and the navigation.
-        private weak var navigation: AppNavigation?
+        @ObservationIgnored private weak var navigation: AppNavigation?
 
         init(session: CallSession, navigation: AppNavigation) {
             self.navigation = navigation

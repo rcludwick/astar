@@ -641,6 +641,9 @@ pub struct Station {
     session: Arc<Mutex<ConsoleSession>>,
     make_backend: BackendFactory,
     config: StationConfig,
+    /// The `AllStarLink` sign-in method, seeded from `config.portal_auth` and
+    /// changed live by [`Station::set_portal_auth`]; read per mint.
+    portal_auth: Mutex<astar_asl3::PortalAuth>,
     /// Selected `(input, output)` capture/playback device substrings applied to
     /// the next `connect`. Seeded from [`StationConfig`]; mutable via
     /// [`Station::set_devices`] so a UI (or FFI consumer) can list devices, let
@@ -789,6 +792,19 @@ struct EventTracker {
     mode: OperatingMode,
 }
 
+/// Give the config a UUID-shaped `AppAuth` client id: the embedder's own when
+/// it supplied a valid one, else a fresh one for the life of this station.
+fn settle_client_id(mut config: StationConfig) -> StationConfig {
+    let valid = config
+        .app_client_id
+        .as_deref()
+        .is_some_and(astar_asl3::is_client_id);
+    if !valid {
+        config.app_client_id = Some(astar_asl3::new_client_id());
+    }
+    config
+}
+
 impl Station {
     /// Create a station with the real `CpalBackend` (feature
     /// `device-audio`, on by default).
@@ -805,6 +821,7 @@ impl Station {
     /// a hardware-free backend).
     #[must_use]
     pub fn with_backend_factory(config: StationConfig, make_backend: BackendFactory) -> Self {
+        let config = settle_client_id(config);
         let devices = Mutex::new((config.input.clone(), config.output.clone()));
         // Build idle (mode = Wt); a Node-mode config is applied below so the
         // listener actually binds. If that start fails (e.g. the bind port is
@@ -814,6 +831,7 @@ impl Station {
         let station = Self {
             session: Arc::new(Mutex::new(ConsoleSession::new())),
             make_backend,
+            portal_auth: Mutex::new(config.portal_auth),
             config,
             devices,
             last_event_state: Mutex::new(EventTracker::default()),
@@ -870,11 +888,13 @@ impl Station {
         session: Arc<Mutex<ConsoleSession>>,
         make_backend: BackendFactory,
     ) -> Self {
+        let config = settle_client_id(config);
         let devices = Mutex::new((config.input.clone(), config.output.clone()));
         let configured_mode = config.mode;
         let station = Self {
             session,
             make_backend,
+            portal_auth: Mutex::new(config.portal_auth),
             config,
             devices,
             last_event_state: Mutex::new(EventTracker::default()),
@@ -1099,8 +1119,10 @@ impl Station {
         sess.connect(backend, peer, cfg).map_err(map_console_err)
     }
 
-    /// Web-Transceiver connect: mint a token (asl3, from `config.portal`),
-    /// resolve the node, then dial with `CALLING_NAME=token`,
+    /// Web-Transceiver connect: mint a caller name (asl3, from
+    /// `config.portal`: a Web Transceiver token, or an `AppAuth`
+    /// `TOKEN/CALLSIGN` when that fails — see [`Station::mint_caller_name`]),
+    /// resolve the node, then dial with `CALLING_NAME=<that>`,
     /// `CALLING_NUMBER=dest`. This is the `AllStar` convenience path; it reuses
     /// [`Station::connect`], which carries the same `CallMode::WebTransceiver`
     /// dial recipe the console already implements ([`Station::connect`] remains
@@ -1110,10 +1132,11 @@ impl Station {
     /// [`StationError::Portal`] if no portal config or token mint fails;
     /// [`StationError::Resolve`] / [`StationError::Iax`] otherwise.
     pub fn connect_wt(&self, dest_node: &str) -> Result<(), StationError> {
-        let token = self.mint_wt_token()?;
+        let name = self.mint_caller_name()?;
         let secret = self.config.secret.clone();
-        // WT mode: name = minted token, calling_node = the dest selector.
-        self.connect(dest_node, dest_node, &secret, &token)
+        // WT mode: name = the minted caller name (a WT token, or an AppAuth
+        // `TOKEN/CALLSIGN`), calling_node = the dest selector.
+        self.connect(dest_node, dest_node, &secret, &name)
     }
 
     /// Web-Transceiver connect to an EXPLICIT address: mint the WT token exactly
@@ -1133,10 +1156,11 @@ impl Station {
     /// [`StationError::Iax`] / [`StationError::Audio`] otherwise.
     pub fn connect_wt_at(&self, dest_node: &str, addr: &str) -> Result<(), StationError> {
         let peer: SocketAddr = astar_asl3::resolve_addr(addr).map_err(StationError::Resolve)?;
-        let token = self.mint_wt_token()?;
+        let name = self.mint_caller_name()?;
         let secret = self.config.secret.clone();
-        // WT mode: name = minted token, calling_node = the dest selector.
-        self.connect_peer(peer, dest_node, dest_node, &secret, &token)
+        // WT mode: name = the minted caller name, calling_node = the dest
+        // selector.
+        self.connect_peer(peer, dest_node, dest_node, &secret, &name)
     }
 
     // -----------------------------------------------------------------------
@@ -1331,36 +1355,70 @@ impl Station {
         buf.pop_front()
     }
 
-    /// Portal login + WT-token mint, **without** dialing — the mint-only core
-    /// shared by [`Station::connect_wt`] and [`Station::test_mint_token`].
+    /// Mint the `CALLING_NAME` for one Web Transceiver-shaped dial,
+    /// **without** dialing — the mint core shared by [`Station::connect_wt`],
+    /// [`Station::connect_wt_at`] and [`Station::test_mint_token`].
+    ///
+    /// Tries the Web Transceiver mint (the documented API, then the legacy
+    /// scrape when a node is configured) and an ASL002 `AppAuth` token with the
+    /// station's client id, as [`Station::portal_auth`] says (WT then `AppAuth` by
+    /// default; a "first" mode tries the second only when the first fails,
+    /// for any reason, and an "only" mode never contacts the other).
+    /// Returns a bare WT token or `TOKEN/CALLSIGN` accordingly. Either is single use:
+    /// mint per dial, never cache. See [`astar_asl3::mint_caller_name_at`] for
+    /// how a double failure is categorised.
     ///
     /// Uses the station's already-held [`PortalCredentials`] (consumed from
-    /// `IaxConfig` at init); it takes **no** secret argument. The minted token
-    /// is returned to the caller; it is never stored on the station or logged.
+    /// `IaxConfig` at init); it takes **no** secret argument. The result is
+    /// returned to the caller; it is never stored on the station or logged.
     ///
     /// # Errors
-    /// [`StationError::Portal`] if no portal config is held or the mint fails
-    /// (bad password / unknown node / network — categorized by the wrapped
-    /// [`astar_asl3::Asl3Error`]).
-    /// Public since iax-b7f2: the node daemon mints a fresh token per
+    /// [`StationError::Portal`] if no portal config is held or both mints fail
+    /// (categorized by the wrapped [`astar_asl3::Asl3Error`]).
+    /// Public since iax-b7f2: the node daemon mints a fresh one per
     /// `wt-guest` link dial (the ASL3 `[allstar-public]` dialplan validates
     /// `CALLING_NAME` server-side and clears tokenless calls ~1 s after
-    /// answer). NOTE: performs blocking network I/O (HTTPS to the portal).
-    pub fn mint_wt_token(&self) -> Result<String, StationError> {
+    /// answer). NOTE: performs blocking network I/O (HTTPS).
+    pub fn mint_caller_name(&self) -> Result<String, StationError> {
         let creds = self
             .config
             .portal
             .as_ref()
             .ok_or(StationError::Portal(astar_asl3::Asl3Error::TokenNotFound))?;
-        match self.config.portal_base.as_deref() {
-            Some(base) => astar_asl3::mint_wt_token_at(base, creds),
-            None => astar_asl3::mint_wt_token(creds),
-        }
-        .map_err(StationError::Portal)
+        let client_id = self.config.app_client_id.as_deref().unwrap_or_default();
+        let portal = self
+            .config
+            .portal_base
+            .as_deref()
+            .unwrap_or(astar_asl3::DEFAULT_PORTAL);
+        // A station pointed at a stub portal never pairs it with the live
+        // AppAuth API: without its own override, AppAuth goes to the same
+        // stub (`portal_base`'s scheme and host, the request path appended).
+        let appauth = self
+            .config
+            .appauth_base
+            .as_deref()
+            .or(self.config.portal_base.as_deref())
+            .unwrap_or(astar_asl3::APPAUTH_API);
+        astar_asl3::mint_caller_name_at(portal, appauth, creds, client_id, self.portal_auth())
+            .map_err(StationError::Portal)
+    }
+
+    /// The `AllStarLink` sign-in method the next mint uses.
+    #[must_use]
+    pub fn portal_auth(&self) -> astar_asl3::PortalAuth {
+        *self.portal_auth.lock().expect("portal auth poisoned")
+    }
+
+    /// Change the `AllStarLink` sign-in method. Takes effect at the next mint
+    /// (the next WT-shaped dial or credentials test); a call already up is
+    /// untouched.
+    pub fn set_portal_auth(&self, mode: astar_asl3::PortalAuth) {
+        *self.portal_auth.lock().expect("portal auth poisoned") = mode;
     }
 
     /// Validate the station's portal/WebTransceiver credentials WITHOUT placing
-    /// a call: run the portal login + WT-token mint from the already-held
+    /// a call: run [`Station::mint_caller_name`] (both sign-ins, in order) from the already-held
     /// [`PortalCredentials`], then **discard** the token (it is never returned,
     /// stored, or logged). This is the front-end "Test credentials" path
     /// (astar-2fde): it opens **no** IAX call and **no** UDP call socket.
@@ -1380,7 +1438,7 @@ impl Station {
         // Mint and drop: the token is bound only long enough to confirm the
         // mint succeeded, then dropped at the end of this statement. No dial,
         // no call socket.
-        let _ = self.mint_wt_token()?;
+        let _ = self.mint_caller_name()?;
         Ok(())
     }
 

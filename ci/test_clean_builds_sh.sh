@@ -42,7 +42,7 @@ fixture() {
   for d in target/debug/deps target/debug/incremental target/release target/x86_64-apple-darwin/debug \
     target/flycheck0 target/aarch64-apple-ios/debug/incremental target/aarch64-apple-ios/debug/deps \
     target/server-release apps/macos/build/DD/Build/Products/Release/astar.app \
-    apps/macos/build/DD/Build/Products/Debug/astar.app bindings/swift/astar.xcframework; do
+    apps/macos/build/DD/Build/Products/Debug/astar.app bindings/astar-station/astar.xcframework; do
     mkdir -p "$REPO/$d"
     echo x >"$REPO/$d/f"
   done
@@ -78,7 +78,7 @@ exists "keeps the slice itself" target/aarch64-apple-ios/debug/deps
 exists "keeps the static server artefact" target/server-release
 gone "removes the Release app" apps/macos/build/DD/Build/Products/Release
 exists "keeps the Debug app" apps/macos/build/DD/Build/Products/Debug/astar.app
-exists "keeps the xcframework" bindings/swift/astar.xcframework
+exists "keeps the xcframework" bindings/astar-station/astar.xcframework
 gone "removes an older release's DMG" apps/macos/build/astar-0.1.12-beta.dmg
 exists "keeps astar.dmg without --after-publish" apps/macos/build/astar.dmg
 gone "removes the merged, clean worktree" .worktrees/merged

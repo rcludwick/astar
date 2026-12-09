@@ -215,9 +215,24 @@ fn main() -> ExitCode {
     };
     // `[vocoder] trusted_serials` (on-air safety): the only AMBE sticks the
     // engine may open. Absent ⇒ none, and nothing is ever scanned for.
+    // AppAuth (ASL002): this node's client id, made once and kept in the
+    // state directory. `[portal] auth` picks the sign-in method (default
+    // AppAuth, then the Web Transceiver token; the macOS app's default is the
+    // reverse).
+    let (app_client_id, why) = astar_server::config::appauth_client_id(
+        &astar_server::config::state_dir(std::path::Path::new(&config_path)),
+    );
+    if let Some(why) = why {
+        eprintln!("astar-server: {why}");
+    }
     let station_cfg = astar_station::StationConfig {
         codec_policy: cfg.codec_policy,
         portal,
+        app_client_id: Some(app_client_id),
+        portal_auth: cfg
+            .portal
+            .as_ref()
+            .map_or(astar_station::PortalAuth::AppAuthFirst, |p| p.auth),
         vocoder_trust: cfg.vocoder_trust(),
         ..astar_station::StationConfig::default()
     };

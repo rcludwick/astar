@@ -13,6 +13,9 @@ pub enum Asl3Error {
     /// The web-transceiver page had no `callingName` token (login failed
     /// silently, the account lacks WT access for this node, or markup changed).
     TokenNotFound,
+    /// The `AppAuth` service refused the request as too frequent (HTTP 429:
+    /// one request a second per client id, three live tokens per account).
+    RateLimited,
     /// DNS query/transport failure.
     Dns(String),
     /// Neither a TXT directory entry nor an A record exists for the node.
@@ -28,6 +31,10 @@ impl fmt::Display for Asl3Error {
                 f,
                 "no web-transceiver token in the portal response \
                  (bad credentials, no WT access for this node, or markup changed)"
+            ),
+            Self::RateLimited => write!(
+                f,
+                "AllStarLink AppAuth is rate limiting this client; wait a moment and try again"
             ),
             Self::Dns(e) => write!(f, "node directory DNS error: {e}"),
             Self::NoRecords { node } => write!(f, "node {node} not found in the directory"),

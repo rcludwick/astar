@@ -7,58 +7,53 @@ import XCTest
 @testable import AstarCore
 
 final class LevelHistoryTests: XCTestCase {
-    func testAppendStoresSamplesInOrder() {
-        var history = LevelHistory(capacity: 4)
-
-        history.append(tx: -10, rx: -20)
-        history.append(tx: -12, rx: -22)
-
-        XCTAssertEqual(
-            history.samples,
-            [
-                LevelSample(tx: -10, rx: -20),
-                LevelSample(tx: -12, rx: -22),
-            ])
-    }
-
-    func testCapacityCapsBufferDroppingOldest() {
-        var history = LevelHistory(capacity: 3)
-
-        history.append(tx: -1, rx: -1)
-        history.append(tx: -2, rx: -2)
-        history.append(tx: -3, rx: -3)
-        history.append(tx: -4, rx: -4)
-
-        XCTAssertEqual(history.count, 3)
-        XCTAssertEqual(
-            history.samples,
-            [
-                LevelSample(tx: -2, rx: -2),
-                LevelSample(tx: -3, rx: -3),
-                LevelSample(tx: -4, rx: -4),
-            ], "the oldest sample should be dropped when over capacity")
-    }
-
     func testStartsEmpty() {
         let history = LevelHistory(capacity: 8)
-        XCTAssertTrue(history.samples.isEmpty)
-        XCTAssertEqual(history.count, 0)
+        XCTAssertEqual(history.tx, [])
+        XCTAssertEqual(history.rx, [])
     }
 
-    func testTxAndRxSeriesReadInOrder() {
+    func testAppendKeepsOrderOldestFirst() {
         var history = LevelHistory(capacity: 4)
-        history.append(tx: -5, rx: -50)
-        history.append(tx: -6, rx: -40)
-        history.append(tx: -7, rx: -30)
-
-        XCTAssertEqual(history.txSeries, [-5, -6, -7])
-        XCTAssertEqual(history.rxSeries, [-50, -40, -30])
+        history.append(tx: 1, rx: -1)
+        history.append(tx: 2, rx: -2)
+        history.append(tx: 3, rx: -3)
+        XCTAssertEqual(history.tx, [1, 2, 3])
+        XCTAssertEqual(history.rx, [-1, -2, -3])
     }
 
+    func testDropsOldestAtCapacity() {
+        var history = LevelHistory(capacity: 3)
+        for value: Float in [1, 2, 3, 4] {
+            history.append(tx: value, rx: -value)
+        }
+        XCTAssertEqual(history.tx, [2, 3, 4])
+        XCTAssertEqual(history.rx, [-2, -3, -4])
+    }
+
+    func testTxAndRxStayTheSameLength() {
+        var history = LevelHistory(capacity: 5)
+        for i in 0..<12 {
+            history.append(tx: Float(i), rx: Float(-i))
+            XCTAssertEqual(history.tx.count, history.rx.count)
+            XCTAssertEqual(history.tx.count, min(i + 1, 5))
+        }
+    }
+
+    func testCapacityOneKeepsOnlyNewest() {
+        var history = LevelHistory(capacity: 1)
+        history.append(tx: -10, rx: -20)
+        history.append(tx: -11, rx: -21)
+        XCTAssertEqual(history.tx, [-11])
+        XCTAssertEqual(history.rx, [-21])
+    }
+
+    /// A capacity below one still keeps the newest sample.
     func testCapacityIsAtLeastOne() {
         var history = LevelHistory(capacity: 0)
         history.append(tx: -1, rx: -2)
-        XCTAssertEqual(history.count, 1)
-        XCTAssertEqual(history.samples, [LevelSample(tx: -1, rx: -2)])
+        XCTAssertEqual(history.capacity, 1)
+        XCTAssertEqual(history.tx, [-1])
+        XCTAssertEqual(history.rx, [-2])
     }
 }

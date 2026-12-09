@@ -13,7 +13,7 @@
     /// live status, and device autodetect — while the line/polarity/RX knobs live in
     /// a collapsed "Advanced" disclosure so the pane isn't overwhelming. macOS-only.
     struct SerialView: View {
-        @EnvironmentObject private var serial: SerialController
+        @Environment(SerialController.self) private var serial
 
         // Local editable mirror of the persisted config; pushed to the controller on
         // change (which re-opens the device if enabled).

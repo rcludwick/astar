@@ -169,6 +169,9 @@ impl ServerState {
                     .secret
                     .clone()
                     .unwrap_or_else(|| "allstar".to_string()),
+                // AllStarLink sign-in: the engine default (Web Transceiver,
+                // then AppAuth) with a per-Station AppAuth client id — this
+                // harness keeps no state to persist one in.
                 ..StationConfig::default()
             },
             Arc::clone(&session),

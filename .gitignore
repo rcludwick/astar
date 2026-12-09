@@ -15,8 +15,8 @@ fuzz/coverage/
 
 # ── Swift / Xcode ────────────────────────────────────────────────────────────
 # Generated xcframeworks (large, regenerable): `just xcframework` builds both.
-bindings/swift/astar.xcframework/
-bindings/swift/VOCALS_BUILD
+bindings/astar-station/astar.xcframework/
+bindings/astar-station/VOCALS_BUILD
 bindings/swift-serial/astarserial.xcframework/
 
 # XcodeGen output — generated from apps/macos/project.yml
@@ -39,6 +39,10 @@ xcuserdata/
 # ── app / gui scratch ────────────────────────────────────────────────────────
 # Iced client demo screenshots (regenerate with apps/gui/shots.sh)
 apps/gui/.shots/
+# macOS app picture check (just app-shots-baseline / app-shots-check). Already
+# under the ignored build folder; named so the pictures stay out even if the
+# build folder moves.
+apps/macos/build/shots/
 
 # ── docs ─────────────────────────────────────────────────────────────────────
 # Zensical's root-level build cache. Zensical drops a self-ignoring `.gitignore`

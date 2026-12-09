@@ -3,8 +3,8 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
-import Combine
 import Foundation
+import Observation
 
 /// One stop the engine forced on the transmitter. Every source that was
 /// holding is latched by it and must release before it can key again; the UI
@@ -33,29 +33,42 @@ public struct PTTForcedStop: Equatable, Sendable {
 }
 
 /// Observable view-model wrapping a `Station` behind a poll loop. SwiftUI
-/// observes the published state; `poll()` advances it from one snapshot.
+/// views observe the properties they read (`@Observable`), and `poll()`
+/// advances them from one snapshot. Every stored property that is not view
+/// state (the station, timers, closures, caches, stores, locks, tokens) is
+/// `@ObservationIgnored`, so no view is redrawn for it.
 ///
 /// Poll + snapshot only (no callbacks). Secrets flow in at connect, never stored.
-public final class CallSession: ObservableObject {
-    @Published public private(set) var status: IaxStatus = .idle
-    @Published public private(set) var ptt = false
+@Observable
+public final class CallSession {
+    public private(set) var status: IaxStatus = .idle {
+        didSet { statusWrites += 1 }
+    }
+    /// Every write to `status`, equal values included. Observation skips an
+    /// equal write on its own, so only this can show that `poll()` still
+    /// writes on change alone (astar-3e04). Not observed.
+    @ObservationIgnored private(set) var statusWrites = 0
+    public private(set) var ptt = false
     /// Which PTT sources the engine's arbiter says are holding the key right
     /// now, from the snapshot. `ptt` above is their OR; this says *who*, so a
     /// press of the on-screen button can act as stop while another source holds.
-    @Published public private(set) var pttSources: StationPTTSourceSet = []
+    public private(set) var pttSources: StationPTTSourceSet = []
     /// The most recent stop the engine forced (transmit time-out or Bluetooth
     /// lease expiry), published once per engine sequence number so a banner
     /// or VoiceOver announcement fires once per event, not once per poll.
-    @Published public private(set) var lastForcedStop: PTTForcedStop?
+    public private(set) var lastForcedStop: PTTForcedStop?
     /// The one app-wide transmit time-out, whole seconds in 60...600. Mirrors
     /// what was last pushed to the station; there is no Off.
-    @Published public private(set) var txTimeoutSeconds: Int = AudioSettings.defaultTxTimeoutSeconds
-    @Published public private(set) var remotePTT = false
+    public private(set) var txTimeoutSeconds: Int = AudioSettings.defaultTxTimeoutSeconds
+    /// The AllStarLink sign-in method (`AllStarSignIn`), applied to the
+    /// station and kept in preferences by `setSignInMethod(_:)`.
+    public private(set) var signInMethod: PortalAuth = AllStarSignIn.defaultMethod
+    public private(set) var remotePTT = false
     /// Whether the far end is currently talking. Derived from the rx audio level
     /// (gated, with hangover) OR'd with `remotePTT` — most AllStar nodes never
     /// send RADIO_KEY, so `remotePTT` alone misses incoming audio. This is the
     /// reliable "receiving" signal for the RX meter and the menu-bar star.
-    @Published public private(set) var receiving = false
+    public private(set) var receiving = false
     /// High-churn telemetry (VU levels, RTT) lives on its own observable so its
     /// ~20 Hz updates re-render only the meter views, never every view watching
     /// the session (astar-3e04 — the old layout saturated the main thread).
@@ -63,7 +76,7 @@ public final class CallSession: ObservableObject {
     /// Negotiated voice codec of the active call, or `nil` while idle / still
     /// negotiating (astar-eb6c). The status card names it via `badge` whenever
     /// set — green-tinted when `.slin16` (wideband) is live (astar-ef35).
-    @Published public private(set) var negotiatedFormat: VoiceFormat?
+    public private(set) var negotiatedFormat: VoiceFormat?
     /// Which mic noise-reduction chain is actually running, as a short line
     /// — `"Neural (48 kHz)"`, `"Filter + gate (device 44.1 kHz)"`, `"Off"`.
     /// Empty when no mic lane is open, so the UI hides the row rather than
@@ -73,27 +86,27 @@ public final class CallSession: ObservableObject {
     /// a 48 kHz capture device; one that cannot offer 48 kHz silently falls
     /// back to the classical chain, which without this line is
     /// indistinguishable from a bug.
-    @Published public private(set) var denoiseSummary: String = ""
+    public private(set) var denoiseSummary: String = ""
     /// The live (or predicted) mic noise-reduction chain. UI branches on
     /// this; `denoiseSummary` is for display only. The neural strength mix
     /// exists only on `.neural`, because there is no wet path to mix against
     /// on the classical chain.
-    @Published public private(set) var denoiseChain: DenoiseChain = .notCapturing
+    public private(set) var denoiseChain: DenoiseChain = .notCapturing
     /// Digits already sent of the active `sendDTMF(sequence:)` command
     /// (astar-7d21); `0` when no sequence is playing. The dialpad dims the
     /// played prefix from this.
-    @Published public private(set) var dtmfPlayed = 0
+    public private(set) var dtmfPlayed = 0
     /// Total digits of the active `sendDTMF(sequence:)` command; `0` when no
     /// sequence is playing — the falling edge to 0 is the dialpad's
     /// "sequence finished" signal.
-    @Published public private(set) var dtmfTotal = 0
+    public private(set) var dtmfTotal = 0
 
     /// Whether the engine can dial M17 (iax-f2b8 Task 8): mirrors the
     /// snapshot's `m17Available` flag — codec2 resolved, M17 session support
     /// compiled into the running engine. Gates the M17 network/picker
     /// (`Network.available(m17:)`) until the build actually supports it.
-    /// Edge-guarded in `poll()` like the rest of this published state.
-    @Published public private(set) var m17Available = false
+    /// Edge-guarded in `poll()` like the rest of this observed state.
+    public private(set) var m17Available = false
 
     /// Whether the engine can dial D-Star (iax-4c8e): mirrors the snapshot's
     /// `dstarAvailable` flag. Gates the D-Star picker segment
@@ -104,7 +117,7 @@ public final class CallSession: ObservableObject {
     /// attached. With the software vocoder chosen (`dstarVocoder`), it is true
     /// exactly when the build contains it. The engine memoizes the probe process-wide, so a
     /// dongle plugged in after launch does not appear until the next one.
-    @Published public private(set) var dstarAvailable = false
+    public private(set) var dstarAvailable = false
 
     /// Whether the engine can link System Fusion: mirrors the snapshot's
     /// `ysfAvailable` flag. Gates the YSF picker segment
@@ -113,21 +126,21 @@ public final class CallSession: ObservableObject {
     /// Hardware, not a build — and the SAME hardware `dstarAvailable`
     /// reports, read through the same probe, so the two always agree. YSF
     /// voice is AMBE+2 from the same ThumbDV.
-    @Published public private(set) var ysfAvailable = false
+    public private(set) var ysfAvailable = false
 
     /// The callsign of the most recently heard YSF transmission, or `nil`.
     /// **Last heard, not talking now** — it persists past end-of-transmission
     /// (`ysfReceiving` is what says whether a transmission is in progress).
     /// Cleared when the link ends.
-    @Published public private(set) var ysfLastHeard: String?
+    public private(set) var ysfLastHeard: String?
 
     /// `true` while a YSF transmission is in progress. Unlike AllStar's
     /// `receiving`, this is not inferred from audio level — the frame header
     /// says so directly.
-    @Published public private(set) var ysfReceiving = false
+    public private(set) var ysfReceiving = false
 
     /// The YSF link's state, or `nil` when no link is live.
-    @Published public private(set) var ysfLink: YSFState.Link?
+    public private(set) var ysfLink: YSFState.Link?
 
     /// Set when the reflector is sending a mode astar cannot decode — VW
     /// (full-rate voice) or data frames.
@@ -136,7 +149,7 @@ public final class CallSession: ObservableObject {
     /// reflector carrying VW is otherwise indistinguishable from a broken
     /// one: a link that says `linked`, a counter that climbs, and silence.
     /// This is the sentence that explains it.
-    @Published public private(set) var ysfUnsupportedMode: YSFState.UnsupportedMode?
+    public private(set) var ysfUnsupportedMode: YSFState.UnsupportedMode?
 
     /// Whether the engine can link NXDN: mirrors the snapshot's
     /// `nxdnAvailable` flag. Gates the NXDN picker segment
@@ -145,7 +158,7 @@ public final class CallSession: ObservableObject {
     /// Hardware, not a build — and the SAME hardware `dstarAvailable` and
     /// `ysfAvailable` report, read through the same probe, so all three
     /// always agree. NXDN voice is AMBE+2 from the same ThumbDV.
-    @Published public private(set) var nxdnAvailable = false
+    public private(set) var nxdnAvailable = false
 
     /// The id of the most recently heard NXDN transmission, or `nil`.
     ///
@@ -153,15 +166,15 @@ public final class CallSession: ObservableObject {
     /// callsign at all. **Last heard, not talking now** — it persists past
     /// end-of-transmission (`nxdnReceiving` is what says whether a
     /// transmission is in progress). Cleared when the link ends.
-    @Published public private(set) var nxdnLastHeard: String?
+    public private(set) var nxdnLastHeard: String?
 
     /// `true` while an NXDN transmission is in progress. Like YSF's and
     /// unlike AllStar's `receiving`, this is not inferred from audio level —
     /// the frame header says so directly.
-    @Published public private(set) var nxdnReceiving = false
+    public private(set) var nxdnReceiving = false
 
     /// The NXDN link's state, or `nil` when no link is live.
-    @Published public private(set) var nxdnLink: NXDNState.Link?
+    public private(set) var nxdnLink: NXDNState.Link?
 
     /// Whether the engine can link DMR: mirrors the snapshot's
     /// `dmrAvailable` flag. Gates the DMR picker segment
@@ -171,7 +184,7 @@ public final class CallSession: ObservableObject {
     /// `ysfAvailable` and `nxdnAvailable` report, read through the same
     /// probe, so all four always agree. DMR voice is AMBE+2 from the same
     /// ThumbDV.
-    @Published public private(set) var dmrAvailable = false
+    public private(set) var dmrAvailable = false
 
     /// The id of the most recently heard DMR transmission, or `nil`.
     ///
@@ -183,19 +196,19 @@ public final class CallSession: ObservableObject {
     ///
     /// **Attacker-controlled**: it is whatever the transmitting station put on
     /// the wire. Render it as text, never as markup.
-    @Published public private(set) var dmrLastHeard: String?
+    public private(set) var dmrLastHeard: String?
 
     /// `true` while a DMR transmission is in progress. Like NXDN's and YSF's
     /// and unlike AllStar's `receiving`, this is not inferred from audio level
     /// — the frame header says so directly.
-    @Published public private(set) var dmrReceiving = false
+    public private(set) var dmrReceiving = false
 
     /// The DMR link's state, or `nil` when no link is live.
     ///
     /// Longer-lived than the others' link enums: a homebrew login is a
     /// conversation (login, authenticate, configure), and an operator watching
     /// a connect hang is owed which round trip stalled.
-    @Published public private(set) var dmrLink: DMRState.Link?
+    public private(set) var dmrLink: DMRState.Link?
 
     /// Whether the engine was built with P25: mirrors the snapshot's
     /// `p25Available` flag. Gates the P25 picker segment
@@ -205,7 +218,7 @@ public final class CallSession: ObservableObject {
     /// voice is IMBE, which astar decodes in software, and no DVSI stick
     /// astar supports can do IMBE at all. When it is `false` the directory
     /// still lists P25 rows, and nothing dials them.
-    @Published public private(set) var p25Available = false
+    public private(set) var p25Available = false
 
     /// The radio ID of the most recently heard P25 transmission, or `nil`.
     ///
@@ -215,40 +228,41 @@ public final class CallSession: ObservableObject {
     ///
     /// **Attacker-controlled**: it is whatever the transmitting station put
     /// on the wire. Render it as text, never as markup.
-    @Published public private(set) var p25LastHeard: String?
+    public private(set) var p25LastHeard: String?
 
     /// `true` while a P25 transmission is in progress, encrypted or not. The
     /// voice records say so directly; this is not inferred from audio level.
-    @Published public private(set) var p25Receiving = false
+    public private(set) var p25Receiving = false
 
     /// `true` while the over IN PROGRESS is encrypted — the engine's own
     /// flag, which it clears when the over ends. astar never decrypts: an
     /// encrypted over is muted, so while this is set `receiving` stays off
     /// (nothing is playing) and the talker line says why.
-    @Published public private(set) var p25Encrypted = false
+    public private(set) var p25Encrypted = false
 
     /// Whether the most recent P25 over was encrypted — `p25Encrypted`,
     /// latched past the end of the over and released when the next one
     /// starts. What keeps "Encrypted" on the last-heard line after the
     /// engine has cleared its flag, so a silent talker line still says why
-    /// nothing was heard.
-    private var p25LastOverEncrypted = false
+    /// nothing was heard. Read only when `lastHeardNote` is worked out, so
+    /// no view observes it.
+    @ObservationIgnored private var p25LastOverEncrypted = false
 
     /// The talkgroup the dial named, kept for display only, or `nil` when the
     /// dial named none (a typed `host:port`, or a directory row whose id is
     /// not a number). A P25Reflector relays one talkgroup and nothing astar
     /// sends names it, so this is a LABEL and never reaches the engine.
-    @Published public private(set) var p25Talkgroup: UInt32?
+    public private(set) var p25Talkgroup: UInt32?
 
     /// The P25 link's state, or `nil` when no link is live.
-    @Published public private(set) var p25Link: P25State.Link?
+    public private(set) var p25Link: P25State.Link?
 
     /// The P25 target whose link was LOST — it timed out with nothing heard,
     /// or a receive error ended it — or `nil`. Set on the poll that sees the
     /// link go `failed`, so the popover can say "P25 link lost" rather than
     /// a bare "Call ended", and offer to dial the same target again. Cleared
     /// by the next dial, on any network.
-    @Published public private(set) var p25LostTarget: String?
+    public private(set) var p25LostTarget: String?
 
     // MARK: EchoLink state (the logic is in CallSession+EchoLink.swift)
 
@@ -256,75 +270,75 @@ public final class CallSession: ObservableObject {
     /// `echolinkAvailable` flag and gates the EchoLink picker segment
     /// (`Network.available(m17:dstar:ysf:nxdn:dmr:echolink:)`). A build fact,
     /// not a hardware one: EchoLink voice is GSM in software.
-    @Published public internal(set) var echolinkAvailable = false
+    public internal(set) var echolinkAvailable = false
 
     /// Where the EchoLink directory login stands, from the engine's state.
     /// `failed` covers both a final refusal and "no server answered, still
     /// retrying"; ``echolinkLoginRefused`` says which.
-    @Published public internal(set) var echolinkLogin: EchoLinkLoginState = .loggedOut
+    public internal(set) var echolinkLogin: EchoLinkLoginState = .loggedOut
 
     /// The engine's sentence for a failed login, or `nil`. Never the
     /// password: the engine has no field it could occupy.
-    @Published public internal(set) var echolinkLoginError: String?
+    public internal(set) var echolinkLoginError: String?
 
     /// `true` while the engine is backing off after no directory server
     /// answered and will try again by itself — the state document's
     /// `retrying`. See ``echolinkLoginRefused``.
-    @Published public internal(set) var echolinkLoginRetrying = false
+    public internal(set) var echolinkLoginRetrying = false
 
     /// One line saying where the login stands: "Logged in as KX7ABC", the
     /// engine's last error, or what is in progress. Empty while logged out
     /// with nothing to say.
-    @Published public internal(set) var echolinkStatusLine: String = ""
+    public internal(set) var echolinkStatusLine: String = ""
 
     /// The directory's station list, refreshed while logged in. Empty
     /// otherwise.
     ///
     /// **Attacker-controlled**: every callsign and description is whatever
     /// that station's operator registered. Render as text, never as markup.
-    @Published public internal(set) var echolinkStations: [EchoLinkStationEntry] = []
+    public internal(set) var echolinkStations: [EchoLinkStationEntry] = []
 
     /// Where the EchoLink call stands, or `nil` with no call in hand.
-    @Published public internal(set) var echolinkLink: EchoLinkLink?
+    public internal(set) var echolinkLink: EchoLinkLink?
 
     /// The far station's callsign while a call is in hand. Comes from the far
     /// station: render it as text.
-    @Published public internal(set) var echolinkPeer: String?
+    public internal(set) var echolinkPeer: String?
 
     /// The far station's information text, or `nil` until it sends one.
     /// Comes from the far station: render it as text.
-    @Published public internal(set) var echolinkInfo: String?
+    public internal(set) var echolinkInfo: String?
 
     /// The call's text chat, oldest first. Cleared when the call ends.
     /// Comes from the far station: render every line as text.
-    @Published public internal(set) var echolinkChat: [EchoLinkChatLine] = []
+    public internal(set) var echolinkChat: [EchoLinkChatLine] = []
 
     /// Why the engine stopped transmitting on its own, a plain sentence:
     /// the 10-minute transmit cap ends an over that runs that long. `nil`
     /// otherwise; the next over clears it, and so does the end of the call.
-    @Published public internal(set) var echolinkNotice: String?
+    public internal(set) var echolinkNotice: String?
 
     /// Where an on-demand refresh of the station list stands, for the
     /// pane's Refresh control. See ``echolinkRefreshStations()``.
-    @Published public internal(set) var echolinkRefresh: EchoLinkRefreshState = .idle
+    public internal(set) var echolinkRefresh: EchoLinkRefreshState = .idle
 
     /// When a fresh station list was last asked for. For 15 s after, the
     /// list is re-read every second rather than every
     /// `echolinkStationsRefreshInterval`, so the new one shows promptly.
-    var echolinkRefreshAskedAt: Date?
+    @ObservationIgnored var echolinkRefreshAskedAt: Date?
     /// Bumped by each refresh, so a stale reset of `echolinkRefresh` after
     /// its few seconds on screen leaves a newer one alone.
-    var echolinkRefreshToken = 0
+    @ObservationIgnored var echolinkRefreshToken = 0
 
     /// The far station, once it has talked on this call — what `lastHeard`
     /// shows on EchoLink. **Last heard, not talking now**, like every other
     /// network's talker field. Cleared when the call ends.
-    @Published public internal(set) var echolinkTalker: String?
+    public internal(set) var echolinkTalker: String?
 
     /// The callsign to log in to EchoLink as, persisted under
     /// `echolink.callsign`. Prefilled from the operator callsign when nothing
     /// is saved yet. Not a secret.
-    @Published public var echolinkCallsign: String = "" {
+    public var echolinkCallsign: String = "" {
         didSet {
             guard echolinkCallsign != oldValue else { return }
             prefs.set(echolinkCallsign, forKey: Self.echolinkCallsignKey)
@@ -334,7 +348,7 @@ public final class CallSession: ObservableObject {
     /// The location text other stations see beside the callsign, persisted
     /// under `echolink.location`. Pushed to the engine on change (off the
     /// main thread) and before every login.
-    @Published public var echolinkLocation: String = "" {
+    public var echolinkLocation: String = "" {
         didSet {
             guard echolinkLocation != oldValue else { return }
             prefs.set(echolinkLocation, forKey: Self.echolinkLocationKey)
@@ -350,7 +364,7 @@ public final class CallSession: ObservableObject {
     /// that reason. Not exported:
     /// `echolink.` is not one of `ConfigArchive`'s settings prefixes, so a
     /// config handed to someone else cannot log them in.
-    @Published public internal(set) var echolinkAutoLogin: Bool = false {
+    public internal(set) var echolinkAutoLogin: Bool = false {
         didSet {
             guard echolinkAutoLogin != oldValue else { return }
             prefs.set(echolinkAutoLogin, forKey: Self.echolinkAutoLoginKey)
@@ -360,27 +374,27 @@ public final class CallSession: ObservableObject {
     /// The form's Keychain sentence — "Couldn’t save to the Keychain." or
     /// "Couldn’t remove it from the Keychain." — or `nil` when the last
     /// Keychain write went through. Never carries the password.
-    @Published public internal(set) var echolinkKeychainMessage: String?
+    public internal(set) var echolinkKeychainMessage: String?
 
     /// The login by hand waiting on its result, or `nil`. See
     /// `EchoLinkPendingLogin`. Main thread only.
-    var echolinkPendingLogin: EchoLinkPendingLogin?
+    @ObservationIgnored var echolinkPendingLogin: EchoLinkPendingLogin?
 
     /// Which callsigns have an EchoLink password in the Keychain: keys only,
     /// never a password. Read once by `refreshEchoLinkSavedCallsigns()` and
     /// kept up to date by every save and removal, so asking "is one saved?"
     /// on each keystroke never reaches the Keychain.
-    @Published public internal(set) var echolinkSavedCallsigns: Set<String> = []
+    public internal(set) var echolinkSavedCallsigns: Set<String> = []
 
     /// Counts changes to the node directory (favorites and recents), so views
     /// can follow a store that is not itself observable: a star toggled in
     /// the EchoLink station browser shows on the dial row's star, and the
     /// reverse. Bumped by every directory write that goes through the session.
-    @Published public private(set) var directoryChangeCount = 0
+    public private(set) var directoryChangeCount = 0
 
     /// Counts logins started, so a login's late answer from the worker can
     /// tell whether a newer one has replaced it. Main thread only.
-    var echolinkLoginToken = 0
+    @ObservationIgnored var echolinkLoginToken = 0
 
     /// Where EchoLink passwords are read from at login, or `nil` for a
     /// session that was never given one. A STORE, never a value, for the
@@ -390,7 +404,7 @@ public final class CallSession: ObservableObject {
     /// Runs the blocking EchoLink calls (login, logout, chat, location) off
     /// the main thread, in order. A serial queue in production; tests swap in
     /// one that runs inline.
-    var echolinkWorker: (@escaping () -> Void) -> Void = { work in
+    @ObservationIgnored var echolinkWorker: (@escaping () -> Void) -> Void = { work in
         CallSession.echolinkQueue.async(execute: work)
     }
     static let echolinkQueue = DispatchQueue(label: "astar.echolink", qos: .userInitiated)
@@ -398,16 +412,16 @@ public final class CallSession: ObservableObject {
     /// How many EchoLink login/logout requests are queued or running. While
     /// one is, `poll()` leaves the login fields alone, so the engine's
     /// not-yet-updated state cannot flip the UI back. Main thread only.
-    var echolinkPendingRequests = 0
+    @ObservationIgnored var echolinkPendingRequests = 0
     /// How many logouts are queued or running. A counter, not a flag, so the
     /// first of two queued logouts finishing does not end "logging out"
     /// while the second is still to run. Main thread only.
-    var echolinkLogoutsPending = 0
+    @ObservationIgnored var echolinkLogoutsPending = 0
     /// `true` while any logout is queued or running.
     var echolinkLoggingOut: Bool { echolinkLogoutsPending > 0 }
     /// When the station list was last read, or `nil` to read it on the next
     /// poll. Main thread only.
-    var echolinkStationsReadAt: Date?
+    @ObservationIgnored var echolinkStationsReadAt: Date?
 
     /// Whether the operator has opted in to BrandMeister. **Persisted, and
     /// `false` until they say otherwise.**
@@ -425,7 +439,7 @@ public final class CallSession: ObservableObject {
     /// password, not from a dial), and never exported: `dmr.` is not one of
     /// `ConfigArchive`'s settings prefixes, so a config handed to a friend
     /// cannot consent on their behalf.
-    @Published public var brandmeisterConsent: Bool = false {
+    public var brandmeisterConsent: Bool = false {
         didSet {
             guard brandmeisterConsent != oldValue else { return }
             prefs.set(brandmeisterConsent, forKey: Self.brandmeisterConsentKey)
@@ -437,24 +451,24 @@ public final class CallSession: ObservableObject {
     /// `nil` until one arrives. **Last heard, not talking now** — it persists
     /// past end-of-transmission by design (`receiving` is what says whether
     /// audio is flowing). Cleared when the session ends.
-    @Published public private(set) var dstarTalker: String?
+    public private(set) var dstarTalker: String?
     /// The most recent D-Star slow-data free-text message, or `nil` if none
     /// has arrived. Persists like `dstarTalker`.
     ///
     /// **Attacker-controlled**: it is typed by whoever is transmitting on the
     /// reflector. Render it as text, never as markup, and never interpret it.
-    @Published public private(set) var dstarSlowText: String?
+    public private(set) var dstarSlowText: String?
     /// The DExtra link's own state, or `nil` when no D-Star session is live.
-    @Published public private(set) var dstarLink: DStarState.Link?
+    public private(set) var dstarLink: DStarState.Link?
 
     /// The callsign of the most recently heard M17 transmission — the LSF
     /// source address of the last stream off the reflector — or `nil` until
     /// one arrives. **Last heard, not talking now**, exactly like
     /// `dstarTalker` and `ysfLastHeard`. Cleared when the session ends.
-    @Published public private(set) var m17Talker: String?
+    public private(set) var m17Talker: String?
 
     /// The M17 reflector link's own state, or `nil` when no session is live.
-    @Published public private(set) var m17Link: M17State.Link?
+    public private(set) var m17Link: M17State.Link?
 
     /// Who most recently keyed up on the network this call is on, or `nil`.
     ///
@@ -471,13 +485,13 @@ public final class CallSession: ObservableObject {
     ///
     /// **Attacker-controlled**: it is whatever callsign whoever keyed up put
     /// on the wire. Render it as text, never as markup.
-    @Published public private(set) var lastHeard: String?
+    public private(set) var lastHeard: String?
 
     /// A short qualifier for `lastHeard`, or `nil`: today only "Encrypted",
     /// when the most recent P25 over was encrypted and so muted. It stays
     /// after that over ends and goes when the next one starts. The popover
     /// appends it to the talker line; it never names a key or an algorithm.
-    @Published public private(set) var lastHeardNote: String?
+    public private(set) var lastHeardNote: String?
 
     /// The last few stations heard on the live digital link, newest first.
     ///
@@ -497,7 +511,7 @@ public final class CallSession: ObservableObject {
     /// **Attacker-controlled**: every callsign is whatever whoever keyed up
     /// put on the wire. Render as text, never as markup, and interpret
     /// nothing.
-    @Published public private(set) var heardHistory: [HeardEntry] = []
+    public private(set) var heardHistory: [HeardEntry] = []
 
     /// How many rows ``heardHistory`` keeps. Three is what the popover has
     /// room for without pushing the controls off the bottom.
@@ -507,12 +521,19 @@ public final class CallSession: ObservableObject {
     /// Surfaces who we're connected to — e.g. the menu-bar right-click menu.
     /// Display should still gate on `status`, since a stale value can outlive a
     /// remote hangup.
-    @Published public private(set) var dialedNode: String?
+    public private(set) var dialedNode: String?
 
     /// The network the active/most-recent dial went out on (astar-9b3e). Set
     /// at successful dial dispatch, cleared alongside `dialedNode` wherever
     /// that clears — same "can outlive the call" caveat applies.
-    @Published public private(set) var activeCallNetwork: Network?
+    public private(set) var activeCallNetwork: Network? {
+        didSet { activeCallNetworkWrites += 1 }
+    }
+    /// Every write to `activeCallNetwork`, equal values included. Observation
+    /// reports only a change, and a test must be able to tell "never written"
+    /// from "written with the value it already had" (a stale dial's teardown
+    /// must not write at all). Not observed: nothing redraws for it.
+    @ObservationIgnored private(set) var activeCallNetworkWrites = 0
 
     /// User-facing message for a dial that went out but was never answered
     /// (astar-9f48). The core reports its give-up as a plain `.hangup` — the
@@ -520,20 +541,20 @@ public final class CallSession: ObservableObject {
     /// edge: `.dialing` observed, then hangup/idle without ever reaching
     /// `.answered`. Cleared on the next dial attempt and on a successful answer;
     /// never set for a user-initiated `disconnect()`.
-    @Published public private(set) var lastDialFailure: String?
+    public private(set) var lastDialFailure: String?
     /// A speaker or mic whose stream stopped for good, in plain words —
     /// "Speaker stopped: B02PTT-6522" — or `nil` while both are working
     /// (astar-hfpout). The engine rebuilds a stream whose device changes under
     /// it by itself; this is set only once that has failed, so a call is
     /// never silently deaf.
-    @Published public private(set) var audioDeviceWarning: String?
+    public private(set) var audioDeviceWarning: String?
     /// What the speaker monitor is doing, refreshed on the poll tick that
     /// drives the level meters (publish-on-change). `.playing` is the
     /// monitor stream's state, not the call's: never read it as "in a call".
-    @Published public internal(set) var monitorState: MonitorStatus = .off
+    public internal(set) var monitorState: MonitorStatus = .off
     /// Whether the speaker monitor is muted. Live-only: never saved, and the
     /// engine starts unmuted.
-    @Published public internal(set) var monitorMuted = false
+    public internal(set) var monitorMuted = false
 
     /// The USB serials of the vocoder sticks this Mac trusts (Settings →
     /// Vocoders), as last handed to the station. Read from
@@ -541,112 +562,116 @@ public final class CallSession: ObservableObject {
     /// changed only through `applyVocoderTrust(_:)`. Empty means the engine
     /// opens no vocoder at all, which is what turns "D-Star is unavailable"
     /// into "add a vocoder" in the connect refusal.
-    @Published public private(set) var vocoderSerials: [String]
+    public private(set) var vocoderSerials: [String]
 
     /// Which vocoder D-Star uses (Settings → Vocoders), as last handed to the
     /// station: the dongle unless the operator chose software. Read from
     /// `DStarVocoderPreference` over this session's defaults at init; changed
     /// only through `applyDStarVocoder(_:)`. D-Star only.
-    @Published public private(set) var dstarVocoder: DStarVocoder
+    public private(set) var dstarVocoder: DStarVocoder
 
     /// Which vocoder P25 uses (Settings → Vocoders), as last handed to the
     /// station: OP25's IMBE unless the operator chose vocals. Read from
     /// `P25VocoderPreference` at init; changed only through `applyP25Vocoder(_:)`.
-    @Published public private(set) var p25Vocoder: P25Vocoder
+    public private(set) var p25Vocoder: P25Vocoder
 
     /// The engine's sentence when the chosen P25 vocoder could not be used and
     /// the live link fell back to OP25; `nil` otherwise and with no link.
-    @Published public private(set) var p25VocoderNotice: String?
+    public private(set) var p25VocoderNotice: String?
 
     /// Mic voice compression (dynamics) is engaged. Mirrors the station; toggled
     /// from the dialing page. Persisted via the audio store.
-    @Published public private(set) var compression = false
+    public private(set) var compression = false
     /// Compression strength (0…1) applied when `compression` is on. Default 0.90
     /// reproduces today's feel. Persisted via the audio store.
-    @Published public private(set) var compressionLevel: Float = 0.90
+    public private(set) var compressionLevel: Float = 0.90
     /// Neural noise-reduction strength (0…1; `1.0` = full, `0.0` = bypass).
     /// RNNoise has no strength parameter of its own, so this drives a
     /// delay-compensated dry/wet mix in the engine — and it does nothing
     /// while the classical filter+gate chain is running, which
     /// `denoiseSummary` names.
-    @Published public private(set) var denoiseStrength: Float = 1.0
+    public private(set) var denoiseStrength: Float = 1.0
     /// TX trim (0…4, 1.0 = unity): the always-on final TX gain stage after
     /// compression.
-    @Published public private(set) var txTrim: Float = 1.0
+    public private(set) var txTrim: Float = 1.0
     /// Mic noise reduction (denoise) is engaged. Persisted via the audio store.
-    @Published public private(set) var noiseReduction = false
+    public private(set) var noiseReduction = false
     /// RX/output compression (automatic leveling of the received audio,
     /// iax-a4e7) is engaged. Shared across networks — listener-side, not
     /// part of the per-network M17 TX override. Persisted via the audio store.
-    @Published public private(set) var rxCompression = false
+    public private(set) var rxCompression = false
     /// RX/output compression strength (0…1) applied when `rxCompression` is
     /// on. Default 0.90. Persisted via the audio store.
-    @Published public private(set) var rxCompressionLevel: Float = 0.90
+    public private(set) var rxCompressionLevel: Float = 0.90
     /// RX jitter buffer (iax-rxjb): received AllStarLink audio is played out
     /// of the adaptive buffer that rides out network timing. ON by default —
     /// without it any inter-arrival gap longer than one device callback is an
     /// audible hole. Shared across networks like the RX compressor, though
     /// only the IAX2 path carries the sender clock it schedules against.
     /// Persisted via the audio store.
-    @Published public private(set) var rxJitterBuffer = true
+    public private(set) var rxJitterBuffer = true
     /// Floor of the RX jitter buffer's adaptive depth, ms (Asterisk's
     /// `target_extra`, default 40). Persisted via the audio store.
-    @Published public private(set) var rxJitterMinMS = 40
+    public private(set) var rxJitterMinMS = 40
     /// Ceiling of the RX jitter buffer's adaptive depth, ms (Asterisk's
     /// `max_jitterbuf`, default 200). Persisted via the audio store.
-    @Published public private(set) var rxJitterMaxMS = 200
+    public private(set) var rxJitterMaxMS = 200
     /// Voice-activated PTT: when on, `poll()` keys/unkeys from the mic level
     /// (see `VoxGate`). Persisted via the audio store.
-    @Published public private(set) var voxEnabled = false
+    public private(set) var voxEnabled = false
     /// VOX trigger level (dBFS): mic loudness (the snapshot's 50 ms mean power,
     /// `voxDB`) at/above which VOX keys. Mirrors the `VoxGate` threshold;
     /// adjustable from the quick-settings slider. Persisted (`VoxThreshold`).
-    @Published public private(set) var voxThresholdDBFS: Float = VoxThreshold.defaultDBFS
+    public private(set) var voxThresholdDBFS: Float = VoxThreshold.defaultDBFS
     /// VOX hang time (ms): how long PTT stays keyed after the mic drops below the
     /// threshold, bridging brief speech pauses. Mirrors the `VoxGate` hangover;
     /// adjustable from the quick-settings slider. Persisted.
-    @Published public private(set) var voxHangtimeMS: Int = 500
+    public private(set) var voxHangtimeMS: Int = 500
     /// Listen-only (monitor) mode. When set, every transmit path — hold-to-talk,
     /// the Spacebar, VOX, and the serial handset — is hard-muted so the radio
     /// never keys. Useful for monitoring a repeater, especially with VOX on.
     /// Persisted via the audio store.
-    @Published public private(set) var txDisabled = false
+    public private(set) var txDisabled = false
     /// Full-duplex audio. When false (default, half-duplex), VOX won't key while
     /// `receiving` — preventing speaker bleed (e.g. the parrot's playback) from
     /// feeding back. Enable for headphones. Persisted via the audio store.
-    @Published public private(set) var fullDuplex = false
+    public private(set) var fullDuplex = false
     /// Selected mic-profile id (the live choice); `nil` = the built-in Default
     /// (unfiltered). Mirrors the active config; drives the mic-profile pickers.
-    @Published public private(set) var micProfileID: String?
+    public private(set) var micProfileID: String?
     /// The saved mic-profile library (drives the pickers + the Settings list).
     /// Republished on save/rename/delete.
-    @Published public private(set) var micProfiles: [MicProfile] = []
+    public private(set) var micProfiles: [MicProfile] = []
 
     /// When the current continuous transmission started (the instant `ptt` rose
     /// to true), or `nil` while unkeyed. Set on the key edge and cleared on the
     /// unkey edge in `poll()`, so the talk timer measures *this* over-the-air
-    /// hold and resets every unkey — mirroring the repeater's TOT. Published so
+    /// hold and resets every unkey — mirroring the repeater's TOT. Observed so
     /// the dot updates as the poll loop advances it.
-    @Published public private(set) var keyedSince: Date?
+    public private(set) var keyedSince: Date?
 
     /// True while a connect attempt is in flight. Lets the UI show progress and
     /// disable the Connect button to prevent double-taps. Mutated on the main
     /// thread only (see `setConnecting`).
-    @Published public private(set) var isConnecting = false
+    public private(set) var isConnecting = false
+
+    /// What a Bluetooth PTT press does with no call up: start a dial, and say
+    /// whether one started. See `BluetoothPTTSink.onIdlePress`. Main thread only.
+    @ObservationIgnored public var onIdlePress: (() -> Bool)?
 
     // MARK: - Recording
 
     /// A recording is running (or a start has been asked for and not yet
     /// refused). Main thread only.
-    @Published public private(set) var recording = false
+    public private(set) var recording = false
     /// How long the current recording has run, in whole seconds, as the
     /// engine last reported it.
-    @Published public private(set) var recordingElapsedSeconds = 0
+    public private(set) var recordingElapsedSeconds = 0
     /// Why the last recording could not start, or stopped by itself (disk
     /// low, folder gone). Cleared on the next start.
-    @Published public private(set) var recordingError: String?
+    public private(set) var recordingError: String?
     /// How and where to record. Saved through the recording store on change.
-    @Published public var recordingSettings: RecordingSettings {
+    public var recordingSettings: RecordingSettings {
         didSet {
             if recordingSettings != oldValue { recordingStore.save(recordingSettings) }
             // A folder or limit change waits for the next press.
@@ -658,21 +683,21 @@ public final class CallSession: ObservableObject {
     }
     /// A packet capture is running (or a start has been asked for and not
     /// yet refused). Main thread only.
-    @Published public private(set) var packetCapturing = false
+    public private(set) var packetCapturing = false
     /// Why the capture could not start, or stopped by itself (folder
     /// unusable, disk full, size limit). It outlasts the call it happened on,
     /// and clears on the next start, the next answered call, or Debug mode
     /// going off.
-    @Published public private(set) var packetLogError: String?
+    public private(set) var packetLogError: String?
     /// Bytes the packet logs take up, as the engine last reported it.
-    @Published public private(set) var packetLogUsedBytes: Int64 = 0
-    private var lastPacketLogStateRead: Date?
+    public private(set) var packetLogUsedBytes: Int64 = 0
+    @ObservationIgnored private var lastPacketLogStateRead: Date?
     /// Counts starts and cleared errors, so a late answer from a refused
     /// start or a stop can tell it no longer speaks for what is on screen.
-    private var packetCaptureToken = 0
+    @ObservationIgnored private var packetCaptureToken = 0
     /// Starts dispatched but not yet finished. The engine's state still
     /// describes the moment before them, so it is not read meanwhile.
-    private var packetCaptureWorkInFlight = 0
+    @ObservationIgnored private var packetCaptureWorkInFlight = 0
 
     /// Whether a press of the capture button would do anything: stop the
     /// capture running, or start one because Debug mode is on and a call is
@@ -803,16 +828,17 @@ public final class CallSession: ObservableObject {
     /// `toggleRecording()`, and a `.dialing → .hangup/.idle` edge.
     /// `generation` is the dial that armed it: any newer dial attempt
     /// bumps the generation at its claim, which kills the resume at once.
-    private var resumeRecordingOnAnswer: (network: Network, label: String, generation: Int)?
+    @ObservationIgnored private var resumeRecordingOnAnswer:
+        (network: Network, label: String, generation: Int)?
     /// When `recordState()` was last read; `nil` reads on the next poll.
-    private var lastRecordStateRead: Date?
+    @ObservationIgnored private var lastRecordStateRead: Date?
     /// Starts and stops dispatched but not yet finished. The engine's state
     /// is not read while one is pending: it would still describe the moment
     /// before it.
-    private var recordingWorkInFlight = 0
+    @ObservationIgnored private var recordingWorkInFlight = 0
     /// Counts starts, so a refused start's late answer can tell whether a
     /// newer start has since replaced it.
-    private var recordingStartToken = 0
+    @ObservationIgnored private var recordingStartToken = 0
     /// The network the running recording belongs to (`nil` while none
     /// runs) and the recording epoch: bumped by every start and by every stop
     /// the operator or the engine chose (Stop, hang up, an engine stop with
@@ -822,8 +848,8 @@ public final class CallSession: ObservableObject {
     /// `claimDial` reads it on the dial's background worker, where a hop to
     /// the main thread could wait on a main thread that waits on the dial.
     private let recordingNetworkLock = NSLock()
-    private var _recordingNetwork: Network?
-    private var _recordingEpoch = 0
+    @ObservationIgnored private var _recordingNetwork: Network?
+    @ObservationIgnored private var _recordingEpoch = 0
     private var recordingSnapshot: (network: Network?, epoch: Int) {
         recordingNetworkLock.lock()
         defer { recordingNetworkLock.unlock() }
@@ -837,11 +863,11 @@ public final class CallSession: ObservableObject {
     }
     /// Consecutive `recordState()` reads that threw; a few in a row is
     /// reported rather than swallowed.
-    private var recordStateFailures = 0
+    @ObservationIgnored private var recordStateFailures = 0
     /// Runs a blocking `recordStart`/`recordStop`. A serial background queue
     /// in the app, so the main thread never waits on a file or a join and
     /// the two run in the order asked; tests swap in an inline runner.
-    var runRecordingWork: (@escaping () -> Void) -> Void
+    @ObservationIgnored var runRecordingWork: (@escaping () -> Void) -> Void
 
     /// A runner that sends recording work to its own serial queue.
     static func backgroundRecordingWork() -> (@escaping () -> Void) -> Void {
@@ -854,42 +880,42 @@ public final class CallSession: ObservableObject {
     /// Whether to decode SSTV pictures, and where to save them. Saved through
     /// the SSTV store on change, and handed to the engine off the main
     /// thread.
-    @Published public var sstvSettings: SstvSettings {
+    public var sstvSettings: SstvSettings {
         didSet { sstvSettingsChanged(from: oldValue) }
     }
     /// The picture airing now, or the one that ended last, for the call
     /// view's panel. `nil` until a picture starts while decoding is on.
-    @Published public internal(set) var sstvLive: SstvLive?
+    public internal(set) var sstvLive: SstvLive?
     /// Why decoding could not start, or the last picture could not be saved.
-    @Published public internal(set) var sstvError: String?
+    public internal(set) var sstvError: String?
     /// The picture the operator closed the panel on; the next one reopens it.
-    @Published var sstvDismissedSeq: UInt64?
+    var sstvDismissedSeq: UInt64?
     let sstvStore: SstvSettingsStore
     /// Runs a blocking `sstvConfigure`: its own serial queue in the app, so
     /// a decoder finishing its last picture never holds up a recording;
     /// tests swap in an inline runner.
-    var runSstvWork: (@escaping () -> Void) -> Void
+    @ObservationIgnored var runSstvWork: (@escaping () -> Void) -> Void
     /// When `sstvState()` was last read; `nil` reads on the next poll.
-    var lastSstvStateRead: Date?
+    @ObservationIgnored var lastSstvStateRead: Date?
     /// The finished picture whose pixels are already in `sstvLive`.
-    var sstvFetchedSeq: UInt64?
+    @ObservationIgnored var sstvFetchedSeq: UInt64?
     /// Pictures numbered at or below this ended before decoding (re)started,
     /// so they are not news. `nil` until the first read sets it.
-    var sstvBaselineSeq: UInt64?
+    @ObservationIgnored var sstvBaselineSeq: UInt64?
     /// The connection last told to the engine, so it is told only changes.
-    var sstvPushedContext = SstvContext.none
+    @ObservationIgnored var sstvPushedContext = SstvContext.none
     /// Why the last `sstvConfigure` failed; cleared by one that succeeds.
-    var sstvConfigureFailure: String?
+    @ObservationIgnored var sstvConfigureFailure: String?
     /// Counts configures, so only the latest one's answer is published.
-    var sstvConfigureToken = 0
+    @ObservationIgnored var sstvConfigureToken = 0
     /// Frame reads that threw for the picture now being fetched, so a
     /// transient failure is retried but a broken one is given up on.
-    var sstvFrameFailures = 0
+    @ObservationIgnored var sstvFrameFailures = 0
     /// Stops the SSTV clock; `nil` while it is not running.
-    var sstvClockCancel: (() -> Void)?
+    @ObservationIgnored var sstvClockCancel: (() -> Void)?
     /// Starts a repeating timer and returns what stops it: the main run
     /// loop in the app; tests swap in a manual one.
-    var scheduleSstvClock: (TimeInterval, @escaping () -> Void) -> () -> Void =
+    @ObservationIgnored var scheduleSstvClock: (TimeInterval, @escaping () -> Void) -> () -> Void =
         CallSession.mainRunLoopRepeating
 
     /// A repeating timer on the main run loop, in every mode, so it keeps
@@ -968,10 +994,10 @@ public final class CallSession: ObservableObject {
     // Touched from both the main thread (`disconnect()`, and any `connect`
     // call made directly on main) and the background queue `dispatchConnect`
     // runs on, so the raw counter/flag are a lock-protected `Int`/`Bool`
-    // rather than `@Published`/main-thread-only properties like `dialedNode`.
+    // rather than observed, main-thread-only properties like `dialedNode`.
     private let dialGenerationLock = NSLock()
-    private var _dialGeneration = 0
-    private var dialInFlight = false
+    @ObservationIgnored private var _dialGeneration = 0
+    @ObservationIgnored private var dialInFlight = false
 
     /// Bump the generation, invalidating any dial already in flight. Used by
     /// `disconnect()`, which doesn't touch the single-flight slot (see the
@@ -1017,12 +1043,12 @@ public final class CallSession: ObservableObject {
     /// The recording running when the in-flight dial claimed its slot
     /// (`nil` network: none). Written by `claimDial`, read by `releaseDial`,
     /// both under `dialGenerationLock`; single-flight means one dial owns it.
-    private var recordingAtDialStart: (network: Network?, epoch: Int) = (nil, 0)
+    @ObservationIgnored private var recordingAtDialStart: (network: Network?, epoch: Int) = (nil, 0)
     /// The network the in-flight dial is reaching, `nil` with none. An
     /// answer the poll sees before the dial's completion has published
     /// `activeCallNetwork` belongs to this network, so Always record names
     /// the file after it. Under `dialGenerationLock`.
-    private var _dialNetworkInFlight: Network?
+    @ObservationIgnored private var _dialNetworkInFlight: Network?
     private var dialNetworkInFlight: Network? {
         dialGenerationLock.lock()
         defer { dialGenerationLock.unlock() }
@@ -1070,7 +1096,7 @@ public final class CallSession: ObservableObject {
     /// `disconnect()` in that exact gap to prove the critical section (not
     /// just "usually consistent") handles it. `nil` in production and in
     /// every test that doesn't set it.
-    var testPostEngineCallHook: (() -> Void)?
+    @ObservationIgnored var testPostEngineCallHook: (() -> Void)?
 
     /// Run `body` on the main thread, synchronously: directly if already
     /// there, `.sync`-dispatched otherwise. This — not the lock above — is
@@ -1085,13 +1111,20 @@ public final class CallSession: ObservableObject {
         return try DispatchQueue.main.sync(execute: body)
     }
 
-    var station: StationDriving
+    /// The station this session drives. Internal: `StationDriving` can key
+    /// and connect, so nothing outside the session may reach around it.
+    @ObservationIgnored var station: StationDriving
+
+    /// Whether the station this session drives is a `T`. A read-only check
+    /// for the offscreen picture check, which must prove it is driving its
+    /// fake without being handed the station itself.
+    public func isDriving<T>(_: T.Type) -> Bool { station is T }
     /// Whether AllStar portal credentials are configured. Required to connect:
     /// when true, `connect` dials via the authenticated WebTransceiver path (on
     /// air through the user's node); when false, `connect` refuses with
     /// `ConnectError.needsAccount` (guest dialing was removed, au-1517).
-    /// Published so the UI can gate the Connect button on having an account.
-    @Published public private(set) var hasCredentials: Bool
+    /// Observed so the UI can gate the Connect button on having an account.
+    public private(set) var hasCredentials: Bool
 
     /// The user's M17 callsign (astar-c2e5/iax-f2b8 Task 8): required to
     /// `connect(node:network:)` on `.m17` — the engine sends it verbatim in
@@ -1100,7 +1133,7 @@ public final class CallSession: ObservableObject {
     /// `UserDefaults` key `"m17.callsign"` so it survives relaunches; prefilled
     /// once at `init` from the AllStarLink portal user when nothing is saved
     /// yet and it looks like a callsign (`callsignPrefill(from:)`).
-    @Published public var m17Callsign: String = "" {
+    public var m17Callsign: String = "" {
         didSet {
             guard m17Callsign != oldValue else { return }
             prefs.set(m17Callsign, forKey: Self.m17CallsignKey)
@@ -1146,7 +1179,7 @@ public final class CallSession: ObservableObject {
     /// Stored as digits under `dmr.radioId` — see `RadioID` for why the
     /// validation is deliberately loose. Empty until the operator enters one;
     /// nothing dials DMR yet, so an empty value costs nothing today.
-    @Published public var dmrRadioID: String = "" {
+    public var dmrRadioID: String = "" {
         didSet {
             let clean = RadioID.sanitized(dmrRadioID)
             // Re-entrancy guard first: the assignment below re-enters `didSet`,
@@ -1174,7 +1207,7 @@ public final class CallSession: ObservableObject {
     /// Adding it does not move `ConfigVersion`: an older reader ignores a key
     /// it does not know and a newer one treats it as unset, which is exactly
     /// the tolerance a version bump would spend for nothing.
-    @Published public var nxdnRadioID: String = "" {
+    public var nxdnRadioID: String = "" {
         didSet {
             let clean = NxdnID.sanitized(nxdnRadioID)
             // Re-entrancy guard first, for the same reason `dmrRadioID` has
@@ -1203,7 +1236,7 @@ public final class CallSession: ObservableObject {
     /// `prefs` instance as `m17Callsign` (so tests share one scratch
     /// suite for all of it); mutated only via the `setM17*` setters below,
     /// which publish + persist + (edge-triggered) push live.
-    @Published public private(set) var m17Overrides: M17AudioOverrides
+    public private(set) var m17Overrides: M17AudioOverrides
     private enum M17OverrideKey {
         static let noiseReduction = "m17.audio.noiseReduction"
         static let compression = "m17.audio.compression"
@@ -1236,7 +1269,7 @@ public final class CallSession: ObservableObject {
         prefs.set(m17Overrides.inputGain, forKey: M17OverrideKey.inputGain)
     }
 
-    private var timer: Timer?
+    @ObservationIgnored private var timer: Timer?
 
     /// Optional PTT source, ticked once per poll. Lets a platform-specific PTT
     /// driver (e.g. the macOS-only serial UCI150 interface) key the call without
@@ -1248,7 +1281,7 @@ public final class CallSession: ObservableObject {
     /// for "no change this tick" so the call's PTT is left untouched. Errors from the underlying
     /// driver are the driver's concern — it should return `nil` (and tear itself
     /// down) on failure.
-    public var pttSourceTick: ((_ remoteKeyed: Bool, _ rxDb: Float) -> Bool?)?
+    @ObservationIgnored public var pttSourceTick: ((_ remoteKeyed: Bool, _ rxDb: Float) -> Bool?)?
 
     /// Store used to persist mic-processing + VOX prefs from their setters
     /// (read-modify-write so device/gain fields are preserved).
@@ -1265,27 +1298,27 @@ public final class CallSession: ObservableObject {
     private let micProfileStore: MicProfileStore
     /// Whether the current call already recorded its recent. Set when status
     /// reaches `.answered`; reset on a fresh dial so each connect records once.
-    private var recordedRecentForCall = false
+    @ObservationIgnored private var recordedRecentForCall = false
     /// Armed once `poll()` observes `.dialing` for the current dial; dropped on
     /// answer, on the no-answer edge firing, and — crucially — at the top of
     /// `disconnect()` (before the hangup reaches the station) so a user-initiated
     /// hangup can never be misreported as "didn't answer".
-    private var dialAwaitingAnswer = false
+    @ObservationIgnored private var dialAwaitingAnswer = false
     /// The app-global spectrum peak-hold decay (dB/s) last pushed to the engine,
     /// so `poll()` can re-assert it on the edge into `.answered` (when the call's
     /// TX/RX analyzers come up at the engine's default and need the configured
     /// value re-applied). Defaults to the engine default (100). Updated by
     /// `setSpectrumDecay(_:)`. `internal` so the `CallSession+Devices` passthrough
     /// (a separate file) can record the value.
-    var spectrumDecayDbPerSec: Float = 100
+    @ObservationIgnored var spectrumDecayDbPerSec: Float = 100
     /// Tracks the previous poll's status so we can fire one-shot work on the
     /// edge into `.answered` (re-asserting the spectrum decay onto the freshly
     /// created TX/RX analyzers).
-    private var lastPolledStatus: IaxStatus = .idle
+    @ObservationIgnored private var lastPolledStatus: IaxStatus = .idle
     /// VOX gate state; advanced from `poll()`'s `voxDB` while `voxEnabled`.
     /// `internal` (not `private`) so tests can assert the threshold/hangtime
     /// setters reach the gate's config.
-    var voxGate = VoxGate(config: CallSession.defaultVoxConfig)
+    @ObservationIgnored var voxGate = VoxGate(config: CallSession.defaultVoxConfig)
     /// How long the VOX loudness must stay over the threshold before VOX keys:
     /// 120 ms. With the engine's 50 ms loudness window, a click or codec
     /// glitch shorter than about 70 ms can never key the radio, however loud
@@ -1307,27 +1340,28 @@ public final class CallSession: ObservableObject {
         thresholdDBFS: VoxThreshold.defaultDBFS, hangoverMS: 500, attackMS: voxAttackMS)
     /// Detects "receiving" from the rx audio level with a hangover so it doesn't
     /// flicker on speech gaps. Same tuning the menu-bar star used previously.
-    private var rxActivityGate = VoxGate(config: VoxConfig(thresholdDBFS: -50, hangoverMS: 400))
+    @ObservationIgnored private var rxActivityGate = VoxGate(
+        config: VoxConfig(thresholdDBFS: -50, hangoverMS: 400))
     /// ~250 ms sliding-max smoothers behind `txDBHeld`/`rxDBHeld`.
-    private var txPeak = PeakHold(window: 0.25)
-    private var rxPeak = PeakHold(window: 0.25)
+    @ObservationIgnored private var txPeak = PeakHold(window: 0.25)
+    @ObservationIgnored private var rxPeak = PeakHold(window: 0.25)
     /// Last level VOX drove its `.vox` source to, so it is only told on a change (edge).
-    private var voxKeyed = false
+    @ObservationIgnored private var voxKeyed = false
     /// The last forced-stop sequence number `poll()` published, so a forced
     /// stop is announced once. Reset when the station is rebuilt, because a
     /// new engine counts from zero again.
-    private var lastForcedSeq: UInt32 = 0
+    @ObservationIgnored private var lastForcedSeq: UInt32 = 0
 
     /// The user's intended RX (output/speaker) gain multiplier — the value to
     /// restore when half-duplex RX suppression releases. Tracks `setOutputGain`
     /// and `applyAudioSettings`; defaults to unity. `internal` so tests can
     /// assert the suppress/restore drives the right value.
-    var desiredOutputGain: Float = 1.0
+    @ObservationIgnored var desiredOutputGain: Float = 1.0
     /// Whether RX is currently hard-muted for half-duplex (PTT keyed while not
     /// full-duplex). Edge-tracked in `poll()` so we only push a gain change to
     /// the station on the key/unkey transition, not every tick. `internal` for
     /// tests.
-    var rxMutedForHalfDuplex = false
+    @ObservationIgnored var rxMutedForHalfDuplex = false
 
     public init(
         station: StationDriving, hasCredentials: Bool = false,
@@ -1337,7 +1371,7 @@ public final class CallSession: ObservableObject {
         credentials: Credentials? = nil,
         dmrPasswords: DmrPasswordStore? = nil,
         echolinkPasswords: EchoLinkCredentialStore? = nil,
-        userDefaults: UserDefaults = .standard,
+        userDefaults: UserDefaults = ProcessStorage.defaults,
         recordingStore: RecordingSettingsStore = UserDefaultsRecordingSettingsStore(),
         sstvStore: SstvSettingsStore? = nil,
         now: @escaping () -> Date = Date.init
@@ -1365,6 +1399,7 @@ public final class CallSession: ObservableObject {
         self.micProfileID = audioStore.load().micProfileID
         self.micProfiles = micProfileStore.all()
         self.prefs = userDefaults
+        self.signInMethod = AllStarSignIn.load(userDefaults)
         self.m17Overrides = CallSession.loadM17Overrides(userDefaults)
         // Load the saved callsign; when nothing's saved yet, prefill from the
         // portal user if it's shaped like a callsign (astar-c2e5).
@@ -1458,15 +1493,15 @@ public final class CallSession: ObservableObject {
     /// address-only behaviour that existed before the directory did. Nothing
     /// about dialling requires a directory to be present.
     ///
-    /// `@Published` so the resolved-target line under the dial field refreshes
+    /// Observed so the resolved-target line under the dial field refreshes
     /// when a sync replaces the feed, not only when the operator next types.
-    @Published public var reflectorIndex: ReflectorIndex = .empty
+    public var reflectorIndex: ReflectorIndex = .empty
 
     /// The AllStar node directory, used to name node numbers (callsign and
     /// location) after the saved directory has had its say. `.empty` until the
-    /// app hands it the loaded directory. Published so views showing a number
+    /// app hands it the loaded directory. Observed so views showing a number
     /// re-render when a sync lands.
-    @Published public var allstarIndex: AllStarIndex = .empty {
+    public var allstarIndex: AllStarIndex = .empty {
         didSet { allstarBox.index = allstarIndex }
     }
 
@@ -1481,7 +1516,7 @@ public final class CallSession: ObservableObject {
     ///
     /// A value rather than a fetcher, exactly like `reflectorIndex`: whatever
     /// loads the lists assigns them here, and dialling never waits on I/O.
-    @Published public var dmrTalkgroups: [String: [DmrTalkgroup]] = [:]
+    public var dmrTalkgroups: [String: [DmrTalkgroup]] = [:]
 
     /// Interpret dial-field text against the directory, ahead of any address
     /// grammar. The single seam through which "directory first, address
@@ -1591,6 +1626,7 @@ public final class CallSession: ObservableObject {
         try? station.setVocoderTrust(vocoderSerials)
         try? station.setDStarVocoder(dstarVocoder)
         try? station.setP25Vocoder(p25Vocoder)
+        try? station.setPortalAuth(signInMethod)
         // And a new engine numbers its pictures from scratch with the
         // decoder off: forget the old one's numbers and context, and
         // configure this one.
@@ -1602,6 +1638,9 @@ public final class CallSession: ObservableObject {
     /// UI shows fresh state without waiting a tick. Idempotent.
     public func start(interval: TimeInterval = 0.05) {
         stop()
+        // The level graph's samples are one per tick; ticks from before the
+        // stop would sit beside new ones as if no time had passed.
+        meters.resetLevels()
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             self?.poll()
@@ -1628,14 +1667,17 @@ public final class CallSession: ObservableObject {
         sstvClockCancel?()
     }
 
-    /// Advance published state from one snapshot, then drain queued lifecycle
+    /// Advance observed state from one snapshot, then drain queued lifecycle
     /// events so the station's queue never grows. Called on each poll tick.
     public func poll() {
         if let snap = try? station.readSnapshot() {
-            // Publish-on-change throughout (astar-3e04): `@Published` fires
-            // objectWillChange on every write, changed or not, and this runs
-            // 20×/s — unconditional assignment kept the whole UI re-rendering
-            // forever. Only a real edge may touch a published property.
+            // Write-on-change throughout (astar-3e04): this runs 20×/s, and
+            // under the old ObservableObject every write announced a change,
+            // changed or not — unconditional assignment kept the whole UI
+            // re-rendering forever. Observation now skips a write of an equal
+            // value on its own, but the guard stays: it does not depend on
+            // that, and it skips the work. Only a real edge may touch an
+            // observed property.
             if status != snap.status { status = snap.status }
             if ptt != snap.ptt { ptt = snap.ptt }
             if pttSources != snap.pttSources { pttSources = snap.pttSources }
@@ -1791,8 +1833,11 @@ public final class CallSession: ObservableObject {
                 txDBHeld: txPeak.push(snap.txDB, now: meterNow),
                 rxDBHeld: rxPeak.push(snap.rxDB, now: meterNow),
                 rttMS: snap.rttMS)
+            // One sample a tick for the level graph: the poll's 20 Hz is the
+            // graph's sample rate.
+            meters.sampleLevels(keyed: snap.ptt)
             // Receive-path health (iax-rxjb) — the call-quality line's
-            // numbers. Published on change through the same leaf the meters
+            // numbers. Written on change through the same leaf the meters
             // use, so a moving jitter estimate redraws one caption and not
             // the popover.
             meters.update(quality: snap.rxQuality)
@@ -3103,7 +3148,7 @@ public final class CallSession: ObservableObject {
     }
 
     /// Set the in-flight flag. Hops to the main thread because `isConnecting` is
-    /// `@Published`; safe to call from any thread (e.g. a background connect task).
+    /// view state; safe to call from any thread (e.g. a background connect task).
     public func setConnecting(_ value: Bool) {
         if Thread.isMainThread {
             isConnecting = value
@@ -3220,6 +3265,15 @@ public final class CallSession: ObservableObject {
             try? station.setOutputGain(desiredOutputGain)
         }
         persistAudio { $0.fullDuplex = on }
+    }
+
+    /// Choose how AllStarLink sign-in works: stored in preferences (so it
+    /// travels in an exported config) and applied to the station at once, so
+    /// the next dial and the credentials Test button both use it.
+    public func setSignInMethod(_ method: PortalAuth) {
+        if signInMethod != method { signInMethod = method }
+        AllStarSignIn.save(method, prefs)
+        try? station.setPortalAuth(method)
     }
 
     /// Validate WebTransceiver token minting (login + mint + discard) without
@@ -3721,7 +3775,7 @@ public final class CallSession: ObservableObject {
         if lastHeardNote != note { lastHeardNote = note }
     }
 
-    /// Record (or clear) the dialed node. `@Published`, so hop to the main thread —
+    /// Record (or clear) the dialed node. View state, so hop to the main thread —
     /// `connect` runs on a background worker.
     public func setDialedNode(_ node: String?) {
         // Any new dial, on any network, supersedes a lost P25 link: the
@@ -3738,7 +3792,7 @@ public final class CallSession: ObservableObject {
         }
     }
 
-    /// Record (or clear) the active call's network. `@Published`, so hop to the
+    /// Record (or clear) the active call's network. View state, so hop to the
     /// main thread — same reason as `setDialedNode`: `connect` runs on a
     /// background worker, and this mirrors `dialedNode`'s lifecycle exactly
     /// (set at dial dispatch, cleared at `disconnect()`).
@@ -3762,7 +3816,7 @@ public final class CallSession: ObservableObject {
         }
     }
 
-    /// Set (or clear) the no-answer message. `@Published`, so same main-thread
+    /// Set (or clear) the no-answer message. View state, so same main-thread
     /// hop as `setDialedNode` — `connect` clears it from a background worker.
     private func setLastDialFailure(_ message: String?) {
         if Thread.isMainThread {
@@ -3985,7 +4039,7 @@ public final class CallSession: ObservableObject {
 
     /// Restore the shared `AudioSettings`' TX-processing fields (plus mic
     /// gain, astar-m17defaults) onto the station and mirror them into
-    /// published state — called when an M17 call ends (`disconnect()`, or
+    /// observed state — called when an M17 call ends (`disconnect()`, or
     /// the poll-path edge for a remote hangup) or an AllStar dial starts,
     /// undoing whatever M17 override was live. Mirrors the relevant slice of
     /// `applyAudioSettings`; devices, output gain, and VOX are untouched
@@ -4083,12 +4137,12 @@ public final class CallSession: ObservableObject {
     /// Analyzer and the VOX calibration meter can both want it at once). The lane
     /// is opened on the 0→1 edge and closed on the 1→0 edge so one consumer
     /// closing doesn't pull the mic out from under the other.
-    private var monitorRetainCount = 0
+    @ObservationIgnored private var monitorRetainCount = 0
 
     /// The device the open lane was last started on, so a retain naming another
     /// one is recognised as a device CHANGE rather than a duplicate hold.
     /// `nil` while nothing is held.
-    private var monitorInput: String?
+    @ObservationIgnored private var monitorInput: String?
 
     /// Reference-counted `monitorStart`: open the mic lane if it isn't already,
     /// and move it if this holder wants a different device. Pair every call with
@@ -4508,7 +4562,7 @@ public final class CallSession: ObservableObject {
 
     /// Push persisted audio preferences to the station (called at launch and
     /// whenever the user changes them). Best-effort — errors are ignored. Also
-    /// reflects the mic-processing + VOX flags into published state.
+    /// reflects the mic-processing + VOX flags into observed state.
     public func applyAudioSettings(_ settings: AudioSettings) {
         try? station.setDevices(input: settings.input, output: settings.output)
         try? station.setInputGain(settings.inputGain)

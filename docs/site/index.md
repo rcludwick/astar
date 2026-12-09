@@ -30,7 +30,8 @@ front-ends per platform.
     repository are work in progress and not yet supported.
 
     The release download is Developer ID-signed and notarized, so it opens
-    without a Gatekeeper override. It needs macOS 13 (Ventura) or later.
+    without a Gatekeeper override. It needs macOS 14 (Sonoma) or later;
+    the last release for macOS 13 is 0.1.27-beta.
     There are two downloads on the release page: `astar.dmg` for Apple Silicon
     Macs and `astar-intel.dmg` for Intel Macs. There is no Homebrew tap, cask,
     or App Store listing.
@@ -90,7 +91,7 @@ hardware.
 -   __[The macOS app](macos/index.md)__
 
     SwiftUI menu-bar client (`NSStatusItem` popover) with an optional Dock
-    icon. macOS 13 or later. [Build from source](build/macos-app.md).
+    icon. macOS 14 or later. [Build from source](build/macos-app.md).
 
 -   __[astar-server](server/index.md)__
 
@@ -146,7 +147,7 @@ a native UI over that shared engine.
 
 | Platform | State |
 |---|---|
-| macOS 13+ | Supported. Menu-bar app; signed, notarized [download](https://github.com/rcludwick/astar/releases/latest) for Apple Silicon (`astar.dmg`) and Intel (`astar-intel.dmg`), or [build from source](build/macos-app.md). |
+| macOS 14+ | Supported. Menu-bar app; signed, notarized [download](https://github.com/rcludwick/astar/releases/latest) for Apple Silicon (`astar.dmg`) and Intel (`astar-intel.dmg`), or [build from source](build/macos-app.md). |
 | Windows / Linux | Paused. The engine is cross-platform and an [Iced](https://iced.rs) client (`apps/gui`) builds and runs on both, but it is unfinished and is not tested or published; newer features (including SSTV) are macOS-only. A replacement client matching the macOS app is planned. [Building it](build/clients.md) is documented; usage is not. |
 | Linux / macOS servers | `astar-server` and `astar-netrec` build from source and run on both. See [astar-server](server/index.md) and [the net recorder](netrec.md). |
 | iOS | Targeted. The Xcode project includes a multiplatform target, but there is no shipping iOS client. |

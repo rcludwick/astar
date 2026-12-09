@@ -710,7 +710,7 @@ final class StationTests: XCTestCase {
     }
 
     func testVocalsCompiledMatchesHowTheFrameworkWasBuilt() throws {
-        // bindings/swift/VOCALS_BUILD is written by build-xcframework.sh:
+        // bindings/astar-station/VOCALS_BUILD is written by build-xcframework.sh:
         // 1 for an ASTAR_VOCALS=1 build, 0 for the plain one that ships.
         let stamp = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()

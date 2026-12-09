@@ -1617,6 +1617,13 @@ public struct StationConfig: Sendable {
     /// ``Station/noTrustedVocoderMessage``. Applied at construction; change
     /// it later with ``Station/setVocoderTrust(_:)``. Per-machine data.
     public var vocoderSerials: [String]
+    /// The AllStarLink AppAuth `client-id`: a UUID generated once per install
+    /// and passed every time (AllStarLink rate-limits on it; it is not a
+    /// credential). `nil` makes the engine generate one per station.
+    public var appClientId: String?
+    /// How the station signs in to AllStarLink for a WebTransceiver-shaped
+    /// dial. Default ``PortalAuth/wtFirst``.
+    public var portalAuth: PortalAuth
 
     public init(
         input: String? = nil,
@@ -1626,7 +1633,9 @@ public struct StationConfig: Sendable {
         portalNode: String? = nil,
         secret: String? = nil,
         codecPolicy: String? = nil,
-        vocoderSerials: [String] = []
+        vocoderSerials: [String] = [],
+        appClientId: String? = nil,
+        portalAuth: PortalAuth = .wtFirst
     ) {
         self.input = input
         self.output = output
@@ -1636,6 +1645,40 @@ public struct StationConfig: Sendable {
         self.secret = secret
         self.codecPolicy = codecPolicy
         self.vocoderSerials = vocoderSerials
+        self.appClientId = appClientId
+        self.portalAuth = portalAuth
+    }
+}
+
+/// The AllStarLink sign-in method (`IaxConfig.portal_auth`). Raw values are
+/// the `IAX_PORTAL_AUTH_*` constants; ``configValue`` is the spelling
+/// astar-server's `[portal] auth` and the app's preferences use.
+public enum PortalAuth: Int32, CaseIterable, Sendable {
+    /// WebTransceiver token, falling back to AppAuth. The default.
+    case wtFirst = 0
+    /// AppAuth, falling back to the WebTransceiver token.
+    case appAuthFirst = 1
+    /// AppAuth alone; the WebTransceiver endpoints are never contacted.
+    case appAuthOnly = 2
+    /// WebTransceiver token alone; AppAuth is never contacted.
+    case wtOnly = 3
+
+    /// `wt-first`, `appauth-first`, `appauth-only` or `wt-only`.
+    public var configValue: String {
+        switch self {
+        case .wtFirst: return "wt-first"
+        case .appAuthFirst: return "appauth-first"
+        case .appAuthOnly: return "appauth-only"
+        case .wtOnly: return "wt-only"
+        }
+    }
+
+    /// The mode a ``configValue`` spelling names, or `nil`.
+    public init?(configValue: String) {
+        guard let m = Self.allCases.first(where: { $0.configValue == configValue }) else {
+            return nil
+        }
+        self = m
     }
 }
 
@@ -2022,6 +2065,12 @@ public final class Station {
     /// Set the input (TX/mic) gain multiplier (clamped `0.0...4.0`).
     public func setInputGain(_ gain: Float) throws {
         try check(iax_station_set_input_gain(handle, gain))
+    }
+
+    /// Change the AllStarLink sign-in method for the mints that follow (the
+    /// next WebTransceiver-shaped dial or credentials test).
+    public func setPortalAuth(_ mode: PortalAuth) throws {
+        try check(iax_station_set_portal_auth(handle, mode.rawValue))
     }
 
     /// Set the output (RX/speaker) gain multiplier (clamped `0.0...4.0`:
@@ -3779,7 +3828,7 @@ public final class Station {
         }
     }
 
-    /// Build the seven borrowed `const char*` for `IaxConfig` (NULL for nil)
+    /// Build the eight borrowed `const char*` for `IaxConfig` (NULL for nil)
     /// and invoke `body` with a pointer to a fully-populated `IaxConfig`. All C
     /// strings live only for the duration of `body`.
     private static func withConfigPointers<R>(
@@ -3794,15 +3843,19 @@ public final class Station {
                         withOptionalCString(config.portalNode) { node in
                             withOptionalCString(config.secret) { secret in
                                 withOptionalCString(config.codecPolicy) { policy in
-                                    var cfg = IaxConfig()
-                                    cfg.input = input
-                                    cfg.output = output
-                                    cfg.portal_user = user
-                                    cfg.portal_pass = pass
-                                    cfg.portal_node = node
-                                    cfg.secret = secret
-                                    cfg.codec_policy = policy
-                                    return body(&cfg)
+                                    withOptionalCString(config.appClientId) { clientId in
+                                        var cfg = IaxConfig()
+                                        cfg.input = input
+                                        cfg.output = output
+                                        cfg.portal_user = user
+                                        cfg.portal_pass = pass
+                                        cfg.portal_node = node
+                                        cfg.secret = secret
+                                        cfg.codec_policy = policy
+                                        cfg.app_client_id = clientId
+                                        cfg.portal_auth = config.portalAuth.rawValue
+                                        return body(&cfg)
+                                    }
                                 }
                             }
                         }

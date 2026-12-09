@@ -12,7 +12,14 @@ inline. All 129 issues (107 of them closed) were exported to
 `docs/issues-archive.jsonl`, which is gitignored and local-only; a committed copy of the
 tracker's final state survives in git history at the migration commit.
 
-## Open items (54)
+## Open items (56)
+
+### astar-signinadv — Settings → AllStarLink: "Advanced" does not open, so the sign-in method cannot be chosen
+*P2 medium · bug · labels: macos, settings, ui, cx:1*
+
+Found 2026-12-08 by the picture check, while merging the AppAuth work into mobile stage 1a. `CredentialsView` puts the sign-in method picker in a `DisclosureGroup` inside one row of the Settings `List`. Drawn offscreen on macOS 27, that row shows the word "Advanced" with no triangle, and nothing beneath it even when the group is told to be open. The same view drawn outside a `List` shows the triangle, the picker and the footnote. `RecordingSettingsView` met the same thing and records why: the row keeps its folded height. Check it by hand in the running app first.
+
+Fix it the way `RecordingSettingsView.advancedHeader` does: a plain button row for "Advanced", with the picker and its footnote as their own `List` rows under it. Look at the `DisclosureGroup` in `BluetoothPTTSettingsView` too. Then move the `sign-in-method` picture and change check from the view on its own to the Settings pane.
 
 ### astar-vocals-ship — ship the vocals vocoder once its author licenses it
 *P3 low · feature · labels: macos, vocoder, licensing, cx:2*
@@ -86,6 +93,57 @@ keyed; Bluetooth off at launch; relaunch with no ★ default; light and dark,
 VoiceOver and Reduce Motion on the picker, setup flow, chip, banner and
 time-out slider; setup from each entry point and the audio helper.
 
+### astar-mobileble — Bluetooth PTT buttons on the iPhone and Android clients
+*P2 medium · feature · labels: ios, android, ptt, bluetooth, cx:3*
+
+Rob wants the Pryme buttons (PTT-Z, PTT-M600) and the B02PTT to work from
+the phone too, for example while biking (2026-11-30). The device table, the
+decode rules and the button state machine already live in the engine
+(`crates/astar-ble-ptt`), so the mobile clients inherit every row. What each
+client owes is its own Bluetooth central, the same reviewed shape as
+`apps/macos/Sources/CoreBluetoothCentral.swift`:
+
+- **iPhone:** CoreBluetooth, as on the Mac. Expand short UUIDs (`FFE0`) to
+  the full form before comparing them, as the Mac's `fullUUIDString` does.
+  Keeping the button alive while the screen is locked needs the
+  `bluetooth-central` background mode.
+- **Android:** `BluetoothLeScanner` and `BluetoothGatt`, through the Skip
+  bridge. Android reports UUIDs in full, but the engine accepts either form.
+- **Both:** nothing writes to the device; the confirm press binds to that
+  phone; and the lease, the transmit time-out and release-to-arm all hold,
+  because they are the engine's. A paired Pryme is already held by the OS and
+  no longer advertises, so the client must also look among connected
+  peripherals (the Mac does, through `retrieveConnectedPeripherals`). The
+  M600 needs pairing for its extra keys, and its PTT key kept working while
+  paired on the Mac (15 min, zero drops). The PTT-Z needs no pairing.
+
+**The PTT-M600's extra keys** (+/−, ←/→). Built on the Mac (2026-11-30):
+`RemoteKeysController` reads them once the M600 is paired in System Settings
+and astar has Input Monitoring. The measured facts (`Tools/hid-button-probe.swift`):
+
+- The M600 uses one Bluetooth LE link for everything. The PTT key is the
+  `01`/`00` notification on `FFE1`, paired or not.
+- The extra keys arrive over that same LE link as a BLE HID-over-GATT
+  consumer-control remote, which macOS only exposes once the M600 is paired.
+  Each is a one-byte report: `40` is + (volume up), `20` is − (volume down),
+  `01` is ← and → (the two send the same byte, so astar treats them as one
+  key: tap = next starred repeater, 0.6 s hold = previous), `00` is release.
+  Holding + or − sends one press; the repeats come from macOS, so astar
+  repeats the step itself.
+- Paired, the PTT key keeps working: a 15-minute paired run had no drops
+  and every PTT press arrived.
+- While a phone holds the M600, the Mac may not get it. Power-cycling it
+  clears a dropping link.
+
+What each phone client owes: route the same four keys (Android: check
+whether the playing app gets them as media keys; iPhone: whatever the HID
+or media-session route allows), with the same actions: volume, the starred
+repeater cycle with the spoken name, and PTT with no call dialing the
+selection without keying. The map and the decisions live in the engine's
+`BLERemoteKeysMachine`, so the clients inherit them.
+
+Waits on the mobile stage 1 groundwork (`work/mobile-stage1a`).
+
 ### astar-blescan — Bluetooth PTT: bound the background scan, and say when a config's button is unknown
 *P3 low · bug · labels: macos, ptt, bluetooth, ui, cx:2*
 
@@ -119,7 +177,7 @@ Asked 2026-10-10 (Rob); design agreed. When the main window is scrolled far enou
 
 - **Content:** the connected node, as `connectedTargetLabel(for:)` gives it (the reflector and module on M17), plus a thin red TX bar and a thin green RX bar, each with a small TX/RX label and no percentages. At the 310 pt minimum width the node shortens to its number; the bars stay.
 - **Performance:** a leaf view that observes `CallMeters` directly, like `VUMetersPane`, so the ~20 Hz ticks re-render only the strip (astar-3e04).
-- **Scroll detection:** the deployment target is macOS 13, so not `onScrollGeometryChange` (macOS 15). Report the meters' frame through a preference key in the ScrollView's named coordinate space. The strip shows when the meters' maxY is at or above the viewport's top edge and a call is up.
+- **Scroll detection:** the deployment target is macOS 14, so not `onScrollGeometryChange` (macOS 15). Report the meters' frame through a preference key in the ScrollView's named coordinate space. The strip shows when the meters' maxY is at or above the viewport's top edge and a call is up.
 - **Accessibility:** light and dark mode, and Reduce Motion drops the fade. VoiceOver reads it as one element, "Call summary: node 12345, TX 40 percent, RX 62 percent", and skips it while it is hidden.
 - **Tests:** the show/hide rule and the node label are pure AstarCore functions with exact-value tests (in a call with meters hidden → shown; meters visible, or no call → hidden; the compact label at narrow width). Check light and dark screenshots. Update the main-window docs page and the `docs/FEATURES.md` row, with Windows/Linux "paused".
 
@@ -200,7 +258,15 @@ Scope:
   Linux are still open: a desktop spike will try the Android screens through
   Compose Multiplatform. The same day Rob raised the Mac app's floor to
   macOS 14 and the iPhone floor to iOS 17, because Skip's Android views can
-  only observe `@Observable`; that change has not been made yet.
+  only observe `@Observable`. **Stage 1a landed that change** (branch
+  `work/mobile-stage1a`, 2026-11-23): the floors are macOS 14.0 and iOS 17.0,
+  every app model is `@Observable`, the views follow them without Combine
+  (`watch()` in AstarCore replaces the `$published` sinks), the level graph,
+  spectrum and banner timer draw without `Canvas` or `TimelineView`, and
+  `just app-shots-check` draws every screen offscreen and fails on any picture
+  that changed. Plans 1b (the shared `AstarUI` package) and 1c (tokens and
+  astar's own controls) come next; the results are in the notes site
+  (`superpowers/notes/astar/2026-11-21-mobile-stage1a-results.md`).
   **Measured and decided 2026-11-20:** Skip as built failed the condition on
   a Pixel 11 Pro XL (87 to 91% late frames); a hybrid passed (under 0.2%).
   So on Android the parts that animate continuously (meters, level graph,
@@ -401,17 +467,26 @@ gains, AND denied mic permission are three causes with one symptom — a dead
 meter). That warning would have diagnosed this on its own, so build them
 together.
 
-### astar-9d21 — Docs still say the macOS app is built on `MenuBarExtra`
-*P3 low · chore · labels: docs, cx:1*
+### astar-reflsync — the reflector search pane keeps old rows when the directory syncs while it is open
+*P2 medium · bug · labels: macos, reflectors, ui, cx:1*
 
-The app moved off `MenuBarExtra` to a hand-rolled `NSStatusItem` +
-`StatusItemController` (the only surviving mention in code is a historical
-comment at `StatusItemController.swift:73`), but three docs still present
-`MenuBarExtra` as the current architecture — and, worse, as the *reason* for the
-macOS 13 floor: `docs/site/macos/index.md:18`,
-`docs/site/build/prerequisites.md:49`, `README.md:149`. Establish what actually
-sets the floor now (SwiftUI/Ventura API use, not `MenuBarExtra`) and reword all
-three. Spotted while correcting the Dock-icon claims for astar-7c31.
+Found 2026-11-21 by the picture check's change checks (mobile stage 1a, Task 5). `ReflectorSearchPane` keeps its rows in `@State results` and re-runs the search on appear, when the query or filter changes, when the EchoLink list changes and when `allstar.index.count` changes, but never when the reflector directory changes. So a reflector sync that lands while the pane is open (the weekly refresh, or the first sync after a fresh install) does not reach the list until the pane is closed and reopened, or the query changes.
+
+Fix: re-run the search when the reflector index changes, the same way the AllStar line already does, for example `.onChange(of: reflectors.index) { _ in refresh() }` (or a cheaper key, such as the feed's generated date and count, if comparing the index is slow). Then bring back a `directory-fills` change check drawn in the search pane (today it is drawn in Settings → Reflector directory, which reads the counts directly), and confirm it reports `changed`.
+
+### astar-serialview — SerialView is unused; delete it or wire it up
+*P3 low · chore · labels: macos, serial, cx:1*
+
+`apps/macos/Sources/SerialView.swift` is not referenced anywhere in the app. Its doc comment says it "mirrors `DevicesView`", a view that no longer exists. Found 2026-11-21 in mobile stage 1a, Task 6: it is the only view that shows `SerialController`'s status, so the picture check's `serial-status-changes` change check draws it directly (`ShotCatalog.swift`), but no user can ever see it. The live readers of serial state are the config card's self-test row and `PollPolicy`.
+
+Decide one way: either delete the view and move `serial-status-changes` onto a view a user does see (the config card's self-test row, given a status the render mode can reach without opening a port), or put it back into Settings where the serial status belongs, under the progressive disclosure the hardware notes ask for. Either way, fix or drop the `DevicesView` reference.
+
+### astar-shotload — the picture check can misdraw a screen when the Mac is very busy
+*P3 low · bug · labels: macos, tests, cx:2*
+
+`just app-shots-check` waits for each screen to hold still (two pictures 0.15 s apart, after 0.4 s) and, since 2026-11-23, for the directory syncs a state starts. Under heavy load, with load averages of 50 to 140 from other builds, three other failures still turned up, each once: in 12 full checks, `settings-favorites-dark` with everything from the favorite's row down shifted (42,540 pixels); in 10 more renders with 24 busy loops running, the `bluetooth-status-changes` change check reporting WRONG. Rendering only the two Favorites pictures 80 times under load, 3 came out with the favorite's node number drawn one point higher in its field. Another 440 renders of the same two pictures did not reproduce it, and on a normally loaded machine none of them has been seen.
+
+The Favorites section reads its rows synchronously, so this is not a late load. The shift looks like the `List`'s row (an `NSTableView` row holding text fields) being measured differently when the first layout pass is slow. A quick test of laying the view out once more at a different width left all 200 pictures identical to the reference, but so did a test with the same wait and no relayout, so neither is proved. Before changing the renderer, find a way to reproduce it on demand (the `--render-shots` run, with many busy loops, is the closest so far), then fix the cause in `ShotRenderer`, not with a tolerance. Found in mobile stage 1a, Task 9.
 
 ### astar-e2b9 — D-Star per-network audio profile
 *P3 low · feature · labels: network, dstar, audio*

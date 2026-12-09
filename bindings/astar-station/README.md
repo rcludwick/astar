@@ -18,7 +18,7 @@ exactly and shares the binding contract with the C and Python bindings:
 ## Package layout
 
 ```
-bindings/swift/
+bindings/astar-station/
   Package.swift                       SwiftPM manifest (targets below)
   Sources/CAstarStation/                systemLibrary target
     module.modulemap                  exposes the C-ABI as module `CAstarStation`
@@ -113,7 +113,7 @@ the Rust lib first, then `swift build`:
 cargo build -p astar-sys                 # debug (default)
 # cargo build --release -p astar-sys     # release
 
-cd bindings/swift
+cd bindings/astar-station
 swift build                                  # links target/debug/libastar_sys.a
 swift run astarstation-parrot                  # offline example + secret-free guard
 swift test                                   # offline unit tests (needs full Xcode:
@@ -153,8 +153,8 @@ skipped) and bundles each slice's staticlib + header + a generated
 # requires a full Xcode (xcodebuild), not just the Command Line Tools.
 # to include the iOS slices:
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-bindings/swift/build-xcframework.sh           # debug
-# PROFILE=release bindings/swift/build-xcframework.sh
+bindings/astar-station/build-xcframework.sh           # debug
+# PROFILE=release bindings/astar-station/build-xcframework.sh
 ```
 
 The resulting `astar.xcframework` is **gitignored** (large + generated; the

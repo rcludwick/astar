@@ -13,6 +13,55 @@ pre-release to the patch number, which sorts wrongly: `0.1.10beta` is newer
 than `0.1.9beta` and a string comparison says the opposite. Shipped versions
 are left as they were spelled.
 
+## 0.1.28-beta — 2026-12-08
+
+AllStarLink's new sign-in, and a Bluetooth button that can run the station
+without you looking at the screen. **astar now needs macOS 14 or later.** Macs
+on macOS 13 stay on 0.1.27-beta.
+
+### Added
+
+- **AppAuth, AllStarLink's new sign-in.** AllStarLink stops issuing the
+  WebTransceiver sign-ins astar has used until now on 2027-06-03. astar now
+  speaks their replacement, AppAuth, too. It uses the same callsign and
+  password, so you have nothing to change: astar asks for a WebTransceiver
+  sign-in first and turns to AppAuth if that fails. astar-server does the
+  same in the other order, AppAuth first, and `auth` in its `[portal]`
+  section changes that. See
+  [First run](https://rcludwick.github.io/astar/macos/first-run/#2-enter-your-allstarlink-account).
+- **The Pryme PTT-M600 Bluetooth button.** Choose **Pryme PTT-M600** under
+  **PTT** in Quick settings' Station card. Its PTT key works like the
+  Spacebar: press to transmit, release to stop. None of its other keys can
+  transmit.
+- **The PTT-M600's extra keys.** Pair the M600 in System Settings and allow
+  Input Monitoring when macOS asks. Then **+** and **−** change astar's
+  volume. **←/→** picks your next starred favorite, or the previous one if
+  you hold it, and astar says its name on its own speaker. Pressing PTT with
+  no call up dials that favorite without transmitting; release and press
+  again to talk once it answers. While astar runs with the M600 as its PTT,
+  those keys don't change the Mac's own volume or control Music. See
+  [M600 extra keys](https://rcludwick.github.io/astar/macos/bluetooth-ptt/#m600-extra-keys).
+
+### Changed
+
+- **macOS 14 is the minimum.** This is groundwork for the iPhone and Android
+  apps: the Mac app's screens now follow their data through Apple's
+  Observation framework, which needs macOS 14, and the level graph and
+  spectrum are drawn in a way that can also run on Android. The app should
+  look and behave as it did before.
+- **A Bluetooth button pressed with no call up says so.** It now reads "Press
+  ignored: no call is up. The button works." instead of asking you to release
+  the button.
+- **Audio configs say Mic Profile.** The picker in Settings → Audio configs
+  was labelled just "Profile"; it now matches Quick settings.
+
+### Known problem
+
+- **The sign-in method may not be reachable in Settings.** The choice is
+  under **Advanced** in the AllStarLink section, and on macOS 27 that part
+  may not open. The default method tries both sign-ins, so you can still
+  connect.
+
 ## 0.1.27-beta — 2026-11-30
 
 A second Bluetooth PTT button, and a download for Intel Macs.

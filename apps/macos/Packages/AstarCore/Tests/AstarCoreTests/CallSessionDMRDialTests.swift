@@ -276,25 +276,35 @@ final class CallSessionDMRDialTests: XCTestCase {
 
     func testTheDMRPasswordNeverReachesAPublishedProperty() {
         // CLAUDE.md: secrets are connect-time in-args only. CallSession is
-        // observed by SwiftUI and its @Published values end up in view
+        // observed by SwiftUI and its observed values end up in view
         // diagnostics; a password among them would be one screenshot away
         // from a support thread.
         //
         // Two assertions, because the property NAME is only half of it: no
-        // published property may be named for a secret, and no stored property
-        // at all — published or not — may hold the value. The session holds a
+        // observed property may be named for a secret, and no stored property
+        // at all — observed or not — may hold the value. The session holds a
         // password STORE, whose reflection is its type name and not its
         // contents; that is the distinction the second assertion pins.
         let session = CallSession(
             station: NullStation(), dmrPasswords: InMemoryDmrPasswordStore(["tgif": "hunter2"]),
             userDefaults: scratchDefaults())
+        // The observed properties, from the session itself: the `@Observable`
+        // macro stores each one as `_name`. The names in `ignored` are
+        // `@ObservationIgnored` properties that start with `_` on their own.
+        let ignored: Set<String> = [
+            "_recordingNetwork", "_recordingEpoch", "_dialGeneration", "_dialNetworkInFlight",
+            "_$observationRegistrar",
+        ]
+        let observed = Mirror(reflecting: session).children.compactMap { $0.label }
+            .filter { $0.hasPrefix("_") && !ignored.contains($0) }
+            .map { String($0.dropFirst()).lowercased() }
+        XCTAssertFalse(observed.isEmpty, "found no observed properties: the name check is vacuous")
+        for label in observed {
+            XCTAssertFalse(label.contains("password"), "CallSession observes \(label)")
+            XCTAssertFalse(label.contains("passphrase"), "CallSession observes \(label)")
+        }
         for child in Mirror(reflecting: session).children {
-            // `@Published` shows up as `_name` wrapped in `Published<…>`.
-            let label = String((child.label ?? "").drop(while: { $0 == "_" })).lowercased()
-            if String(describing: type(of: child.value)).hasPrefix("Published<") {
-                XCTAssertFalse(label.contains("password"), "CallSession publishes \(label)")
-                XCTAssertFalse(label.contains("passphrase"), "CallSession publishes \(label)")
-            }
+            let label = child.label ?? ""
             XCTAssertFalse(
                 String(describing: child.value).contains("hunter2"),
                 "the secret is sitting on CallSession.\(label)")

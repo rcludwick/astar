@@ -64,6 +64,33 @@ final class ReflectorDirectorySyncTests: XCTestCase {
         XCTAssertEqual(request.url.absoluteString, "https://example.invalid/reflectors.json")
     }
 
+    /// The app keeps `session.reflectorIndex` in step with the directory by
+    /// watching `index` (it was a `$index` subscription). A sync that brings
+    /// new data must reach such a watcher, with the new index.
+    func testASyncedIndexReachesAWatcher() async throws {
+        let storage = FakeReflectorDirectoryStorage()
+        let fetcher = FakeReflectorFeedFetcher(responses: [
+            .payload(data: ReflectorFixtures.feedData(), etag: nil, lastModified: nil)
+        ])
+        let dir = makeDirectory(storage: storage, fetcher: fetcher)
+        XCTAssertTrue(dir.index.isEmpty)
+        var seen: [ReflectorIndex] = []
+        let delivered = expectation(description: "the new index is delivered")
+        let token = watch(initial: false) {
+            dir.index
+        } onChange: { index in
+            seen.append(index)
+            delivered.fulfill()
+        }
+
+        _ = try await dir.sync()
+        await fulfillment(of: [delivered], timeout: 1)
+
+        XCTAssertEqual(seen, [dir.index])
+        XCTAssertFalse(dir.index.isEmpty)
+        withExtendedLifetime(token) {}
+    }
+
     func testTheSecondSyncEchoesTheStoredValidators() async throws {
         let storage = FakeReflectorDirectoryStorage()
         let fetcher = FakeReflectorFeedFetcher(responses: [

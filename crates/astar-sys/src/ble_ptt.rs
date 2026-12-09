@@ -30,7 +30,8 @@ use std::time::Duration;
 
 use astar_ble_ptt::{
     AdapterState, BleButtonDevice, ButtonMachine, DEVICES, DeviceKind, GattCharacteristic, Intent,
-    LinkEvent, Liveness, MachineConfig, NotifyBytes, Output, Uuid128,
+    LinkEvent, Liveness, MachineConfig, NotifyBytes, Output, RemoteAction, RemoteKeysConfig,
+    RemoteKeysMachine, Uuid128,
 };
 
 use crate::ffi::{IAX_ERR_INVALID, IAX_ERR_NULL, IAX_ERR_PANIC, IAX_OK};
@@ -131,6 +132,14 @@ pub struct IaxBleDevice {
     /// Provenance of the row (the listen-only spike that verified it). Kept for
     /// maintainers; clients must not display it.
     pub verified: [c_char; 128],
+    /// True when the button carries a HID remote beside its PTT key.
+    pub has_remote_keys: bool,
+    /// The `+` key's report byte; 0 when `has_remote_keys` is false.
+    pub remote_volume_up: u8,
+    /// The `-` key's report byte; 0 when absent.
+    pub remote_volume_down: u8,
+    /// The arrow keys' shared report byte; 0 when absent.
+    pub remote_repeater: u8,
 }
 
 /// [`MachineConfig::DEFAULT`] in whole milliseconds, filled by
@@ -193,6 +202,10 @@ fn device_row(device: &BleButtonDevice) -> IaxBleDevice {
         kind: kind_to_ffi(device.kind),
         liveness: liveness_to_ffi(device.liveness),
         verified: [0; 128],
+        has_remote_keys: device.remote_keys.is_some(),
+        remote_volume_up: device.remote_keys.map_or(0, |k| k.volume_up),
+        remote_volume_down: device.remote_keys.map_or(0, |k| k.volume_down),
+        remote_repeater: device.remote_keys.map_or(0, |k| k.repeater),
     };
     fill_fixed(&mut row.id, device.id);
     fill_fixed(&mut row.display_name, device.display_name);
@@ -539,6 +552,99 @@ pub unsafe extern "C" fn iax_bleptt_status(h: *mut IaxBleMachine, out: *mut IaxB
 /// that does not.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn iax_bleptt_free(h: *mut IaxBleMachine) {
+    if h.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        drop(unsafe { Box::from_raw(h) });
+    }));
+}
+
+// ---------------------------------------------------------------------------
+// Remote keys
+// ---------------------------------------------------------------------------
+
+/// Opaque remote-keys machine for one button. Heap-allocated by
+/// [`iax_bleptt_remote_new`], freed by [`iax_bleptt_remote_free`].
+/// Single-threaded: drive it from one thread.
+pub struct IaxRemoteKeys {
+    inner: RemoteKeysMachine,
+}
+
+fn remote_action_to_ffi(action: Option<RemoteAction>) -> c_int {
+    match action {
+        None => 0,
+        Some(RemoteAction::VolumeUp) => 1,
+        Some(RemoteAction::VolumeDown) => 2,
+        Some(RemoteAction::RepeaterNext) => 3,
+        Some(RemoteAction::RepeaterPrevious) => 4,
+    }
+}
+
+/// Create a remote-keys machine for row `device_index`, with the default
+/// timing. Returns NULL for an index past the end, a row without extra keys, or
+/// a caught panic. Release it with [`iax_bleptt_remote_free`].
+#[unsafe(no_mangle)]
+pub extern "C" fn iax_bleptt_remote_new(device_index: usize) -> *mut IaxRemoteKeys {
+    catch_unwind(AssertUnwindSafe(|| {
+        DEVICES
+            .get(device_index)
+            .and_then(|device| device.remote_keys)
+            .map_or(std::ptr::null_mut(), |keys| {
+                Box::into_raw(Box::new(IaxRemoteKeys {
+                    inner: RemoteKeysMachine::new(keys, RemoteKeysConfig::default()),
+                }))
+            })
+    }))
+    .unwrap_or(std::ptr::null_mut())
+}
+
+/// Feed one report byte at `now_ms` (a monotonic offset from any origin).
+/// Returns 0 for no action, 1 `VolumeUp`, 2 `VolumeDown`, 3 `RepeaterNext`,
+/// 4 `RepeaterPrevious`, [`IAX_ERR_NULL`] for a NULL `h`, or [`IAX_ERR_PANIC`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_bleptt_remote_report(
+    h: *mut IaxRemoteKeys,
+    byte: u8,
+    now_ms: u64,
+) -> c_int {
+    if h.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let machine = unsafe { &mut (*h).inner };
+    catch_unwind(AssertUnwindSafe(|| {
+        remote_action_to_ffi(machine.report(byte, Duration::from_millis(now_ms)))
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// Let time pass to `now_ms`. Returns the same codes as
+/// [`iax_bleptt_remote_report`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_bleptt_remote_tick(h: *mut IaxRemoteKeys, now_ms: u64) -> c_int {
+    if h.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let machine = unsafe { &mut (*h).inner };
+    catch_unwind(AssertUnwindSafe(|| {
+        remote_action_to_ffi(machine.tick(Duration::from_millis(now_ms)))
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// Forget any held key, for when the device goes away. NULL is a no-op.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_bleptt_remote_reset(h: *mut IaxRemoteKeys) {
+    if h.is_null() {
+        return;
+    }
+    let machine = unsafe { &mut (*h).inner };
+    let _ = catch_unwind(AssertUnwindSafe(|| machine.reset()));
+}
+
+/// Free a machine from [`iax_bleptt_remote_new`]. NULL is a no-op.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_bleptt_remote_free(h: *mut IaxRemoteKeys) {
     if h.is_null() {
         return;
     }

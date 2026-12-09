@@ -18,12 +18,14 @@
 
 pub mod devices;
 pub mod machine;
+pub mod remote_keys;
 
 pub use devices::{
     BleButtonDevice, DEVICES, Decode, Decoded, DeviceKind, GattCharacteristic, Liveness, NOTIFY,
-    Uuid128, accepts_gatt, decode, match_advertised_name,
+    RemoteKeys, Uuid128, accepts_gatt, decode, match_advertised_name,
 };
 pub use machine::{
     AdapterState, ButtonMachine, Cmds, Epoch, Intent, LinkEvent, LinkStatus, MachineConfig,
     NotifyBytes, Output, ReleaseReason, SignalBand,
 };
+pub use remote_keys::{RemoteAction, RemoteKeysConfig, RemoteKeysMachine};

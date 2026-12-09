@@ -3,6 +3,7 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarCore
+import AstarStation
 import Combine
 import SwiftUI
 import os
@@ -21,12 +22,14 @@ import os
 /// The app owns a single `CallSession` (au-e00f) — the observable view-model
 /// over the AstarStation poll loop — and shares it with the UI. The menu-bar
 /// status item uses the `MenuBarRainbow` asset (astar-cdab), tinted per state.
-@main
+///
+/// Not `@main`: `AppEntry` starts it, after checking for the offscreen picture
+/// check's arguments.
 struct AstarApp: App {
     #if os(macOS)
         @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     #else
-        @StateObject private var session = CallSession.live()
+        @State private var session = CallSession.live()
     #endif
 
     var body: some Scene {
@@ -55,7 +58,7 @@ struct AstarApp: App {
                 }
         #else
             WindowGroup {
-                ContentView().environmentObject(session)
+                ContentView().environment(session)
             }
         #endif
     }
@@ -87,6 +90,10 @@ struct AstarApp: App {
     @MainActor
     final class AppDelegate: NSObject, NSApplicationDelegate {
         let session = CallSession.live()
+        /// The dial field and the routing behind Connect, made next to the
+        /// session it dials through so a dial can start with the window
+        /// closed. The popover binds to this one instance.
+        lazy var dialer = Dialer(session: session)
         // The cached reflector directory (astar-refl-ship). Constructed here,
         // on the main actor, because it is `@MainActor` — `CallSession.live()`
         // is not, and the dial path holds the directory's `index` value rather
@@ -101,9 +108,9 @@ struct AstarApp: App {
         /// Keeps `session.reflectorIndex` equal to the directory's, so a sync
         /// that replaces the feed also replaces what the dial field resolves
         /// against. Retained here; the subscription is what does the work.
-        private var reflectorIndexSubscription: AnyCancellable?
+        private var reflectorIndexWatch: WatchToken?
         /// Same, for `session.allstarIndex`: node names follow the AllStar directory.
-        private var allstarIndexSubscription: AnyCancellable?
+        private var allstarIndexWatch: WatchToken?
         // The macOS-only serial PTT source (UCI150). Owns the IOKit-linked
         // SerialClient and installs CallSession's serial-free pttSourceTick hook, so
         // AstarCore stays multiplatform. Re-opens on launch if previously enabled.
@@ -120,6 +127,15 @@ struct AstarApp: App {
         /// System sleep/wake observers for `bluetooth`. Retained here; the
         /// subscriptions are what does the work.
         private var powerSubscriptions = Set<AnyCancellable>()
+        /// The extra keys of a button that has them (the Pryme PTT-M600): + / −
+        /// volume, the repeater key, and a no-call PTT press that dials. Made
+        /// the first time the active config's PTT button has extra keys, so
+        /// nobody else gets a HID manager or an Input Monitoring prompt.
+        private(set) var remoteKeys: RemoteKeysController?
+        /// Follows `bluetooth.spec` to attach and detach `remoteKeys`.
+        private var remoteKeysWatch: WatchToken?
+        /// Checks Input Monitoring again when astar becomes active.
+        private var remoteKeysSubscriptions = Set<AnyCancellable>()
         // Reactive audio-device list backed by a CoreAudio hotplug listener, so the
         // pickers never enumerate on view-appear (which froze the Quick-settings
         // reveal) and stay live when a mic/interface is plugged in or removed.
@@ -149,7 +165,7 @@ struct AstarApp: App {
         // accessibility-audit F6) — a sibling of `statusController`, not owned
         // by the popover, so it lives whether or not the window is open (same
         // reasoning as `session.start()` below). Retained via this property;
-        // its Combine subscriptions are what does the actual work.
+        // its watches are what does the actual work.
         private var announcer: AccessibilityAnnouncer?
 
         /// Promote the app out of `LSUIElement` accessory mode when "Show in Dock"
@@ -168,22 +184,33 @@ struct AstarApp: App {
             // to tell 1 from 2 without guessing from which keys happen to exist.
             ConfigVersion.stamp()
             // Hand the dial path the directory's name lookup, and keep handing
-            // it: `$index` republishes on every load and every sync. With no
+            // it: the watch on `index` follows every load and every sync. With no
             // snapshot and no cache this is `.empty`, and dialling is
             // address-only — which is what it was before the directory
             // existed, not a failure (astar-refl-ship).
             session.reflectorIndex = reflectors.index
-            reflectorIndexSubscription = reflectors.$index
-                .sink { [weak session] index in session?.reflectorIndex = index }
+            reflectorIndexWatch = watch(initial: false) { [reflectors] in
+                reflectors.index
+            } onChange: { [weak session] index in
+                session?.reflectorIndex = index
+            }
             session.allstarIndex = allstar.index
-            allstarIndexSubscription = allstar.$index
-                .sink { [weak session] index in session?.allstarIndex = index }
+            allstarIndexWatch = watch(initial: false) { [allstar] in
+                allstar.index
+            } onChange: { [weak session] index in
+                session?.allstarIndex = index
+            }
             observeSystemPower()
+            // Before `setups.attach`, so a launch onto an M600 config attaches
+            // its extra keys too.
+            observeRemoteKeys()
             setups.attach(session: session, serial: serial, bluetooth: bluetooth)
             statusController = StatusItemController(
-                session: session, serial: serial, bluetooth: bluetooth, setups: setups,
-                micAnalyzer: micAnalyzer, deviceMonitor: deviceMonitor, navigation: navigation,
-                reflectors: reflectors, allstar: allstar, vocoders: vocoders)
+                session: session, serial: serial, bluetooth: bluetooth,
+                remoteKeys: makeRemoteKeys(), setups: setups, micAnalyzer: micAnalyzer,
+                deviceMonitor: deviceMonitor, navigation: navigation,
+                reflectors: reflectors, allstar: allstar, vocoders: vocoders,
+                dialer: dialer)
             // Replace SwiftUI's placeholder menu (whose Settings… item opened the
             // empty `Settings { EmptyView() }` scene) with a real one — astar-1f7d.
             MainMenu.install(target: self)
@@ -266,6 +293,8 @@ struct AstarApp: App {
         /// source (on-screen button, Space, serial, VOX) is stopped at once,
         /// before the recording, EchoLink and the packet log wind down.
         func applicationWillTerminate(_ notification: Notification) {
+            // Hand the M600's keys back to macOS.
+            remoteKeys?.detach()
             bluetooth.shutdown()
             session.stopAllTransmit()
             if !session.finishRecordingBeforeQuit(timeout: 3) {
@@ -319,6 +348,55 @@ struct AstarApp: App {
             center.publisher(for: NSWorkspace.didWakeNotification)
                 .sink { [weak self] _ in self?.bluetooth.systemDidWake() }
                 .store(in: &powerSubscriptions)
+        }
+
+        /// Attach the extra keys when the active config's PTT button has them,
+        /// and detach them when the choice moves off it. A config
+        /// change that ends on the same button reports nothing, so its keys
+        /// stay attached throughout.
+        private func observeRemoteKeys() {
+            remoteKeysWatch = watch { [bluetooth] in
+                bluetooth.spec.flatMap { BLEButtonDevices.device(id: $0.deviceID) }
+            } onChange: { [weak self] device in
+                guard let self else { return }
+                if let device, device.remoteKeys != nil {
+                    self.makeRemoteKeys().attach(device: device)
+                } else {
+                    self.remoteKeys?.detach()
+                }
+            }
+            // Coming back from System Settings: Input Monitoring may have changed.
+            NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+                .sink { [weak self] _ in self?.remoteKeys?.refreshAccess() }
+                .store(in: &remoteKeysSubscriptions)
+        }
+
+        private func makeRemoteKeys() -> RemoteKeysController {
+            if let remoteKeys { return remoteKeys }
+            let session = self.session
+            let dialer = self.dialer
+            let cycler = RepeaterCycler(
+                favorites: { session.directoryFavorites() },
+                isAvailable: { dialer.isAvailable($0) })
+            // Prompts play on astar's own speaker (the output device the
+            // config chose), never the Mac's default unless that is the choice.
+            let speaker = OutputDeviceSpeaker(outputDeviceUID: {
+                OutputDeviceSpeaker.uid(
+                    forOutputNamed: UserDefaultsAudioSettingsStore().load().output)
+            })
+            let controller = RemoteKeysController(
+                session: session, dialer: dialer, cycler: cycler, speaker: speaker,
+                reader: IOHIDRemoteKeysReader(), ticker: DispatchBluetoothPTTTicker(),
+                clockMS: BluetoothPTTController.monotonicMS,
+                saveOutputGain: { gain in
+                    // Saved where the Quick settings volume slider saves it.
+                    let store = UserDefaultsAudioSettingsStore()
+                    var settings = store.load()
+                    settings.outputGain = gain
+                    store.save(settings)
+                })
+            remoteKeys = controller
+            return controller
         }
     }
 

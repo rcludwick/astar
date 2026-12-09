@@ -60,6 +60,10 @@ use crate::config::{NodeFileConfig, state_file_parent_problem};
 ///
 /// `[packet_log]` is live because nothing starts from it at boot: a capture
 /// starts at a press, and a save stops any capture that's running.
+///
+/// `portal.auth` is live because the station reads the sign-in method at each
+/// mint and nothing else holds it; the rest of `[portal]` (the account) is
+/// read once at startup.
 pub const LIVE_PREFIXES: &[&str] = &[
     "bridge.",
     "parrot.",
@@ -68,6 +72,7 @@ pub const LIVE_PREFIXES: &[&str] = &[
     "m17.enabled",
     "m17.reflectors",
     "packet_log.",
+    "portal.auth",
 ];
 
 /// The event names `[announce.events]` understands.
@@ -324,6 +329,11 @@ fn rule(segments: &[&str]) -> Option<Rule> {
         ["portal"] => Table,
         ["portal", "user" | "node"] => NonEmptyStr { nullable: false },
         ["portal", "credential_env"] => Str { nullable: true },
+        ["portal", "auth"] => Pick {
+            options: &["appauth-first", "wt-first", "appauth-only", "wt-only"],
+            nullable: true,
+            exact_case: true,
+        },
 
         ["links", _] => Table,
         ["links", _, "shape"] => LinkShape,
@@ -1120,6 +1130,7 @@ impl RedactedConfig {
             put(&mut m, "portal.user", p.user.as_str());
             put(&mut m, "portal.node", p.node.as_str());
             put(&mut m, "portal.credential_env", p.credential_env.as_str());
+            put(&mut m, "portal.auth", p.auth.as_str());
         }
         for (node, link) in &cfg.links {
             m.insert(
@@ -1654,6 +1665,7 @@ mod tests {
             "audio",
             "audio.input",
             "audio.output",
+            "portal.auth",
         ];
         const RESTART: &[&str] = &[
             "codec_policy",
@@ -1986,6 +1998,14 @@ mod tests {
             "announce.id_mode",
             json!("voice"),
             "announce.id_mode: unknown value \"voice\" (expected \"off\", \"cw\", or \"tts\")",
+        );
+        for m in ["appauth-first", "wt-first", "appauth-only", "wt-only"] {
+            ok("portal.auth", json!(m));
+        }
+        bad(
+            "portal.auth",
+            json!("appauth"),
+            "portal.auth: unknown value \"appauth\" (expected \"appauth-first\", \"wt-first\", \"appauth-only\", or \"wt-only\")",
         );
         ok("announce.events.answered.destination", json!("to_monitor"));
         bad(
@@ -2497,6 +2517,7 @@ mod tests {
                 true,
             ),
             ("portal.user", R, json!("N0CALL"), json!(1), STR, false),
+            ("portal.auth", L, json!("wt-only"), json!(1), STR, true),
             ("portal.node", R, json!("12345"), json!(12345), STR, false),
             (
                 "portal.credential_env",
@@ -2541,7 +2562,7 @@ mod tests {
                 true,
             ),
         ];
-        assert_eq!(rows.len(), 64, "one row per contract path");
+        assert_eq!(rows.len(), 65, "one row per contract path");
         for (p, t, good, wrong, ty, nullable) in &rows {
             let err = |message: String| {
                 Err(FieldError {
@@ -3147,6 +3168,21 @@ enabled = false
     }
 
     #[test]
+    fn portal_auth_is_written_in_place_and_removed_by_null() {
+        let text = "# my node\n[portal]\nuser = \"N0CALL\"  # me\nnode = \"12345\"\n";
+        let out = apply_patch(text, &patch(&[("portal.auth", json!("wt-only"))])).unwrap();
+        assert_eq!(
+            out,
+            "# my node\n[portal]\nuser = \"N0CALL\"  # me\nnode = \"12345\"\nauth = \"wt-only\"\n"
+        );
+        let back = apply_patch(&out, &patch(&[("portal.auth", Value::Null)])).unwrap();
+        assert_eq!(back, text);
+        let changed = apply_patch(&out, &patch(&[("portal.auth", json!("appauth-only"))])).unwrap();
+        assert!(changed.contains("auth = \"appauth-only\""), "{changed}");
+        assert!(changed.contains("user = \"N0CALL\"  # me"), "{changed}");
+    }
+
+    #[test]
     fn an_empty_patch_round_trips_the_template_and_the_example_byte_for_byte() {
         assert_eq!(
             apply_patch(NODE_TOML_TEMPLATE, &BTreeMap::new()).unwrap(),
@@ -3542,7 +3578,8 @@ enabled = false
                 "audio.output",
                 "m17.enabled",
                 "m17.reflectors",
-                "packet_log."
+                "packet_log.",
+                "portal.auth"
             ]
         );
     }

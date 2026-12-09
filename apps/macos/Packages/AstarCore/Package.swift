@@ -5,25 +5,25 @@
 //
 // AstarCore — astar's testable logic layer (no SwiftUI). Holds the CallSession
 // view-model that wraps the AstarStation binding behind a poll loop. Depends on
-// the engine's own Swift binding at bindings/swift; the SwiftUI app depends on
+// the engine's own Swift binding at bindings/astar-station; the SwiftUI app depends on
 // AstarCore.
 import PackageDescription
 
 let package = Package(
     name: "AstarCore",
-    platforms: [.macOS(.v13), .iOS(.v16)],
+    platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
         .library(name: "AstarCore", targets: ["AstarCore"]),
     ],
     dependencies: [
         // The engine's Swift binding. Its package identity is the directory
-        // name ("swift"), so products must be named with `package:`.
-        .package(path: "../../../../bindings/swift"),
+        // name ("astar-station"), so products must be named with `package:`.
+        .package(path: "../../../../bindings/astar-station"),
     ],
     targets: [
         .target(
             name: "AstarCore",
-            dependencies: [.product(name: "AstarStation", package: "swift")]
+            dependencies: [.product(name: "AstarStation", package: "astar-station")]
         ),
         .testTarget(
             name: "AstarCoreTests",

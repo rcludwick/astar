@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
-import Combine
 import Foundation
+import Observation
 
 /// One collapsible section of the Settings pane, top to bottom.
 ///
@@ -50,7 +50,7 @@ public enum SettingsSectionID: String, CaseIterable, Hashable, Sendable {
         }
     }
 
-    /// The SF Symbol beside the title. Every one exists on macOS 13.
+    /// The SF Symbol beside the title. Every one exists on macOS 14.
     public var systemImage: String {
         switch self {
         case .operatorIdentity: return "person.crop.circle"
@@ -114,12 +114,13 @@ public enum SettingsAnchor: Hashable, Sendable {
 /// whether anything is still folded. Each section still has its own
 /// preferences key, so the state on disk is the same either way.
 @MainActor
-public final class SettingsDisclosure: ObservableObject {
-    @Published public private(set) var expanded: Set<SettingsSectionID>
+@Observable
+public final class SettingsDisclosure {
+    public private(set) var expanded: Set<SettingsSectionID>
 
     private let defaults: UserDefaults
 
-    public init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults = ProcessStorage.defaults) {
         self.defaults = defaults
         expanded = Set(
             SettingsSectionID.allCases.filter { id in
