@@ -79,7 +79,15 @@
         func cancelDTMF() throws {}
         func setSpectrumDecay(dbPerSecond: Float) throws {}
         func disconnect() throws {}
-        func testMintToken() throws {}
+        func testSignIn(_ mode: PortalAuth) throws -> SignInTestOutcome {
+            try null.testSignIn(mode)
+        }
+        func testDMRLogin(
+            system: String, host: String, port: UInt16, radioID: UInt32, password: String
+        ) throws -> DMRLoginOutcome {
+            try null.testDMRLogin(
+                system: system, host: host, port: port, radioID: radioID, password: password)
+        }
         func connectM17(host: String, port: UInt16, module: Character, callsign: String) throws {}
         func m17Disconnect() throws {}
         func setCodecDirs(_ dirs: [String]) throws {}

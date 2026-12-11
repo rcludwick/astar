@@ -17,11 +17,12 @@ use zeroize::Zeroize;
 
 use astar_station::LinkMode;
 use astar_station::{
-    AnswerPolicy, CallMode, CallStatus, CodecPolicy, DtmfMode, ForcedReason, HeardEntry,
-    InboundConfig, IncomingAuthPolicy, IncomingCallPolicy, Layout, MIN_PACKET_LOG_BYTES,
-    MonitorState, NodeConfig, OperatingMode, PacketLogConfig, PortalAuth, PortalCredentials,
-    PttSnapshot, PttSource, RecordRequest, RegisterConfig, Station, StationConfig, StationError,
-    StationEvent, VocoderEnrolment, VocoderTrust, VoiceFormat, WgConfigError, WgLinkConfig,
+    AnswerPolicy, Asl3Error, CallMode, CallStatus, CodecPolicy, DmrLoginOutcome, DtmfMode,
+    ForcedReason, HeardEntry, InboundConfig, IncomingAuthPolicy, IncomingCallPolicy, Layout,
+    MIN_PACKET_LOG_BYTES, MonitorState, NodeConfig, OperatingMode, PacketLogConfig, PortalAuth,
+    PortalCredentials, PttSnapshot, PttSource, RecordRequest, RegisterConfig, Station,
+    StationConfig, StationError, StationEvent, VocoderEnrolment, VocoderTrust, VoiceFormat,
+    WgConfigError, WgLinkConfig,
 };
 
 // ---------------------------------------------------------------------------
@@ -1211,6 +1212,68 @@ pub unsafe extern "C" fn iax_station_mint_token(st: *mut IaxStation) -> c_int {
     let station = unsafe { &*st };
     catch_unwind(AssertUnwindSafe(|| {
         result_code(station, station.inner.test_mint_token())
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// [`iax_station_test_sign_in`]: signed in.
+pub const IAX_SIGN_IN_OK: c_int = 0;
+/// [`iax_station_test_sign_in`]: the callsign or password was refused.
+pub const IAX_SIGN_IN_REFUSED: c_int = 1;
+/// [`iax_station_test_sign_in`]: the service answered and did not refuse the
+/// login, but gave no token a call could use.
+pub const IAX_SIGN_IN_NO_TOKEN: c_int = 2;
+/// [`iax_station_test_sign_in`]: too many requests; wait and try again.
+pub const IAX_SIGN_IN_RATE_LIMITED: c_int = 3;
+/// [`iax_station_test_sign_in`]: the service could not be reached, or answered
+/// with an error status or something that was not its own reply.
+pub const IAX_SIGN_IN_UNREACHABLE: c_int = 4;
+
+/// The `IAX_SIGN_IN_*` code for a sign-in that failed with `e`.
+fn sign_in_code(e: &Asl3Error) -> c_int {
+    match e {
+        Asl3Error::Login => IAX_SIGN_IN_REFUSED,
+        Asl3Error::TokenNotFound | Asl3Error::NoToken(_) => IAX_SIGN_IN_NO_TOKEN,
+        Asl3Error::RateLimited => IAX_SIGN_IN_RATE_LIMITED,
+        Asl3Error::Http(_) | Asl3Error::Dns(_) | Asl3Error::NoRecords { .. } => {
+            IAX_SIGN_IN_UNREACHABLE
+        }
+    }
+}
+
+/// Test one `AllStarLink` sign-in method WITHOUT placing a call: sign in by
+/// `mode` (one of the `IAX_PORTAL_AUTH_*` values) with the portal credentials
+/// given in [`IaxConfig`], then discard the token.
+/// [`IAX_PORTAL_AUTH_WT_ONLY`] and [`IAX_PORTAL_AUTH_APPAUTH_ONLY`] contact
+/// that one service and no other. The method the station's own calls use
+/// ([`iax_station_set_portal_auth`]) is neither read nor changed.
+///
+/// Returns an outcome, one of the `IAX_SIGN_IN_*` values (all >= 0), or a
+/// negative code when nothing was tested: [`IAX_ERR_PORTAL`] when the station
+/// has no portal credentials, [`IAX_ERR_INVALID`] for an unknown `mode`,
+/// [`IAX_ERR_NULL`] or [`IAX_ERR_PANIC`].
+///
+/// NOTE: this performs blocking network I/O (HTTPS); call it off any UI
+/// thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_station_test_sign_in(st: *mut IaxStation, mode: c_int) -> c_int {
+    if st.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let station = unsafe { &*st };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(mode) = portal_auth_from_c(mode) else {
+            return IAX_ERR_INVALID;
+        };
+        match station.inner.test_sign_in(mode) {
+            Ok(()) => IAX_SIGN_IN_OK,
+            // Without credentials the error is the same `TokenNotFound` a
+            // portal can answer with, and nothing was tested.
+            Err(StationError::Portal(e)) if station.inner.has_portal_credentials() => {
+                sign_in_code(&e)
+            }
+            Err(e) => station.fail(&e),
+        }
     }))
     .unwrap_or(IAX_ERR_PANIC)
 }
@@ -6304,6 +6367,91 @@ pub unsafe extern "C" fn iax_station_connect_dmr(
     .unwrap_or(IAX_ERR_PANIC)
 }
 
+/// [`iax_station_test_dmr_login`]: the password is right.
+pub const IAX_DMR_LOGIN_ACCEPTED: c_int = 0;
+/// [`iax_station_test_dmr_login`]: the server refused the radio ID before
+/// asking for a password.
+pub const IAX_DMR_LOGIN_ID_REFUSED: c_int = 1;
+/// [`iax_station_test_dmr_login`]: the server refused the password.
+pub const IAX_DMR_LOGIN_PASSWORD_REFUSED: c_int = 2;
+/// [`iax_station_test_dmr_login`]: the server never answered.
+pub const IAX_DMR_LOGIN_NO_ANSWER: c_int = 3;
+/// [`iax_station_test_dmr_login`]: the server said it is closing.
+pub const IAX_DMR_LOGIN_CLOSED: c_int = 4;
+/// [`iax_station_test_dmr_login`]: the host name did not resolve, or this
+/// machine could not send to it.
+pub const IAX_DMR_LOGIN_UNREACHABLE: c_int = 5;
+
+/// The `IAX_DMR_LOGIN_*` code for `outcome`.
+fn dmr_login_code(outcome: DmrLoginOutcome) -> c_int {
+    match outcome {
+        DmrLoginOutcome::Accepted => IAX_DMR_LOGIN_ACCEPTED,
+        DmrLoginOutcome::IdRefused => IAX_DMR_LOGIN_ID_REFUSED,
+        DmrLoginOutcome::PasswordRefused => IAX_DMR_LOGIN_PASSWORD_REFUSED,
+        DmrLoginOutcome::NoAnswer => IAX_DMR_LOGIN_NO_ANSWER,
+        DmrLoginOutcome::Closed => IAX_DMR_LOGIN_CLOSED,
+        DmrLoginOutcome::Unreachable => IAX_DMR_LOGIN_UNREACHABLE,
+    }
+}
+
+/// Test a DMR password WITHOUT linking: log in to the server at `host:port` as
+/// `radio_id`, and leave as soon as it has accepted or refused the password.
+/// The station is never linked there. Opens no audio and no vocoder, so it
+/// works with no dongle attached.
+///
+/// `system`, `host`, `port`, `radio_id` and `password` are as in
+/// [`iax_station_connect_dmr`], and refused for the same reasons, BrandMeister
+/// included. `password` is copied for the length of this call and stored
+/// nowhere; the caller's own buffer is the caller's to scrub.
+///
+/// Returns an outcome, one of the `IAX_DMR_LOGIN_*` values (all >= 0), or a
+/// negative code when nothing was tested: [`IAX_ERR_DMR`] for an argument
+/// refused or a library built without DMR, [`IAX_ERR_ALREADY_CONNECTED`] while
+/// any call or link is live (one that has ended doesn't count, disconnected or
+/// not), [`IAX_ERR_NULL`] / [`IAX_ERR_UTF8`] for a bad string, or
+/// [`IAX_ERR_PANIC`].
+///
+/// NOTE: this blocks for a name lookup and then up to 8 seconds when the
+/// server does not answer. Call it off any UI thread. A call started meanwhile
+/// is not refused; the caller keeps the two apart.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_station_test_dmr_login(
+    st: *mut IaxStation,
+    system: *const c_char,
+    host: *const c_char,
+    port: u16,
+    radio_id: u32,
+    password: *const c_char,
+) -> c_int {
+    if st.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let station = unsafe { &*st };
+    catch_unwind(AssertUnwindSafe(|| {
+        let system = match unsafe { req_str(system) } {
+            Ok(s) => s,
+            Err(c) => return c,
+        };
+        let host = match unsafe { req_str(host) } {
+            Ok(s) => s,
+            Err(c) => return c,
+        };
+        // Owned from here, and moved into the test, where its life ends.
+        let password = match unsafe { req_str(password) } {
+            Ok(s) => s.to_string(),
+            Err(c) => return c,
+        };
+        match station
+            .inner
+            .test_dmr_login(system, host, port, radio_id, password)
+        {
+            Ok(outcome) => dmr_login_code(outcome),
+            Err(e) => station.fail(&e),
+        }
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
 /// Disconnect the live DMR link, if any. Idempotent — a no-op while idle.
 /// Returns [`IAX_OK`], [`IAX_ERR_NULL`], or [`IAX_ERR_PANIC`].
 #[unsafe(no_mangle)]
@@ -8155,5 +8303,214 @@ mod monitor_ffi_tests {
             unsafe { iax_station_monitor_state(null, std::ptr::null_mut(), 0) },
             IAX_ERR_NULL
         );
+    }
+}
+
+#[cfg(test)]
+mod settings_test_tests {
+    //! `iax_station_test_sign_in` and `iax_station_test_dmr_login`: what they
+    //! refuse, and which code each outcome crosses as. The portal and the DMR
+    //! master are stubs on 127.0.0.1.
+    use super::*;
+    use astar_http::Response;
+    use astar_http::testing::serve;
+    use std::ptr;
+
+    const PASSWORD: &str = "passw0rd";
+
+    /// A handle on a hardware-free station whose portal, when there is one, is
+    /// the stub at `base`. No node is configured, as in the app.
+    fn station(base: Option<String>) -> *mut IaxStation {
+        station_with_node(base, "")
+    }
+
+    fn station_with_node(base: Option<String>, node: &str) -> *mut IaxStation {
+        let cfg = StationConfig {
+            portal: base.as_ref().map(|_| PortalCredentials {
+                user: "N0CALL".into(),
+                password: PASSWORD.into(),
+                node: node.into(),
+            }),
+            portal_base: base,
+            ..StationConfig::default()
+        };
+        let inner = Station::with_backend_factory(
+            cfg,
+            Box::new(|| Box::new(astar_audio::NullBackend::new())),
+        );
+        Box::into_raw(Box::new(IaxStation::wrap(inner)))
+    }
+
+    /// Sign in by `mode` against a portal that gives every request this answer.
+    fn sign_in(mode: c_int, status: u16, body: &'static str) -> c_int {
+        let stub = serve(move |_| Response::text(status, body));
+        let st = station(Some(stub.url()));
+        let rc = unsafe { iax_station_test_sign_in(st, mode) };
+        unsafe { iax_station_free(st) };
+        rc
+    }
+
+    fn dmr_login(st: *mut IaxStation, system: &CStr, port: u16, id: u32, password: &CStr) -> c_int {
+        unsafe {
+            iax_station_test_dmr_login(
+                st,
+                system.as_ptr(),
+                c"127.0.0.1".as_ptr(),
+                port,
+                id,
+                password.as_ptr(),
+            )
+        }
+    }
+
+    #[test]
+    fn the_outcome_codes_are_the_published_ones() {
+        assert_eq!(
+            [
+                IAX_SIGN_IN_OK,
+                IAX_SIGN_IN_REFUSED,
+                IAX_SIGN_IN_NO_TOKEN,
+                IAX_SIGN_IN_RATE_LIMITED,
+                IAX_SIGN_IN_UNREACHABLE,
+            ],
+            [0, 1, 2, 3, 4]
+        );
+        for (outcome, code) in [
+            (DmrLoginOutcome::Accepted, 0),
+            (DmrLoginOutcome::IdRefused, 1),
+            (DmrLoginOutcome::PasswordRefused, 2),
+            (DmrLoginOutcome::NoAnswer, 3),
+            (DmrLoginOutcome::Closed, 4),
+            (DmrLoginOutcome::Unreachable, 5),
+        ] {
+            assert_eq!(dmr_login_code(outcome), code, "{outcome:?}");
+        }
+    }
+
+    #[test]
+    fn each_sign_in_outcome_crosses_as_its_own_code() {
+        let (app, wt) = (IAX_PORTAL_AUTH_APPAUTH_ONLY, IAX_PORTAL_AUTH_WT_ONLY);
+        assert_eq!(
+            sign_in(app, 200, r#"{"status":true,"auth-token":"tok"}"#),
+            IAX_SIGN_IN_OK
+        );
+        assert_eq!(
+            sign_in(app, 200, r#"{"status":false,"auth-token":null}"#),
+            IAX_SIGN_IN_REFUSED
+        );
+        assert_eq!(sign_in(app, 429, "{}"), IAX_SIGN_IN_RATE_LIMITED);
+        assert_eq!(sign_in(app, 503, "down"), IAX_SIGN_IN_UNREACHABLE);
+        assert_eq!(
+            sign_in(
+                wt,
+                200,
+                r#"{"status":"OK","auth":1,"token":"t","msg":"ok"}"#
+            ),
+            IAX_SIGN_IN_OK
+        );
+        // Both services signing the account in and giving no token.
+        assert_eq!(
+            sign_in(app, 200, r#"{"status":true,"auth-token":null}"#),
+            IAX_SIGN_IN_NO_TOKEN
+        );
+        assert_eq!(
+            sign_in(wt, 200, r#"{"status":"OK","auth":1,"token":"","msg":"ok"}"#),
+            IAX_SIGN_IN_NO_TOKEN
+        );
+        assert_eq!(sign_in(wt, 503, "down"), IAX_SIGN_IN_UNREACHABLE);
+        // With a node set, the fallback page that holds no token.
+        let stub = serve(|rq| {
+            if rq.target.starts_with("/login.php") {
+                Response::text(200, "ok")
+                    .header("Set-Cookie", "PHPSESSID=stub123; path=/")
+                    .header("Set-Cookie", "allstar_token=jwt-abc; path=/")
+            } else if rq.target.starts_with("/api/") {
+                Response::text(404, "not found")
+            } else {
+                Response::text(200, "Node not found")
+            }
+        });
+        let st = station_with_node(Some(stub.url()), "1999");
+        assert_eq!(
+            unsafe { iax_station_test_sign_in(st, wt) },
+            IAX_SIGN_IN_NO_TOKEN
+        );
+        unsafe { iax_station_free(st) };
+    }
+
+    #[test]
+    fn a_sign_in_test_refuses_null_an_unknown_mode_and_missing_credentials() {
+        assert_eq!(
+            unsafe { iax_station_test_sign_in(ptr::null_mut(), IAX_PORTAL_AUTH_WT_ONLY) },
+            IAX_ERR_NULL
+        );
+        let st = station(None);
+        for bad in [-1, 4, 99] {
+            assert_eq!(
+                unsafe { iax_station_test_sign_in(st, bad) },
+                IAX_ERR_INVALID
+            );
+        }
+        for mode in 0..=3 {
+            assert_eq!(
+                unsafe { iax_station_test_sign_in(st, mode) },
+                IAX_ERR_PORTAL,
+                "no credentials is an error, never the no-token outcome"
+            );
+        }
+        unsafe { iax_station_free(st) };
+    }
+
+    #[test]
+    fn a_dmr_login_test_refuses_null_and_what_a_connect_refuses() {
+        let st = station(None);
+        let (tgif, host, pass) = (c"tgif".as_ptr(), c"127.0.0.1".as_ptr(), c"p".as_ptr());
+        for (s, system, host, password) in [
+            (ptr::null_mut(), tgif, host, pass),
+            (st, ptr::null(), host, pass),
+            (st, tgif, ptr::null(), pass),
+            (st, tgif, host, ptr::null()),
+        ] {
+            assert_eq!(
+                unsafe { iax_station_test_dmr_login(s, system, host, 9, 1, password) },
+                IAX_ERR_NULL
+            );
+        }
+        for (system, id, password) in [
+            (c"", 3_153_591, c"passw0rd"),
+            (c"brandmeister", 3_153_591, c"passw0rd"),
+            (c"tgif", 0, c"passw0rd"),
+            (c"tgif", 3_153_591, c""),
+        ] {
+            assert_eq!(dmr_login(st, system, 9, id, password), IAX_ERR_DMR);
+            let detail = unsafe { &*st }.last_error.lock().expect("detail").clone();
+            assert_ne!(detail, "");
+            assert!(!detail.contains(PASSWORD), "{detail}");
+        }
+        unsafe { iax_station_free(st) };
+    }
+
+    #[cfg(feature = "dmr")]
+    #[test]
+    fn a_dmr_login_test_reports_what_the_master_said() {
+        let master =
+            astar_dmr::Master::bind("127.0.0.1:0".parse().expect("addr"), PASSWORD).expect("bind");
+        let port = master.local_addr().port();
+        let _running = master.run();
+        let st = station(None);
+        assert_eq!(
+            dmr_login(st, c"tgif", port, 3_153_591, c"passw0rd"),
+            IAX_DMR_LOGIN_ACCEPTED
+        );
+        assert_eq!(
+            dmr_login(st, c"tgif", port, 3_153_591, c"wrong"),
+            IAX_DMR_LOGIN_PASSWORD_REFUSED
+        );
+        // Nothing can be sent to port 0.
+        assert_eq!(
+            dmr_login(st, c"tgif", 0, 3_153_591, c"passw0rd"),
+            IAX_DMR_LOGIN_UNREACHABLE
+        );
+        unsafe { iax_station_free(st) };
     }
 }

@@ -448,6 +448,33 @@
 #define IAX_PTT_FORCED_TX_TIMEOUT 2
 
 /**
+ * [`iax_station_test_sign_in`]: signed in.
+ */
+#define IAX_SIGN_IN_OK 0
+
+/**
+ * [`iax_station_test_sign_in`]: the callsign or password was refused.
+ */
+#define IAX_SIGN_IN_REFUSED 1
+
+/**
+ * [`iax_station_test_sign_in`]: the service answered and did not refuse the
+ * login, but gave no token a call could use.
+ */
+#define IAX_SIGN_IN_NO_TOKEN 2
+
+/**
+ * [`iax_station_test_sign_in`]: too many requests; wait and try again.
+ */
+#define IAX_SIGN_IN_RATE_LIMITED 3
+
+/**
+ * [`iax_station_test_sign_in`]: the service could not be reached, or answered
+ * with an error status or something that was not its own reply.
+ */
+#define IAX_SIGN_IN_UNREACHABLE 4
+
+/**
  * [`iax_station_monitor_state`]: no monitor device chosen, or no call's
  * output open.
  */
@@ -463,6 +490,38 @@
  * the reason is written to the caller's buffer.
  */
 #define IAX_MONITOR_UNAVAILABLE 2
+
+/**
+ * [`iax_station_test_dmr_login`]: the password is right.
+ */
+#define IAX_DMR_LOGIN_ACCEPTED 0
+
+/**
+ * [`iax_station_test_dmr_login`]: the server refused the radio ID before
+ * asking for a password.
+ */
+#define IAX_DMR_LOGIN_ID_REFUSED 1
+
+/**
+ * [`iax_station_test_dmr_login`]: the server refused the password.
+ */
+#define IAX_DMR_LOGIN_PASSWORD_REFUSED 2
+
+/**
+ * [`iax_station_test_dmr_login`]: the server never answered.
+ */
+#define IAX_DMR_LOGIN_NO_ANSWER 3
+
+/**
+ * [`iax_station_test_dmr_login`]: the server said it is closing.
+ */
+#define IAX_DMR_LOGIN_CLOSED 4
+
+/**
+ * [`iax_station_test_dmr_login`]: the host name did not resolve, or this
+ * machine could not send to it.
+ */
+#define IAX_DMR_LOGIN_UNREACHABLE 5
 
 /**
  * Top-level operating mode. Mirrors `astar_station::OperatingMode`.
@@ -1665,6 +1724,24 @@ int iax_station_connect_wt_addr(IaxStation *st, const char *dest_node, const cha
  * any UI thread.
  */
 int iax_station_mint_token(IaxStation *st);
+
+/**
+ * Test one `AllStarLink` sign-in method WITHOUT placing a call: sign in by
+ * `mode` (one of the `IAX_PORTAL_AUTH_*` values) with the portal credentials
+ * given in [`IaxConfig`], then discard the token.
+ * [`IAX_PORTAL_AUTH_WT_ONLY`] and [`IAX_PORTAL_AUTH_APPAUTH_ONLY`] contact
+ * that one service and no other. The method the station's own calls use
+ * ([`iax_station_set_portal_auth`]) is neither read nor changed.
+ *
+ * Returns an outcome, one of the `IAX_SIGN_IN_*` values (all >= 0), or a
+ * negative code when nothing was tested: [`IAX_ERR_PORTAL`] when the station
+ * has no portal credentials, [`IAX_ERR_INVALID`] for an unknown `mode`,
+ * [`IAX_ERR_NULL`] or [`IAX_ERR_PANIC`].
+ *
+ * NOTE: this performs blocking network I/O (HTTPS); call it off any UI
+ * thread.
+ */
+int iax_station_test_sign_in(IaxStation *st, int mode);
 
 /**
  * Tear down any active call. Idempotent (no-op while idle). Returns
@@ -3222,6 +3299,35 @@ int iax_station_connect_dmr(IaxStation *st,
                             uint32_t talkgroup,
                             uint8_t timeslot,
                             const char *password);
+
+/**
+ * Test a DMR password WITHOUT linking: log in to the server at `host:port` as
+ * `radio_id`, and leave as soon as it has accepted or refused the password.
+ * The station is never linked there. Opens no audio and no vocoder, so it
+ * works with no dongle attached.
+ *
+ * `system`, `host`, `port`, `radio_id` and `password` are as in
+ * [`iax_station_connect_dmr`], and refused for the same reasons, BrandMeister
+ * included. `password` is copied for the length of this call and stored
+ * nowhere; the caller's own buffer is the caller's to scrub.
+ *
+ * Returns an outcome, one of the `IAX_DMR_LOGIN_*` values (all >= 0), or a
+ * negative code when nothing was tested: [`IAX_ERR_DMR`] for an argument
+ * refused or a library built without DMR, [`IAX_ERR_ALREADY_CONNECTED`] while
+ * any call or link is live (one that has ended doesn't count, disconnected or
+ * not), [`IAX_ERR_NULL`] / [`IAX_ERR_UTF8`] for a bad string, or
+ * [`IAX_ERR_PANIC`].
+ *
+ * NOTE: this blocks for a name lookup and then up to 8 seconds when the
+ * server does not answer. Call it off any UI thread. A call started meanwhile
+ * is not refused; the caller keeps the two apart.
+ */
+int iax_station_test_dmr_login(IaxStation *st,
+                               const char *system,
+                               const char *host,
+                               uint16_t port,
+                               uint32_t radio_id,
+                               const char *password);
 
 /**
  * Disconnect the live DMR link, if any. Idempotent — a no-op while idle.

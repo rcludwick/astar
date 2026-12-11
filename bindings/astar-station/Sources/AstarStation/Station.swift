@@ -1682,6 +1682,40 @@ public enum PortalAuth: Int32, CaseIterable, Sendable {
     }
 }
 
+/// What ``Station/testSignIn(_:)`` found. Raw values are the `IAX_SIGN_IN_*`
+/// constants.
+public enum SignInTestOutcome: Int32, CaseIterable, Sendable {
+    /// Signed in.
+    case ok = 0
+    /// The callsign or password was refused.
+    case refused = 1
+    /// The service answered and did not refuse the login, but gave no token a
+    /// call could use.
+    case noToken = 2
+    /// Too many requests; wait and try again.
+    case rateLimited = 3
+    /// The service could not be reached, or answered with an error status or
+    /// something that was not its own reply.
+    case unreachable = 4
+}
+
+/// What ``Station/testDMRLogin(system:host:port:radioID:password:)`` found.
+/// Raw values are the `IAX_DMR_LOGIN_*` constants.
+public enum DMRLoginOutcome: Int32, CaseIterable, Sendable {
+    /// The password is right.
+    case accepted = 0
+    /// The server refused the radio ID before asking for a password.
+    case idRefused = 1
+    /// The server refused the password.
+    case passwordRefused = 2
+    /// The server never answered.
+    case noAnswer = 3
+    /// The server said it is closing.
+    case closed = 4
+    /// The host name did not resolve, or this machine could not send to it.
+    case unreachable = 5
+}
+
 /// Node-mode configuration for `Station.setNodeConfig(_:)`.
 ///
 /// Secret-free by construction: there is deliberately no password field. The
@@ -1933,6 +1967,20 @@ public final class Station {
     /// any UI thread.
     public func testMintToken() throws {
         try check(iax_station_mint_token(handle))
+    }
+
+    /// Test one AllStarLink sign-in method without placing a call: sign in by
+    /// `mode` with the portal credentials given at init, then discard the
+    /// token. `.wtOnly` and `.appAuthOnly` contact that one service and no
+    /// other. The method the station's own calls use is not changed.
+    ///
+    /// A refused or failed sign-in is an outcome. This throws only when nothing
+    /// was tested: `StationError` with `IAX_ERR_PORTAL` when the station has no
+    /// portal credentials.
+    ///
+    /// NOTE: performs blocking network I/O (HTTPS); call it off any UI thread.
+    public func testSignIn(_ mode: PortalAuth) throws -> SignInTestOutcome {
+        try outcome(iax_station_test_sign_in(handle, mode.rawValue))
     }
 
     /// Tear down any active call. Idempotent (no-op while idle).
@@ -3200,6 +3248,41 @@ public final class Station {
         )
     }
 
+    /// Test a DMR password without linking: log in to the server as `radioID`,
+    /// and leave as soon as it has accepted or refused the password. Opens no
+    /// audio and no vocoder, so it works with no dongle attached.
+    ///
+    /// The arguments are as in ``connectDMR(system:host:port:radioID:callsign:talkgroup:timeslot:password:)``
+    /// and are refused for the same reasons, BrandMeister included. The
+    /// `password` argument is NOT retained by this binding or by the engine.
+    ///
+    /// Any answer, and the lack of one, is an outcome. This throws only when
+    /// nothing was tested: `IAX_ERR_DMR` for a refused argument, and
+    /// `IAX_ERR_ALREADY_CONNECTED` while any call or link is live. One that has
+    /// ended doesn't count, disconnected or not.
+    ///
+    /// NOTE: this blocks for a name lookup and then up to 8 seconds when the
+    /// server does not answer. Do not call it on the main thread. A call
+    /// started meanwhile is not refused; the caller keeps the two apart.
+    public func testDMRLogin(
+        system: String,
+        host: String,
+        port: UInt16,
+        radioID: UInt32,
+        password: String
+    ) throws -> DMRLoginOutcome {
+        try outcome(
+            system.withCString { systemPtr in
+                host.withCString { hostPtr in
+                    password.withCString { passwordPtr in
+                        iax_station_test_dmr_login(
+                            handle, systemPtr, hostPtr, port, radioID, passwordPtr)
+                    }
+                }
+            }
+        )
+    }
+
     /// Disconnect the live DMR link, if any. Idempotent — a no-op while idle.
     public func dmrDisconnect() throws {
         try check(iax_station_dmr_disconnect(handle))
@@ -3750,6 +3833,17 @@ public final class Station {
             throw StationError.from(code, detail: lastErrorDetail())
         }
         return code
+    }
+
+    /// The outcome a test function's non-negative code names. A negative code
+    /// throws, and so does one this binding has no case for (a library newer
+    /// than it), as `IAX_ERR_PANIC`.
+    private func outcome<T: RawRepresentable>(_ code: Int32) throws -> T
+    where T.RawValue == Int32 {
+        guard let outcome = T(rawValue: try check(code)) else {
+            throw StationError.from(-1, detail: "unknown test outcome \(code)")
+        }
+        return outcome
     }
 
     /// The station's detail text for the most recent failure. Best-effort:

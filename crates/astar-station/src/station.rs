@@ -1380,6 +1380,12 @@ impl Station {
     /// `CALLING_NAME` server-side and clears tokenless calls ~1 s after
     /// answer). NOTE: performs blocking network I/O (HTTPS).
     pub fn mint_caller_name(&self) -> Result<String, StationError> {
+        self.mint_caller_name_by(self.portal_auth())
+    }
+
+    /// [`Station::mint_caller_name`] by `mode` rather than the station's own
+    /// method.
+    fn mint_caller_name_by(&self, mode: astar_asl3::PortalAuth) -> Result<String, StationError> {
         let creds = self
             .config
             .portal
@@ -1400,8 +1406,17 @@ impl Station {
             .as_deref()
             .or(self.config.portal_base.as_deref())
             .unwrap_or(astar_asl3::APPAUTH_API);
-        astar_asl3::mint_caller_name_at(portal, appauth, creds, client_id, self.portal_auth())
+        astar_asl3::mint_caller_name_at(portal, appauth, creds, client_id, mode)
             .map_err(StationError::Portal)
+    }
+
+    /// Whether the station was built with `AllStarLink` portal credentials.
+    ///
+    /// [`Station::test_sign_in`] fails with the same error when there are none
+    /// and when the portal issues no token; this tells the two apart.
+    #[must_use]
+    pub fn has_portal_credentials(&self) -> bool {
+        self.config.portal.is_some()
     }
 
     /// The `AllStarLink` sign-in method the next mint uses.
@@ -1439,6 +1454,26 @@ impl Station {
         // mint succeeded, then dropped at the end of this statement. No dial,
         // no call socket.
         let _ = self.mint_caller_name()?;
+        Ok(())
+    }
+
+    /// Test one `AllStarLink` sign-in method WITHOUT placing a call: sign in by
+    /// `mode` with the portal credentials the station already holds, then
+    /// discard the token. [`PortalAuth::WtOnly`](astar_asl3::PortalAuth) and
+    /// `AppAuthOnly` contact that one service and no other.
+    ///
+    /// The station's own method ([`Station::portal_auth`]) is neither read nor
+    /// changed, so testing one method never alters how the next call signs in.
+    ///
+    /// # Errors
+    /// [`StationError::Portal`] when the sign-in fails, with the category in
+    /// the wrapped [`astar_asl3::Asl3Error`], and when the station holds no
+    /// credentials (see [`Station::has_portal_credentials`]). Neither carries
+    /// a credential.
+    ///
+    /// NOTE: performs blocking network I/O (HTTPS); call it off any UI thread.
+    pub fn test_sign_in(&self, mode: astar_asl3::PortalAuth) -> Result<(), StationError> {
+        let _ = self.mint_caller_name_by(mode)?;
         Ok(())
     }
 
@@ -3358,67 +3393,9 @@ impl Station {
         // OFF as well as on, so an operator who mistypes gets the same answer
         // either way and no lane is opened for a connect that cannot succeed.
         //
-        // The family is resolved FIRST because the consent gate hangs off it,
-        // and the consent gate must run before anything is opened.
-        //
-        // **`system` is a name, not an enumeration.** Two vocabularies meet
-        // at this argument: `DmrNetwork::slug` names one of nine families,
-        // and a directory row's `system` names one server — `freedmr-network`,
-        // `ipsc2-poland`, `xlx696` — of which a family has many. Checked
-        // 2026-09-07: not one of the feed's 111 `system` values equals a
-        // family slug, so refusing everything that is not a slug (which this
-        // did until the seam was found) made every one of the app's 185
-        // directory rows undialable. Both doors are tried, and a `system` no
-        // family claims is dialed anyway with `family: None`: the family is
-        // consulted for the consent gate and nothing else, and a network
-        // astar cannot name is not BrandMeister.
-        let trimmed = system.trim();
-        if trimmed.is_empty() {
-            return Err(StationError::Dmr(
-                "a DMR target must name its network: a talkgroup number means a different room \
-                 on each of them"
-                    .into(),
-            ));
-        }
-        let family = astar_dmr::DmrNetwork::from_slug(trimmed)
-            .or_else(|| astar_dmr::DmrNetwork::from_system_slug(trimmed));
-        // Belt and braces: the family answer AND the raw spelling. The bridge
-        // above already resolves `brandmeister`, `brandmeister-3102` and
-        // `brandmeister_uk`, but this gate protects an operator's account on
-        // somebody else's private network, so a spelling that slips past the
-        // separator rule (`brandmeister3102`) must not slip past this.
-        let gated = if trimmed.to_ascii_lowercase().starts_with("brandmeister") {
-            Some(astar_dmr::DmrNetwork::BrandMeister)
-        } else {
-            family
-        };
-        // `dialable` is the gate written once so no call site can forget it,
-        // and this facade is a call site. Asking it about whatever family
-        // resolved — rather than testing `requires_consent()` here, or naming
-        // BrandMeister — is what keeps the policy in one place: a second gated
-        // network would be refused here without this line changing.
-        if let Some(network) = gated
-            && !astar_dmr::dialable(BRANDMEISTER_CONSENTED).contains(&network)
-        {
-            return Err(StationError::Dmr(format!(
-                "{} requires the operator to opt in first: it is a private network whose \
-                 operators set the terms, and connecting with a third-party client is a risk \
-                 to your own access there",
-                network.label()
-            )));
-        }
-        // A radio id is a registration, not a default. Zero is what an unset
-        // field looks like, and a transmission claiming it would claim
-        // somebody else's number — or nobody's; anything past 24 bits cannot
-        // go on the wire at all. `RadioId::new` is the one definition of
-        // both, reused rather than restated — and asked HERE so the answer is
-        // the same with the feature off, where the link layer that would
-        // otherwise catch it is not compiled.
-        if let Err(e) = astar_dmr::RadioId::new(radio_id) {
-            return Err(StationError::Dmr(format!(
-                "radio id {radio_id} is not a usable registration: {e}"
-            )));
-        }
+        // The network and its consent gate come first: the gate must run
+        // before anything is opened.
+        let target = check_dmr_target(system, radio_id)?;
         if callsign.is_empty() {
             return Err(StationError::Dmr("callsign must not be empty".into()));
         }
@@ -3438,13 +3415,7 @@ impl Station {
                 astar_dmr::RADIO_ID_MAX
             )));
         }
-        // Secret-free by construction: the refusal names the field, never the
-        // value.
-        if password.is_empty() {
-            return Err(StationError::Dmr(
-                "the master password must not be empty".into(),
-            ));
-        }
+        check_dmr_password(&password)?;
         // 1 and 2 are the only slots a DMR frame can name. Mapped here rather
         // than passed through as a number so a caller crossing the C ABI with
         // a 0 gets a refusal instead of a silent TS1.
@@ -3464,8 +3435,8 @@ impl Station {
             // caches it, and `DmrConfig` is deliberately not `Clone` — the
             // password inside it is moved, not copied.
             let cfg = astar_console::DmrConfig {
-                system: trimmed.to_string(),
-                family,
+                system: target.system.to_string(),
+                family: target.family,
                 host: host.to_string(),
                 port,
                 radio_id,
@@ -3515,11 +3486,77 @@ impl Station {
         {
             // `slot` is validated above either way — that is the point — and
             // with no link to build there is nowhere for it to go.
-            let _ = (host, port, slot);
+            let _ = (host, port, slot, target);
             // `password` is dropped here with everything else. It was never
             // stored, and this build has nowhere to send it.
             drop(password);
-            Err(StationError::Dmr("dmr support not compiled".into()))
+            Err(dmr_not_compiled())
+        }
+    }
+
+    /// Test a DMR password WITHOUT linking: log in to the master at
+    /// `host:port` as `radio_id`, and leave as soon as it has accepted or
+    /// refused the password. The station never sends its config, so it is never
+    /// linked there, and nothing on this station changes. It opens no audio and
+    /// no vocoder, so it works with no dongle attached.
+    ///
+    /// `system` is the network's name, as in [`Station::dmr_connect`], and the
+    /// network, radio ID and password are checked by the same code, so
+    /// BrandMeister is refused here exactly as it is there. `password` is taken
+    /// by value for the reason given there, and dropped when the test ends.
+    ///
+    /// Any answer, and the lack of one, is an outcome, not an error.
+    ///
+    /// # Blocking
+    /// A name lookup, then up to [`astar_dmr::LOGIN_TEST_TIMEOUT`] twice over:
+    /// eight seconds for a master that never answers. The session mutex is not
+    /// held meanwhile, so the station keeps answering; it also means that a
+    /// call started during the test is not refused by it.
+    ///
+    /// # Errors
+    /// [`StationError::Dmr`] for an empty system, an ungated BrandMeister
+    /// target, a zero or over-wide radio id, an empty password, or when the
+    /// `dmr` feature isn't compiled in. [`StationError::AlreadyConnected`]
+    /// while any call or link is live: many masters allow one session per
+    /// radio ID, and a test could end the one in use. A call or link that has
+    /// ended doesn't count, though the station keeps it until the next dial
+    /// or [`Station::disconnect`]. Never carrying the password.
+    pub fn test_dmr_login(
+        &self,
+        system: &str,
+        host: &str,
+        port: u16,
+        radio_id: u32,
+        password: String,
+    ) -> Result<DmrLoginOutcome, StationError> {
+        let target = check_dmr_target(system, radio_id)?;
+        check_dmr_password(&password)?;
+        #[cfg(feature = "dmr")]
+        {
+            use std::net::ToSocketAddrs;
+            // The lock is a temporary of this statement: gone before the
+            // lookup below.
+            self.session
+                .lock()
+                .unwrap()
+                .dmr_can_test_login()
+                .map_err(map_console_err)?;
+            // The first address, the one `dmr_connect` would use.
+            let Some(addr) = (host, port)
+                .to_socket_addrs()
+                .ok()
+                .and_then(|mut addrs| addrs.next())
+            else {
+                return Ok(DmrLoginOutcome::Unreachable);
+            };
+            Ok(astar_dmr::test_login(addr, target.radio_id, password)
+                .map_or(DmrLoginOutcome::Unreachable, DmrLoginOutcome::from))
+        }
+        #[cfg(not(feature = "dmr"))]
+        {
+            let _ = (host, port, target);
+            drop(password);
+            Err(dmr_not_compiled())
         }
     }
 
@@ -5500,6 +5537,134 @@ fn clone_node_config(c: &NodeConfig) -> NodeConfig {
 /// Not feature-gated: `Station::dmr_connect` refuses BrandMeister identically
 /// with the `dmr` feature off, so an operator gets one answer rather than two.
 const BRANDMEISTER_CONSENTED: bool = false;
+
+/// What a master made of a DMR login ([`Station::test_dmr_login`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DmrLoginOutcome {
+    /// The password is right.
+    Accepted,
+    /// The master refused the radio ID before asking for a password.
+    IdRefused,
+    /// The master refused the password.
+    PasswordRefused,
+    /// The master never answered.
+    NoAnswer,
+    /// The master said it is closing.
+    Closed,
+    /// The name did not resolve, or this machine could not send to it.
+    Unreachable,
+}
+
+impl From<astar_dmr::LoginTest> for DmrLoginOutcome {
+    fn from(t: astar_dmr::LoginTest) -> Self {
+        use astar_dmr::LoginTest as T;
+        match t {
+            T::Accepted => Self::Accepted,
+            T::IdRefused => Self::IdRefused,
+            T::PasswordRefused => Self::PasswordRefused,
+            T::NoAnswer => Self::NoAnswer,
+            T::Closed => Self::Closed,
+        }
+    }
+}
+
+/// A DMR network and radio ID that passed [`check_dmr_target`].
+#[cfg_attr(not(feature = "dmr"), allow(dead_code))]
+struct DmrTarget<'a> {
+    /// The caller's system name, trimmed.
+    system: &'a str,
+    /// The family it belongs to, when one claims it.
+    family: Option<astar_dmr::DmrNetwork>,
+    radio_id: astar_dmr::RadioId,
+}
+
+/// The checks a DMR connect and a DMR login test share: the network is named,
+/// it is one this build may contact, and the radio ID is usable. Opens nothing
+/// and is the same with the `dmr` feature off.
+fn check_dmr_target(system: &str, radio_id: u32) -> Result<DmrTarget<'_>, StationError> {
+    // The family is resolved FIRST because the consent gate hangs off it.
+    //
+    // **`system` is a name, not an enumeration.** Two vocabularies meet
+    // at this argument: `DmrNetwork::slug` names one of nine families,
+    // and a directory row's `system` names one server — `freedmr-network`,
+    // `ipsc2-poland`, `xlx696` — of which a family has many. Checked
+    // 2026-09-07: not one of the feed's 111 `system` values equals a
+    // family slug, so refusing everything that is not a slug (which this
+    // did until the seam was found) made every one of the app's 185
+    // directory rows undialable. Both doors are tried, and a `system` no
+    // family claims is dialed anyway with `family: None`: the family is
+    // consulted for the consent gate and nothing else, and a network
+    // astar cannot name is not BrandMeister.
+    let trimmed = system.trim();
+    if trimmed.is_empty() {
+        return Err(StationError::Dmr(
+            "a DMR target must name its network: a talkgroup number means a different room \
+             on each of them"
+                .into(),
+        ));
+    }
+    let family = astar_dmr::DmrNetwork::from_slug(trimmed)
+        .or_else(|| astar_dmr::DmrNetwork::from_system_slug(trimmed));
+    // Belt and braces: the family answer AND the raw spelling. The bridge
+    // above already resolves `brandmeister`, `brandmeister-3102` and
+    // `brandmeister_uk`, but this gate protects an operator's account on
+    // somebody else's private network, so a spelling that slips past the
+    // separator rule (`brandmeister3102`) must not slip past this.
+    let gated = if trimmed.to_ascii_lowercase().starts_with("brandmeister") {
+        Some(astar_dmr::DmrNetwork::BrandMeister)
+    } else {
+        family
+    };
+    // `dialable` is the gate written once so no call site can forget it,
+    // and this facade is a call site. Asking it about whatever family
+    // resolved — rather than testing `requires_consent()` here, or naming
+    // BrandMeister — is what keeps the policy in one place: a second gated
+    // network would be refused here without this line changing.
+    if let Some(network) = gated
+        && !astar_dmr::dialable(BRANDMEISTER_CONSENTED).contains(&network)
+    {
+        return Err(StationError::Dmr(format!(
+            "{} requires the operator to opt in first: it is a private network whose \
+             operators set the terms, and connecting with a third-party client is a risk \
+             to your own access there",
+            network.label()
+        )));
+    }
+    // A radio id is a registration, not a default. Zero is what an unset
+    // field looks like, and a transmission claiming it would claim
+    // somebody else's number — or nobody's; anything past 24 bits cannot
+    // go on the wire at all. `RadioId::new` is the one definition of
+    // both, reused rather than restated — and asked HERE so the answer is
+    // the same with the feature off, where the link layer that would
+    // otherwise catch it is not compiled.
+    let radio_id = astar_dmr::RadioId::new(radio_id).map_err(|e| {
+        StationError::Dmr(format!(
+            "radio id {radio_id} is not a usable registration: {e}"
+        ))
+    })?;
+    Ok(DmrTarget {
+        system: trimmed,
+        family,
+        radio_id,
+    })
+}
+
+/// The other shared check. Secret-free by construction: the refusal names the
+/// field, never the value.
+fn check_dmr_password(password: &str) -> Result<(), StationError> {
+    if password.is_empty() {
+        return Err(StationError::Dmr(
+            "the master password must not be empty".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// What every DMR entry point says in a build without the `dmr` feature.
+#[cfg(not(feature = "dmr"))]
+fn dmr_not_compiled() -> StationError {
+    StationError::Dmr("dmr support not compiled".into())
+}
 
 fn map_console_err(e: astar_console::ConsoleError) -> StationError {
     use astar_console::ConsoleError as C;

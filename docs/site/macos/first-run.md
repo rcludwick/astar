@@ -49,22 +49,33 @@ At the **top** of the Settings page, fill in the *AllStarLink account* section:
 
     AllStarLink stops issuing WebTransceiver sign-ins on **2027-06-03**. After that, the default keeps working through AppAuth with no change on your side. AppAuth also needs an identifier for this installation: astar makes a random one the first time it is needed and keeps it in its preferences. It is not a password, AllStarLink uses it only to limit how often one app can ask, and it is not included when you export your settings.
 
-**Sign-in method (Advanced).** Under **Advanced**, below the Test button, **Sign-in method** picks which sign-in astar uses, for every AllStarLink call and for **Test**:
+**Sign-in method (Advanced).** Under **Advanced**, below the Test buttons, **Sign-in method** picks which sign-in astar uses for every AllStarLink call:
 
 | Choice | What it does | When to pick it |
 | --- | --- | --- |
 | **WebTransceiver, then AppAuth (default)** | WebTransceiver first; AppAuth only if that fails. | Almost always. |
 | **AppAuth, then WebTransceiver** | AppAuth first; WebTransceiver only if that fails. | Once AppAuth is working for your account, or after 2027-06-03 to skip a sign-in that can no longer succeed. |
-| **AppAuth only** | AppAuth alone; never contacts the WebTransceiver service. | To check that AppAuth works for your account, or to stop using WebTransceiver entirely. |
+| **AppAuth only** | AppAuth alone; never contacts the WebTransceiver service. | To stop using WebTransceiver entirely. |
 | **WebTransceiver only** | WebTransceiver alone; never contacts AppAuth. | To rule AppAuth out while troubleshooting. Stops working on 2027-06-03. |
 
 The choice is saved with your settings and travels in an exported config (the **Audio, serial and sign-in settings** section); your password never does.
 
 **Which node number to use:** Any node registered to your callsign. If you already run a hardware node on the air, request a **second** node number for astar. Two clients logging in as the same node will conflict over registration.
 
-Click **Test**. Wait for *Token minted ✓ — credentials valid*. Until validation succeeds, the dial field remains locked and Settings reports that AllStarLink is unavailable.
+### Test your sign-in
 
-If **Test** fails, verify your password by logging in to allstarlink.org in a browser, and check the callsign and node number for typos.
+astar saves the account a moment after you stop typing. Two rows then appear under the password, **WebTransceiver** and **AppAuth**, each with its own **Test** button. Click one, and astar signs in through that service alone, then throws the token away. It places no call. Each button tests its own service whatever **Sign-in method** is set to, so you can check that AppAuth works before WebTransceiver goes away.
+
+| Result | What it means |
+| --- | --- |
+| **Signed in** | This sign-in works for your account. |
+| **Wrong callsign or password** | AllStarLink refused them. The password field turns red too, unless the other sign-in worked: both use the same callsign and password, so then they are right, and this sign-in is refusing you for another reason. Otherwise, log in to allstarlink.org in a browser to check the password, and check your callsign under **Operator**. |
+| **Signed in, but AllStarLink gave no token** | AllStarLink answered and did not refuse you, but sent nothing a call could use. Try the other sign-in. |
+| **Too many tries. Wait a moment, then test again.** | AllStarLink limits how often one app can ask. |
+| **Couldn't reach AllStarLink** | No usable answer came back. Check your internet connection, or try again later. This says nothing about your password. |
+| **Finish the call first, then test.** | Your callsign or password has changed and isn't saved yet. Saving it hangs up the call you are on, so the test didn't start. astar also saves by itself shortly after you stop typing, so leave these fields alone during a call. |
+
+You can test a saved account during a call. With the default sign-in method, one working sign-in is enough to connect. One test runs at a time, and changing your callsign or password clears both results.
 
 ## 3. Set your audio levels
 

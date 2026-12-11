@@ -6,6 +6,7 @@
 // No network, no audio hardware: every test exercises only the idle surface of
 // a freshly-constructed station. The secret-free invariant is asserted directly.
 
+import CAstarStation
 import XCTest
 
 @testable import AstarStation
@@ -936,6 +937,67 @@ final class StationTests: XCTestCase {
                 (error as? StationError)?.detail.contains("passw0rd") ?? false,
                 "no refusal may echo the master password")
         }
+    }
+
+    // MARK: - Settings tests (one sign-in, one DMR password)
+
+    /// The raw values are the C constants, in order.
+    func testSettingsTestOutcomesMatchTheABI() {
+        XCTAssertEqual(
+            SignInTestOutcome.allCases, [.ok, .refused, .noToken, .rateLimited, .unreachable])
+        XCTAssertEqual(
+            SignInTestOutcome.allCases.map(\.rawValue),
+            [
+                IAX_SIGN_IN_OK, IAX_SIGN_IN_REFUSED, IAX_SIGN_IN_NO_TOKEN,
+                IAX_SIGN_IN_RATE_LIMITED, IAX_SIGN_IN_UNREACHABLE,
+            ])
+        XCTAssertEqual(
+            DMRLoginOutcome.allCases,
+            [.accepted, .idRefused, .passwordRefused, .noAnswer, .closed, .unreachable])
+        XCTAssertEqual(
+            DMRLoginOutcome.allCases.map(\.rawValue),
+            [
+                IAX_DMR_LOGIN_ACCEPTED, IAX_DMR_LOGIN_ID_REFUSED,
+                IAX_DMR_LOGIN_PASSWORD_REFUSED, IAX_DMR_LOGIN_NO_ANSWER,
+                IAX_DMR_LOGIN_CLOSED, IAX_DMR_LOGIN_UNREACHABLE,
+            ])
+    }
+
+    /// No credentials: an error for every method, and nothing is contacted.
+    func testSignInTestWithoutCredentialsThrows() throws {
+        let station = try Station()
+        for mode in PortalAuth.allCases {
+            XCTAssertThrowsError(try station.testSignIn(mode)) { error in
+                // IAX_ERR_PORTAL == -5
+                XCTAssertEqual((error as? StationError)?.code, -5)
+            }
+        }
+    }
+
+    /// Refused before a socket is opened.
+    func testDMRLoginTestRefusesBrandMeister() throws {
+        let station = try Station()
+        XCTAssertThrowsError(
+            try station.testDMRLogin(
+                system: "brandmeister", host: "127.0.0.1", port: 62031, radioID: 1_234_567,
+                password: "passw0rd")
+        ) { error in
+            // IAX_ERR_DMR == -22
+            XCTAssertEqual((error as? StationError)?.code, -22)
+            XCTAssertFalse(
+                (error as? StationError)?.detail.contains("passw0rd") ?? false,
+                "no refusal may echo the master password")
+        }
+    }
+
+    /// Nothing can be sent to port 0, so this outcome comes from this machine.
+    func testDMRLoginTestReturnsAnOutcome() throws {
+        let station = try Station()
+        XCTAssertEqual(
+            try station.testDMRLogin(
+                system: "tgif", host: "127.0.0.1", port: 0, radioID: 1_234_567,
+                password: "passw0rd"),
+            .unreachable)
     }
 
     /// The heard history's ABI shape: a top-level array, newest first, with

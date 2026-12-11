@@ -4,6 +4,7 @@
 
 #if os(macOS)
     import AstarCore
+    import AstarStation
     import SwiftUI
 
     /// Every object the app's views read, built so that none of them can reach
@@ -162,6 +163,23 @@
                 softwareVocoderCompiled: true, p25Compiled: true, vocalsCompiled: true)
         }
 
+        /// Pretend a stick on the trusted list is plugged in, so the
+        /// dongle-only rows show "Dongle found". The serial is made up and
+        /// the listing is a fixed answer: nothing is scanned or opened.
+        func pretendDongleConnected() {
+            let stick = VocoderCandidate(serial: "SHOTSTICK1", port: "/dev/cu.usbserial-SHOTSTICK1")
+            let store = UserDefaultsVocoderTrustStore(defaults)
+            store.save([
+                TrustedVocoder(
+                    serial: stick.serial, prodid: "AMBE3000R",
+                    model: "DVstick 30 / ThumbDV-class", lastSeen: nil)
+            ])
+            vocoders = VocoderSettings(
+                store: store, enroller: ListedVocoderEnroller(listed: [stick]),
+                now: { ShotEnvironment.frozenNow }, dstarDefaults: defaults, vocalsCompiled: false)
+            vocoders.refresh()
+        }
+
         /// `content` with every environment object the app hands its views,
         /// the throwaway preferences behind `@AppStorage`, `scheme`, and no
         /// animation anywhere.
@@ -318,6 +336,17 @@
         func fetch(_ request: ReflectorFeedRequest) async throws -> ReflectorFeedResponse {
             guard let data = payload else { throw URLError(.notConnectedToInternet) }
             return .payload(data: data, etag: nil, lastModified: nil)
+        }
+    }
+
+    /// A vocoder listing with a fixed answer, for pictures. It never opens a port.
+    struct ListedVocoderEnroller: VocoderEnrolling {
+        let listed: [VocoderCandidate]
+        func candidates() -> [VocoderCandidate] { listed }
+        func enrol(serial: String) throws -> VocoderEnrolment {
+            VocoderEnrolment(
+                result: .notCompiled, serial: serial, port: nil, prodid: nil, model: nil,
+                message: "Pictures never open a device.")
         }
     }
 #endif

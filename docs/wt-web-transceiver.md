@@ -92,8 +92,8 @@ moved or a portal that answered something the API grammar does not cover.
 | Success | JSON `{"status":"OK","auth":1,"token":"<TOKEN>","msg":…}`. astar accepts the response when **`token` is a non-empty string**; `status` and `auth` are read for the error message only, never required to hold particular values. |
 | Refused login | `HTTP 401` `{"status":"ERR","auth":0,"token":"","msg":"login failed"}` (probed live 2026-09-08) → `Asl3Error::Login`, and **no** fallback to the scrape. The status decides this **before** the body is parsed, so a refusal wrapped in HTML (an nginx page, a WAF challenge) is still a refusal and the password is not sent a second time. A 200-shaped refusal — `auth: 0` with a `msg` naming the login — is read the same way. |
 | Malformed request | `HTTP 400` with `"msg":"Invalid JSON payload"` for a body that is not JSON, `"msg":"Invalid JSON fields"` for other field names (both probed live 2026-09-08). That is a bug in our own request, so the engine treats it like any other unusable answer: fall back to the scrape when a node is configured, `Asl3Error::Http` when there is none. |
-| Authenticated but empty | a 2xx whose `token` is missing or empty is treated as "the API issued nothing" — fall back / `Http`, **not** a final `TokenNotFound`. Deliberately soft: the live success shape has not been observed yet, so if the token turns out to live under another key an account with a node still mints through the scrape instead of failing outright. Tighten it to `TokenNotFound` once a real success response has been seen. |
-| Unreachable | transport failure, a non-JSON body, another status (404 because the endpoint moved, a 5xx), or a 2xx with no token → fall back to the scrape **if `creds.node` is non-empty**; otherwise `Asl3Error::Http`, whose message always names the path and the reason — `POST /api/v2/auth-wt-legacy: HTTP 404`, `…: HTTP 200, no token in the response`, or the transport error itself — so the failure is not mistaken for a portal problem |
+| Authenticated but empty | a 2xx whose `token` is missing or empty is treated as "the API issued nothing": fall back to the scrape when a node is configured, `Asl3Error::NoToken` when there is none. Deliberately soft: the live success shape has not been observed yet, so if the token turns out to live under another key an account with a node still mints through the scrape instead of failing outright. Make it final, with no fallback, once a real success response has been seen. |
+| Unreachable | transport failure, a non-JSON body, or another status (404 because the endpoint moved, a 5xx) → fall back to the scrape **if `creds.node` is non-empty**; otherwise `Asl3Error::Http`, whose message always names the path and the reason — `POST /api/v2/auth-wt-legacy: HTTP 404` or the transport error itself — so the failure is not mistaken for a portal problem |
 | Timeout | 15 s |
 
 #### Request 1 — log in *(fallback path)*
@@ -133,18 +133,24 @@ never leaves request 1.
 
 #### Errors, as the layers see them
 
-| Engine (`Asl3Error`) | Station (`StationError::Portal`) | App |
+| Engine (`Asl3Error`) | Station (`StationError::Portal`) | App, a sign-in **Test** in Settings |
 |---|---|---|
-| `Login` | `portal/token error: portal login failed (no session cookie)` | "The AllStarLink portal rejected these credentials. Check the callsign, password, and node." |
-| `TokenNotFound` | `portal/token error: no web-transceiver token in the portal response (…)` | same line |
-| `Http(msg)` | `portal/token error: portal HTTP error: <msg>` | same line |
+| `Login` | `portal/token error: portal login failed (no session cookie)` | "Wrong callsign or password" |
+| `TokenNotFound` | `portal/token error: no web-transceiver token in the portal response (…)` | "Signed in, but AllStarLink gave no token" |
+| `NoToken(msg)` | `portal/token error: AllStarLink answered but gave no usable token: <msg>` | same line as `TokenNotFound` |
+| `Http(msg)` | `portal/token error: portal HTTP error: <msg>` | "Couldn't reach AllStarLink" |
 
-The app shows one line for all three today; the station text (since
-`71fa215`) carries the category, so a future build can say which. The API path
-raises `Login` for a refusal (final, never retried against the scrape) and
-`Http` for anything it could not use when there is no node to fall back with —
-that message names `/api/v2/auth-wt-legacy` and the reason. `TokenNotFound`
-comes only from the scrape today.
+A call that can't sign in shows one line for all four: "Couldn't sign in to
+AllStarLink — check your AllStarLink account in Settings." The Test buttons
+there run one sign-in each and say which error it was, through the
+`IAX_SIGN_IN_*` codes of `iax_station_test_sign_in`.
+
+The API path raises `Login` for a refusal (final, never retried against the
+scrape). When there is no node to fall back with, it raises `NoToken` for a 2xx
+without a token and `Http` for anything else it could not use; both messages name
+`/api/v2/auth-wt-legacy` and the reason. AppAuth raises `NoToken` the same way.
+From a sign-in, `TokenNotFound` comes only from the scrape; a station with no
+credentials reports it too.
 
 #### Checking it by hand
 

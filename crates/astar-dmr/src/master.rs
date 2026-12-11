@@ -1,9 +1,10 @@
 // astar — Copyright (c) 2026 Rob Ludwick.
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
-//! A loopback MMDVM/homebrew **master**, plus an optional parrot mode — this
-//! crate's ONLY I/O module. Everything else in `astar-dmr` is pure
-//! encode/decode with no sockets and no threads.
+//! A loopback MMDVM/homebrew **master**, plus an optional parrot mode. Apart
+//! from [`crate::login_test`], which opens a socket to check a password,
+//! everything else in `astar-dmr` is pure encode/decode with no sockets and no
+//! threads.
 //!
 //! It exists because of a house rule: no test may transmit anywhere but
 //! `127.0.0.1`. DMR sharpens that rule rather than softening it — a real

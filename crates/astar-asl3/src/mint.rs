@@ -112,10 +112,10 @@ enum ApiMint {
     /// The API could not be reached, or did not answer with a token —
     /// transport failure, a non-JSON body, an unexpected status (a 404 because
     /// the endpoint moved, a 5xx), or a 2xx that carried no token. The caller
-    /// may fall back to the scrape; the string is the message for the `Http`
-    /// error it raises when it cannot, and always names the path and the
-    /// reason.
-    Unavailable(String),
+    /// may fall back to the scrape; the error is the one it raises when it
+    /// cannot, and always names the path and the reason: `NoToken` for the 2xx
+    /// without a token, `Http` for the rest.
+    Unavailable(Asl3Error),
 }
 
 /// Mint through the documented API. Never returns credentials in any string.
@@ -142,15 +142,15 @@ fn mint_via_api(base_url: &str, creds: &PortalCredentials) -> ApiMint {
             match resp.into_string() {
                 Ok(text) => (status, text),
                 Err(e) => {
-                    return ApiMint::Unavailable(format!(
+                    return ApiMint::Unavailable(Asl3Error::Http(format!(
                         "POST {API_PATH}: HTTP {status}, unreadable body: {e}"
-                    ));
+                    )));
                 }
             }
         }
         // ureq treats 4xx/5xx as an error; the body is the API's own JSON.
         Err(ureq::Error::Status(code, resp)) => (code, resp.into_string().unwrap_or_default()),
-        Err(e) => return ApiMint::Unavailable(format!("POST {API_PATH}: {e}")),
+        Err(e) => return ApiMint::Unavailable(Asl3Error::Http(format!("POST {API_PATH}: {e}"))),
     };
 
     // A 401 is a refusal whatever the body looks like — the API's own JSON, an
@@ -162,9 +162,9 @@ fn mint_via_api(base_url: &str, creds: &PortalCredentials) -> ApiMint {
     }
 
     let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return ApiMint::Unavailable(format!(
+        return ApiMint::Unavailable(Asl3Error::Http(format!(
             "POST {API_PATH}: HTTP {status}, response was not JSON"
-        ));
+        )));
     };
 
     // Success is a non-empty token. `status`/`auth` are read for the error
@@ -196,11 +196,13 @@ fn mint_via_api(base_url: &str, creds: &PortalCredentials) -> ApiMint {
     // "unavailable", not final. Deliberately SOFT until the live success shape
     // has been seen once: if the token turns out to live under another key, an
     // account with a node still mints through the scrape instead of failing.
-    // Tighten this arm to `Final(TokenNotFound)` once a real success response
-    // has been observed.
-    ApiMint::Unavailable(format!(
-        "POST {API_PATH}: HTTP {status}, no token in the response"
-    ))
+    // Make the 2xx `Final` once a real success response has been observed.
+    let why = format!("POST {API_PATH}: HTTP {status}, no token in the response");
+    ApiMint::Unavailable(if (200..300).contains(&status) {
+        Asl3Error::NoToken(why)
+    } else {
+        Asl3Error::Http(why)
+    })
 }
 
 /// Mint against an explicit portal base URL — the testable core. Public so a
@@ -209,7 +211,7 @@ fn mint_via_api(base_url: &str, creds: &PortalCredentials) -> ApiMint {
 /// `AllStarLink` portal.
 ///
 /// Tries the documented API at the base URL's origin first; falls back to
-/// [`mint_wt_token_legacy_at`] only when the API is unreachable AND a node is
+/// [`mint_wt_token_legacy_at`] only when the API gave no token AND a node is
 /// configured (the scrape cannot work without one). A login the API refuses is
 /// never retried.
 ///
@@ -221,7 +223,7 @@ pub fn mint_wt_token_at(base_url: &str, creds: &PortalCredentials) -> Result<Str
         ApiMint::Final(e) => Err(e),
         ApiMint::Unavailable(why) => {
             if creds.node.is_empty() {
-                Err(Asl3Error::Http(why))
+                Err(why)
             } else {
                 mint_wt_token_legacy_at(base_url, creds)
             }
@@ -311,10 +313,11 @@ pub fn mint_wt_token_legacy_at(
 /// # Errors
 /// [`Asl3Error::Login`] when the credentials are refused (the API says so, or
 /// the fallback portal login issues no session cookie);
-/// [`Asl3Error::TokenNotFound`] when the account is authenticated but no token
-/// came back (no WT access for the node, or markup changed);
-/// [`Asl3Error::Http`] for transport failures and for an API that answered
-/// nothing usable when no node is configured to fall back with.
+/// [`Asl3Error::TokenNotFound`] when the fallback portal page held no token (no
+/// WT access for the node, or markup changed); [`Asl3Error::NoToken`] when the
+/// API answered a success without one and no node is configured to fall back
+/// with; [`Asl3Error::Http`] for transport failures, error statuses and answers
+/// that are not the API's JSON.
 pub fn mint_wt_token(creds: &PortalCredentials) -> Result<String, Asl3Error> {
     mint_wt_token_at(DEFAULT_PORTAL, creds)
 }
@@ -523,24 +526,47 @@ mod tests {
         assert_eq!(stub.requests().len(), 3);
     }
 
-    /// The same empty-token answer with no node to fall back with: `Http`
-    /// naming the API path and why, not a silent `TokenNotFound`.
+    /// The same empty-token answer with no node to fall back with: `NoToken`
+    /// naming the API path and why, so it is not taken for an API that could
+    /// not be reached.
     #[test]
-    fn api_ok_with_empty_token_without_a_node_is_an_http_error() {
+    fn api_ok_with_empty_token_without_a_node_is_no_token() {
         let stub =
             serve(|_| Response::text(200, r#"{"status":"OK","auth":1,"token":"","msg":"ok"}"#));
         let err = mint_wt_token_at(&stub.url(), &creds("AJ7HR", "not-a-real-password", ""))
             .expect_err("no node, no fallback");
         match err {
-            Asl3Error::Http(msg) => {
+            Asl3Error::NoToken(msg) => {
                 assert!(msg.contains(API_PATH), "names the API path: {msg}");
                 assert!(msg.contains("no token"), "names the reason: {msg}");
             }
-            other => panic!("expected Http, got {other:?}"),
+            other => panic!("expected NoToken, got {other:?}"),
         }
         let seen = stub.requests();
         assert_eq!(seen.len(), 1, "{seen:?}");
         assert_eq!(seen[0].target, "/api/v2/auth-wt-legacy");
+    }
+
+    /// An error status, or a page that is not the API's JSON, is an API that
+    /// could not be used, not one that answered without a token.
+    #[test]
+    fn an_error_status_or_a_foreign_page_stays_http() {
+        for (status, body) in [
+            (
+                400,
+                r#"{"status":"ERR","token":"","msg":"Invalid JSON fields"}"#,
+            ),
+            (503, r#"{"status":"ERR","token":"","msg":"maintenance"}"#),
+            (200, "<html>sign in to this Wi-Fi</html>"),
+        ] {
+            let stub = serve(move |_| Response::text(status, body));
+            let err = mint_wt_token_at(&stub.url(), &creds("AJ7HR", "not-a-real-password", ""))
+                .expect_err("no token");
+            assert!(
+                matches!(err, Asl3Error::Http(_)),
+                "{status} {body}: {err:?}"
+            );
+        }
     }
 
     /// Offline integration: a stub plays the portal. Login sets the cookie;

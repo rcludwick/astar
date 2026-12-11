@@ -127,6 +127,48 @@ final class VocoderSettingsTests: XCTestCase {
         XCTAssertEqual(vm.serials, [])
     }
 
+    // MARK: - A trusted stick is plugged in
+
+    private func trustedRecord(_ c: VocoderCandidate) -> TrustedVocoder {
+        TrustedVocoder(
+            serial: c.serial, prodid: "AMBE3000R", model: "DVstick 30 / ThumbDV-class",
+            lastSeen: nil)
+    }
+
+    func testTrustedAndPluggedInIsConnected() {
+        store.stored = [trustedRecord(VocoderFixtures.stick)]
+        enroller.candidatesToReturn = [VocoderFixtures.stick]
+        let vm = model()
+        vm.refresh()
+        XCTAssertTrue(vm.trustedStickConnected)
+    }
+
+    func testTrustedButUnpluggedIsNotConnected() {
+        store.stored = [trustedRecord(VocoderFixtures.stick)]
+        enroller.candidatesToReturn = []
+        let vm = model()
+        vm.refresh()
+        XCTAssertFalse(vm.trustedStickConnected)
+    }
+
+    func testPluggedInButNotTrustedIsNotConnected() {
+        enroller.candidatesToReturn = [VocoderFixtures.stick, VocoderFixtures.catCable]
+        let vm = model()
+        vm.refresh()
+        XCTAssertFalse(vm.trustedStickConnected)
+    }
+
+    func testUnpluggingAfterARefreshTurnsItOff() {
+        store.stored = [trustedRecord(VocoderFixtures.stick)]
+        enroller.candidatesToReturn = [VocoderFixtures.stick]
+        let vm = model()
+        vm.refresh()
+        XCTAssertTrue(vm.trustedStickConnected)
+        enroller.candidatesToReturn = []
+        vm.refresh()
+        XCTAssertFalse(vm.trustedStickConnected)
+    }
+
     // MARK: - Adding
 
     func testAnAMBE3000IsTrustedPersistedAndPushed() async {

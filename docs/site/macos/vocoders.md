@@ -40,9 +40,13 @@ unavailable (see [Building the engine](../build/engine.md)). If you move from a
 build that includes the software vocoder to one that does not, the row turns
 orange and D-Star connections are refused until you select **Dongle**.
 
-**System Fusion, NXDN, and DMR** show **Dongle only**. They use AMBE+2, which
+**System Fusion, NXDN, and DMR** need a dongle. They use AMBE+2, which
 remains covered by US patent 8,359,197 until 2028-05-20, so astar does not
-include a software vocoder for these modes.
+include a software vocoder for these modes. Each row shows a lock and
+**Dongle only** until a stick from your list below is plugged in. Then the
+row turns to a green check mark and **Dongle found**. A stick that is plugged
+in but not on your list does not count, because astar opens only the sticks
+you have added.
 
 **P25** shows **Software (IMBE)** with no picker. P25 full-rate voice (IMBE) is
 decoded in software on your Mac; DVSI sticks do not support it. P25 is

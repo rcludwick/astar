@@ -70,9 +70,9 @@ pub use ptt_arbiter::{
     PressOutcome, PttArbiter, PttEdge, PttSnapshot, PttSource, TxTimeoutOutOfRange,
 };
 pub use station::{
-    DEFAULT_DTMF_GAP_MS, DEFAULT_DTMF_MS, DtmfMode, ECHOLINK_PASSWORD_UNSENDABLE, EchoLinkNodeEdge,
-    EchoLinkPeerStatus, EchoLinkState, EchoLinkStationInfo, M17MonitorRequest, RecordRequest,
-    SecretResolver, Station, echolink_password_is_sendable,
+    DEFAULT_DTMF_GAP_MS, DEFAULT_DTMF_MS, DmrLoginOutcome, DtmfMode, ECHOLINK_PASSWORD_UNSENDABLE,
+    EchoLinkNodeEdge, EchoLinkPeerStatus, EchoLinkState, EchoLinkStationInfo, M17MonitorRequest,
+    RecordRequest, SecretResolver, Station, echolink_password_is_sendable,
 };
 // The recording surface: what `Station::record_start` takes and
 // `record_state` returns, so a consumer needs no direct `astar-record` dep.

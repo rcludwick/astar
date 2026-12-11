@@ -37,6 +37,20 @@ public enum AllStarSignIn {
         defaults.set(method.configValue, forKey: defaultsKey)
     }
 
+    /// One sign-in AllStarLink offers, as Settings tests it.
+    public struct ServiceTest: Equatable, Sendable {
+        /// The mode that contacts this service and no other.
+        public let mode: PortalAuth
+        public let name: String
+        public var help: String { "Signs in with \(name), without placing a call." }
+    }
+
+    /// The Test rows under the account password, in order.
+    public static let tests = [
+        ServiceTest(mode: .wtOnly, name: "WebTransceiver"),
+        ServiceTest(mode: .appAuthOnly, name: "AppAuth"),
+    ]
+
     /// The picker's label for `method`.
     public static func label(_ method: PortalAuth) -> String {
         switch method {

@@ -16,10 +16,11 @@
 //! [`wire`] and [`fsm`] are that wire code, specified byte by byte in
 //! `docs/design/dmr-wire.md`: the homebrew handshake (`RPTL` → salt →
 //! `RPTK` → `RPTC`), the `DMRD` data packet, and a client-side link state
-//! machine over them. Neither does any I/O. [`master`] is the one module
-//! that does — a UDP socket and its run-loop thread — and it is a loopback
-//! *master*, the fixture the link is tested against, not a way to reach a
-//! network.
+//! machine over them. Neither does any I/O. Two modules do. [`master`] — a
+//! UDP socket and its run-loop thread — is a loopback *master*, the fixture
+//! the link is tested against, not a way to reach a network. [`login_test`]
+//! is a short blocking conversation that checks a password: it logs in with
+//! [`fsm::DmrFsm`], stops before the config packet, and leaves.
 //!
 //! [`fec`] is the block codes DMR's signalling is wrapped in — BPTC(196,96),
 //! BPTC(128,77), Golay(20,8), QR(16,7,6), RS(12,9) and the embedded LC's
@@ -64,7 +65,8 @@
 //! One type in this crate touches a password at all — [`fsm::DmrFsm`], which
 //! takes it by value, spends it on the `RPTK` digest and nothing else, and
 //! never returns, formats or logs it. Its `Debug` is hand written for that
-//! reason and a test pins that the password cannot reach it. Nothing else
+//! reason and a test pins that the password cannot reach it.
+//! [`login_test::test_login`] hands its password straight to one. Nothing else
 //! here stores a secret, and nothing else should learn how.
 //!
 //! # On the protocol description
@@ -94,6 +96,7 @@
 pub mod fec;
 pub mod frame;
 pub mod fsm;
+pub mod login_test;
 pub mod master;
 pub mod network;
 pub mod wire;
@@ -104,6 +107,7 @@ pub use frame::{
 pub use fsm::{
     DmrFsm, FailureStage, FsmAction, LINK_TIMEOUT, LOGIN_RETRY, LinkState, PING_INTERVAL,
 };
+pub use login_test::{LOGIN_TEST_TIMEOUT, LoginTest, test_login, test_login_with_timeout};
 pub use master::{Master, MasterHandle};
 pub use network::{ALL, DmrNetwork, NetworkClass, dialable};
 pub use wire::{

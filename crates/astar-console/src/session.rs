@@ -4164,23 +4164,59 @@ impl ConsoleSession {
     /// — answered without opening anything, so a front-end can grey a button
     /// out, or a caller building the link OUTSIDE this session's mutex can
     /// decide not to scan for a dongle. Not a step of the facade's connect
-    /// flow: [`Self::open_voice_route`]'s own check is the gate. Same
-    /// reasoning as [`Self::nxdn_can_connect`].
+    /// flow: [`Self::open_voice_route`]'s own check is the gate, and this
+    /// asks exactly that check, so a live node link counts too. So does a
+    /// session that has ended but was not cleared yet: it still holds the
+    /// route a connect needs.
     ///
     /// # Errors
-    /// [`ConsoleError::AlreadyConnected`] while any other network is live.
+    /// [`ConsoleError::AlreadyConnected`] while any call, link or other
+    /// network is live.
     #[cfg(feature = "dmr")]
     pub fn dmr_can_connect(&self) -> Result<(), ConsoleError> {
-        if self.active.is_some()
-            || self.m17_is_active()
+        self.can_open_voice_route()
+    }
+
+    /// Whether a DMR login test (`Station::test_dmr_login`) may run: is
+    /// anything on this station still live?
+    ///
+    /// This is [`Self::dmr_can_connect`] without the sessions that have
+    /// ended. One of those stays in hand, reading `Hangup` or `Failed`, until
+    /// the next dial clears it. A connect has to wait for that, because the
+    /// dead session holds the voice route; a login test opens no route, and
+    /// right after a refused login is when it is wanted most. Nothing is
+    /// cleared or ended here.
+    ///
+    /// `&mut self` because it takes a [`Self::snapshot`], which brings the
+    /// status up to date and drops hung-up calls from the `Manager`'s table.
+    ///
+    /// # Errors
+    /// [`ConsoleError::AlreadyConnected`] while any call, node link or other
+    /// network is live, or is being set up.
+    #[cfg(feature = "dmr")]
+    pub fn dmr_can_test_login(&mut self) -> Result<(), ConsoleError> {
+        let ended = matches!(
+            self.snapshot().status,
+            CallStatus::Hangup { .. } | CallStatus::Failed { .. }
+        );
+        let digital = self.m17_is_active()
             || self.dstar_is_active()
             || self.ysf_is_active()
             || self.nxdn_is_active()
             || self.p25_is_active()
-            || self.dmr.is_some()
-            || self.echolink_is_active()
-            || self.voice_route.is_some()
-        {
+            || self.dmr_is_active()
+            || self.echolink_is_active();
+        // `status` speaks for a digital session, which always writes it. It
+        // says nothing about node links, so calls are counted instead: every
+        // call still in the table after a snapshot is live.
+        let live = self.call_count() > 0
+            || if digital {
+                !ended
+            } else {
+                // A route with no session yet is a connect under way.
+                self.voice_route.is_some()
+            };
+        if live {
             return Err(ConsoleError::AlreadyConnected);
         }
         Ok(())

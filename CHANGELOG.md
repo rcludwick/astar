@@ -13,6 +13,29 @@ pre-release to the patch number, which sorts wrongly: `0.1.10beta` is newer
 than `0.1.9beta` and a string comparison says the opposite. Shipped versions
 are left as they were spelled.
 
+## 0.1.29-beta — 2026-12-10
+
+Settings can now test what you typed.
+
+### Added
+
+- **Test your sign-ins.** **AllStarLink** has a **Test** button for each of
+  its two sign-ins, WebTransceiver and AppAuth, so you can see which ones work
+  for your account without changing the sign-in method. **DMR** has a **Test**
+  button for each network's saved password: it logs in with your radio ID,
+  logs out again, and says whether the password was right. Neither one places
+  a call, and the DMR test needs no dongle. See
+  [First run](https://rcludwick.github.io/astar/macos/first-run/#test-your-sign-in)
+  and [Setting up DMR](https://rcludwick.github.io/astar/macos/dmr/).
+
+### Changed
+
+- In **Settings → Vocoders**, the System Fusion, NXDN and DMR rows now show a
+  green check mark and "Dongle found" while a stick you have added is plugged
+  in, and the lock with "Dongle only" otherwise. A plugged-in stick that is
+  not on your list does not light them. The explanation under the P25 row is
+  gone.
+
 ## 0.1.28-beta — 2026-12-08
 
 AllStarLink's new sign-in, and a Bluetooth button that can run the station

@@ -126,13 +126,13 @@ sstv-tx = ["astar-station/sstv-tx"]
 test-hooks = []
 
 [dependencies]
-astar-station = { path = "../astar-station", version = "0.1.28-beta" }
+astar-station = { path = "../astar-station", version = "0.1.29-beta" }
 # The Bluetooth PTT button's device table and pure ButtonMachine, exposed by
 # src/ble_ptt.rs. A normal dependency because the macOS app links this crate's
 # staticlib and must get the same machine the Rust tests prove. The crate has
 # zero dependencies of its own, and astar-server does not depend on astar-sys,
 # so the node never links it (ci/guard-ble-ptt.sh checks both).
-astar-ble-ptt = { path = "../astar-ble-ptt", version = "0.1.28-beta" }
+astar-ble-ptt = { path = "../astar-ble-ptt", version = "0.1.29-beta" }
 # Serialize the secret-free MicProfile to/from JSON for the characterize /
 # set-mic-profile FFI (iax-5fb6 / iax-2095).
 serde_json.workspace = true
@@ -144,13 +144,13 @@ zeroize.workspace = true
 # Every EchoLink socket refuses a non-loopback address in a test build. No
 # test here logs in or calls anyone, and this makes that a property of the
 # code rather than a promise.
-astar-station = { path = "../astar-station", version = "0.1.28-beta", features = [
+astar-station = { path = "../astar-station", version = "0.1.29-beta", features = [
     "echolink-loopback-only",
     "test-hooks",
 ] }
 # The FFI tests build the real station; the test-backend feature keeps any
 # device-enumeration path hardware-free.
-astar-audio = { path = "../astar-audio", version = "0.1.28-beta", features = [
+astar-audio = { path = "../astar-audio", version = "0.1.29-beta", features = [
     "test-backend",
 ] }
 # Forces the LGPL `codec2-static` backend on for every TEST build of this
@@ -158,14 +158,18 @@ astar-audio = { path = "../astar-audio", version = "0.1.28-beta", features = [
 # astar-console's Cargo.toml for the full licensing note) so the M17 loopback
 # PTT test has a working Codec 2 instance without depending on a system
 # libcodec2 being installed. Never part of any default feature set.
-astar-codec = { path = "../astar-codec", version = "0.1.28-beta", features = ["codec2-static"] }
+astar-codec = { path = "../astar-codec", version = "0.1.29-beta", features = ["codec2-static"] }
 # tests/picture_ffi.rs: this crate's own `test-hooks` (the handle wrapper),
 # a session the test can dial a loopback peer with, the peer's IAX2 framing,
 # and the decoder that reads back what the peer heard.
-astar-sys = { path = ".", version = "0.1.28-beta", features = ["test-hooks"] }
-astar-console = { path = "../astar-console", version = "0.1.28-beta" }
-astar-iax-core = { path = "../astar-iax-core", version = "0.1.28-beta" }
-astar-sstv = { path = "../astar-sstv", version = "0.1.28-beta" }
+astar-sys = { path = ".", version = "0.1.29-beta", features = ["test-hooks"] }
+astar-console = { path = "../astar-console", version = "0.1.29-beta" }
+astar-iax-core = { path = "../astar-iax-core", version = "0.1.29-beta" }
+astar-sstv = { path = "../astar-sstv", version = "0.1.29-beta" }
+# The sign-in and DMR login tests' C codes, against a stub portal and a
+# loopback master on 127.0.0.1.
+astar-dmr = { path = "../astar-dmr", version = "0.1.29-beta" }
+astar-http = { path = "../astar-http", version = "0.1.29-beta", features = ["testing"] }
 
 [[test]]
 name = "picture_ffi"

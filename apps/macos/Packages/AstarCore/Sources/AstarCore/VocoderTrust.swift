@@ -196,11 +196,6 @@ public enum VocoderModeRow: String, CaseIterable, Identifiable, Sendable {
     public static let p25Software = "Software (IMBE)"
     /// The P25 row's label in a build without P25.
     public static let p25NotInBuildLabel = "Not in this build"
-    /// Why P25 runs in software and has no dongle choice.
-    public static let p25Reason =
-        "P25 Phase 1 uses IMBE, whose patents have expired, so astar decodes it on "
-        + "this Mac. The DVSI sticks astar supports can’t do P25’s IMBE, so there is "
-        + "no dongle option."
     /// The P25 caption in a build without P25.
     public static let p25NotInBuild =
         "This build of astar doesn’t include P25, so P25 reflectors are listed but "
@@ -355,6 +350,13 @@ public final class VocoderSettings {
     public var addableCandidates: [VocoderCandidate] {
         let known = Set(serials)
         return candidates.filter { !known.contains($0.serial) }
+    }
+
+    /// A stick on the trusted list is plugged in now, as of the last
+    /// `refresh()`. Settings → Vocoders lights its dongle-only rows with it.
+    public var trustedStickConnected: Bool {
+        let known = Set(trusted.map(\.serial))
+        return candidates.contains { known.contains($0.serial) }
     }
 
     /// Nothing trusted, but something vocoder-shaped is plugged in: the case

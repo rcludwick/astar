@@ -24,6 +24,19 @@
         @Environment(CallSession.self) private var session
         @Environment(ReflectorDirectory.self) private var reflectors
 
+        private let store: DmrPasswordStore
+        private let tests: SettingsTestRuns<String>
+
+        /// The app takes both defaults. The offscreen picture check hands in
+        /// passwords held in memory, and finished tests to draw.
+        init(
+            store: DmrPasswordStore = KeychainDmrPasswordStore(),
+            tests: SettingsTestRuns<String> = SettingsTestRuns()
+        ) {
+            self.store = store
+            self.tests = tests
+        }
+
         var body: some View {
             @Bindable var session = session
             SettingsSection(.dmr) {
@@ -43,7 +56,7 @@
                 .font(.callout)
                 .listRowSeparator(.hidden)
 
-                DmrPasswordView(systems: passwordSystems)
+                DmrPasswordView(systems: passwordSystems, store: store, tests: tests)
                     .listRowSeparator(.hidden)
                 // No BrandMeister consent control. The engine refuses
                 // BrandMeister unconditionally and the directory hides its
@@ -127,13 +140,16 @@
         /// the network astar recommends first.
         static let tgifSlug = "tgif"
 
+        @Environment(CallSession.self) private var session
+        @Environment(ReflectorDirectory.self) private var reflectors
+
         let systems: [SystemChoice]
 
         /// Written straight through, never held. Its OWN Keychain item, not a
         /// field of the AllStarLink account: saving a DMR password must not
         /// bring an empty account into existence, and clearing the account must
         /// not delete these — see `DmrPasswordStore`.
-        private let store: DmrPasswordStore = KeychainDmrPasswordStore()
+        private let store: DmrPasswordStore
 
         @State private var selected = DmrPasswordView.tgifSlug
         @State private var password = ""
@@ -142,6 +158,16 @@
         /// Debounces autosave so the Keychain is written once you stop typing,
         /// not on every keystroke — the same shape the account password uses.
         @State private var saveTask: Task<Void, Never>?
+        /// The password test, keyed by the network it was for.
+        @State private var tests: SettingsTestRuns<String>
+
+        init(
+            systems: [SystemChoice], store: DmrPasswordStore, tests: SettingsTestRuns<String>
+        ) {
+            self.systems = systems
+            self.store = store
+            _tests = State(initialValue: tests)
+        }
 
         var body: some View {
             VStack(alignment: .leading, spacing: 4) {
@@ -188,6 +214,9 @@
                         .settingsCaptionIndent()
                 }
                 if saved.contains(selected) {
+                    testRow
+                        .settingsCaptionIndent()
+                        .padding(.vertical, 2)
                     Button("Remove password for \(selected)", role: .destructive, action: remove)
                         .buttonStyle(.link)
                         .font(.caption)
@@ -200,13 +229,17 @@
                 // A secret typed for one network must never be carried over to
                 // the next by a picker change.
                 saveTask?.cancel()
+                saveTask = nil
                 password = ""
                 message = nil
+                tests.inputsChanged()
             }
             .onChange(of: password) { _ in scheduleSave() }
+            .onChange(of: session.dmrRadioID) { _ in tests.inputsChanged() }
             .onDisappear {
                 password = ""
                 saveTask?.cancel()
+                saveTask = nil
             }
         }
 
@@ -237,27 +270,79 @@
 
         private func scheduleSave() {
             message = nil
+            tests.inputsChanged()
             saveTask?.cancel()
+            saveTask = nil
             guard !password.isEmpty else { return }
             saveTask = Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 700_000_000)
                 guard !Task.isCancelled else { return }
+                saveTask = nil
                 persist()
             }
         }
 
-        private func persist() {
+        /// `false` when there was nothing to save or the Keychain refused it.
+        @discardableResult
+        private func persist() -> Bool {
             let system = selected
             let secret = password
-            guard !secret.isEmpty else { return }
+            guard !secret.isEmpty else { return false }
             do {
                 try store.save(secret, system: system)
                 saved.insert(system)
                 message = "Saved ✓"
                 AccessibilityAnnouncer.post("DMR password saved for \(system)", priority: .medium)
+                return true
             } catch {
                 message = "Couldn’t save to the Keychain."
                 AccessibilityAnnouncer.post("Couldn’t save to the Keychain.", priority: .medium)
+                return false
+            }
+        }
+
+        private var testRow: some View {
+            let address = DmrTestAddress.resolve(system: selected, entries: reflectors.entries)
+            let problem = DmrTestButton.problem(
+                radioID: session.dmrRadioID, hasAddress: address != nil)
+            return SettingsTestControl(
+                accessibilityLabel: "Test password for \(selected)",
+                isRunning: tests.isRunning(selected),
+                result: tests.result(selected),
+                isEnabled: problem == nil && !tests.isBusy,
+                help: problem ?? DmrTestButton.help,
+                action: {
+                    if let address { runTest(host: address.host, port: address.port) }
+                })
+        }
+
+        /// Log in to the selected network and leave again. It waits on the
+        /// server for seconds, so it runs off the main thread and comes back
+        /// with the result, which `tests` drops if the network, password or
+        /// radio ID changed meanwhile.
+        private func runTest(host: String, port: UInt16) {
+            let system = selected
+            // A password in the box is the one the operator means to test.
+            // When it can't be saved, `persist` has said so and there is no
+            // test.
+            saveTask?.cancel()
+            saveTask = nil
+            if SaveBeforeTest.dmr(
+                typedPassword: password, stored: store.password(system: system))
+            {
+                guard persist() else { return }
+            }
+            guard let ticket = tests.begin(system) else { return }
+            message = nil
+            let session = self.session
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = SettingsTestResult.dmrLogin(
+                    Result { try session.testDMRLogin(system: system, host: host, port: port) })
+                DispatchQueue.main.async {
+                    if tests.finish(ticket, result) {
+                        AccessibilityAnnouncer.post(result.text, priority: .medium)
+                    }
+                }
             }
         }
 
@@ -270,6 +355,7 @@
                 try store.remove(system: system)
                 saved.remove(system)
                 password = ""
+                tests.inputsChanged()
                 message = "Removed."
                 AccessibilityAnnouncer.post(
                     "DMR password removed for \(system)", priority: .medium)

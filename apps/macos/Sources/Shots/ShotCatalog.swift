@@ -158,6 +158,12 @@
 
         static let serialSize = CGSize(width: 420, height: 520)
         static let signInSize = CGSize(width: 420, height: 360)
+        static let signInTestedSize = CGSize(width: 390, height: 420)
+        static let dmrTestedSize = CGSize(width: 390, height: 340)
+
+        /// Made up: no such registration, and the password is never drawn.
+        static let dmrRadioID = "1234567"
+        static let madeUpPassword = "picture-check"
 
         // MARK: - Driving the session
 
@@ -371,6 +377,10 @@
                 }
             }
                 + both("settings-vocoders-vocals", size: settingsSize) { vocalsVocoders($0) }
+                + both("settings-vocoders-dongle", size: settingsSize) { env in
+                    env.pretendDongleConnected()
+                    openSettings(env, expanded: .vocoders)
+                }
         }
 
         /// The AllStarLink account with Advanced open, showing the sign-in
@@ -404,13 +414,100 @@
                 })
         }
 
+        /// An AllStarLink account and a TGIF password, saved, so Settings
+        /// shows their Test buttons. The Settings pane builds its own stores;
+        /// `ShotEnvironment` has put those in memory, and this refuses to
+        /// write anywhere else.
+        @MainActor
+        static func savedPasswords(_ env: ShotEnvironment) {
+            precondition(ProcessStorage.keychainIsInMemory, "this would write the real Keychain")
+            try? KeychainCredentialStore().save(
+                Credentials(portalUser: callsign, portalPass: madeUpPassword))
+            try? KeychainDmrPasswordStore().save(madeUpPassword, system: "tgif")
+            env.session.dmrRadioID = dmrRadioID
+        }
+
+        /// The Test buttons, before anything was tested, in the Settings pane;
+        /// then each section on its own with results to show.
+        static var settingsTests: [ShotState] {
+            both("settings-account-saved", size: settingsSize) { env in
+                savedPasswords(env)
+                openSettings(env, expanded: .account)
+            }
+                + both("settings-dmr-saved", size: settingsSize) { env in
+                    savedPasswords(env)
+                    openSettings(env, expanded: .dmr)
+                }
+                + [(ColorScheme.light, "light"), (.dark, "dark")].flatMap { scheme, suffix in
+                    [
+                        signInTested(
+                            "sign-in-tested-\(suffix)", scheme,
+                            [.wtOnly: .ok, .appAuthOnly: .refused]
+                        ),
+                        // The two longest sentences, for the wrapping.
+                        signInTested(
+                            "sign-in-tested-long-\(suffix)", scheme,
+                            [.wtOnly: .rateLimited, .appAuthOnly: .noToken]),
+                        dmrTested("dmr-tested-\(suffix)", scheme, .accepted),
+                        dmrTested("dmr-tested-refused-\(suffix)", scheme, .passwordRefused),
+                    ]
+                }
+        }
+
+        private static func signInTested(
+            _ name: String, _ scheme: ColorScheme, _ outcomes: [PortalAuth: SignInTestOutcome]
+        ) -> ShotState {
+            ShotState(
+                name: name, scheme: scheme, size: signInTestedSize, setup: { _ in },
+                view: { _ in
+                    AnyView(
+                        CredentialsView(
+                            store: InMemoryCredentialStore(
+                                Credentials(portalUser: callsign, portalPass: madeUpPassword)),
+                            tests: SettingsTestRuns(
+                                results: outcomes.mapValues { .signIn(.success($0)) })
+                        )
+                        .padding(16)
+                        .frame(
+                            width: signInTestedSize.width, height: signInTestedSize.height,
+                            alignment: .topLeading
+                        )
+                        // Without it the dark picture is light text on nothing.
+                        .background(Color(nsColor: .windowBackgroundColor)))
+                })
+        }
+
+        private static func dmrTested(
+            _ name: String, _ scheme: ColorScheme, _ outcome: DMRLoginOutcome
+        ) -> ShotState {
+            ShotState(
+                name: name, scheme: scheme, size: dmrTestedSize,
+                setup: { env in
+                    env.session.dmrRadioID = dmrRadioID
+                    env.settingsDisclosure.setExpanded(.dmr, true)
+                },
+                view: { _ in
+                    AnyView(
+                        List {
+                            DmrSettingsView(
+                                store: InMemoryDmrPasswordStore(["tgif": madeUpPassword]),
+                                tests: SettingsTestRuns(
+                                    results: ["tgif": .dmrLogin(.success(outcome))]))
+                        }
+                        .listStyle(.inset)
+                        .frame(width: dmrTestedSize.width, height: dmrTestedSize.height))
+                })
+        }
+
         static var micAnalyzer: [ShotState] {
             both("mic-analyzer", size: analyzerSize) { env in
                 env.navigation.pane = .micAnalyzer
             }
         }
 
-        static var all: [ShotState] { mainPanel + settings + signIn + micAnalyzer }
+        static var all: [ShotState] {
+            mainPanel + settings + signIn + settingsTests + micAnalyzer
+        }
 
         // MARK: - Change checks
 

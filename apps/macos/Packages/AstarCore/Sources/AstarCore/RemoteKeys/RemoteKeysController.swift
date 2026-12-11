@@ -111,8 +111,8 @@ public final class RemoteKeysController {
         session.onIdlePress = { [weak self] in
             MainActor.assumeIsolated { self?.idlePress() ?? false }
         }
-        dialer.onDialFailed = { [weak self] node, _ in
-            MainActor.assumeIsolated { self?.dialFailed(node: node) }
+        dialer.onDialFailed = { [weak self] node, message in
+            MainActor.assumeIsolated { self?.dialFailed(node: node, message: message) }
         }
         watchSession()
         reader.onReport = { [weak self] byte in
@@ -309,9 +309,16 @@ public final class RemoteKeysController {
         return true
     }
 
-    private func dialFailed(node: String) {
+    /// `message` is what the popover shows. It is too long to speak, except
+    /// when a test in Settings held the dial off: that has nothing to do with
+    /// the repeater, so the reason is spoken in place of its name.
+    private func dialFailed(node: String, message: String? = nil) {
         guard buttonDial != nil else { return }
         buttonDial = nil
+        if let message, message == CallSession.ConnectError.testInProgress.errorDescription {
+            speaker.speak(message)
+            return
+        }
         speaker.speak("Couldn't connect to \(spokenName(node))")
     }
 
