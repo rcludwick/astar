@@ -12,7 +12,26 @@ inline. All 228 issues (164 of them closed) were exported to
 `docs/issues-archive.jsonl`, which is gitignored and local-only; a committed copy of the
 tracker's final state survives in git history at the migration commit.
 
-## Open items (226)
+## Open items (229)
+
+### iax-tonekeyed — Leaving the call screen while touch tones send may leave the call transmitting
+*P1 high · bug · labels: dtmf, ptt, safety, cx:2*
+
+Found 2026-12-08 by reading the code; not reproduced yet. Sending an in-band
+touch tone keys the call (`Manager::begin_announcement` in
+`crates/astar-iax/src/manager.rs`). Only `Manager::poll_announcements` unkeys
+it when the tone ends, and in the macOS app that runs only when the app takes
+a snapshot (`Station::snapshot` calls `pump_dtmf`). The app stops polling when
+you leave the call screen, unless serial PTT is active, a Bluetooth button is
+linked or PTT is held (`PollPolicy.keepsPolling`). So opening Settings before
+the tones finish could leave the call keyed until polling starts again. The
+key goes straight to the `Manager`, so the transmit time-out doesn't appear to
+cover it.
+
+The fix belongs in the engine: the tone's end must unkey the call whether or
+not anyone polls, and the transmit time-out must cover this key too. Start
+with a failing loopback test: send a digit, take no more snapshots, and expect
+the far end to hear the unkey.
 
 ### iax-dv33deaf — Enrolling a DVstick 33 can leave it deaf until it is unplugged
 *P2 medium · bug · labels: dstar, ambe, hardware, cx:2*
@@ -140,6 +159,36 @@ nothing toward ending the link is `them`. Tests:
 `a_peer_hangup_with_nothing_from_us_is_theirs` in
 `crates/astar-iax/tests/link_log.rs`. Found by nodebench (RIG.md, Speech
 echo, S4).
+
+### iax-lostdialing — A System Fusion or NXDN link that is lost reads as dialing
+*P2 medium · bug · labels: console, ysf, nxdn, cx:1*
+
+Found 2026-12-08 by reading the code; not reproduced yet. When the reflector
+stops answering, or a receive fails, the link thread (`run` in
+`crates/astar-console/src/ysf.rs` and `nxdn.rs`) leaves its loop and always
+stores `LinkState::Idle` last. `ConsoleSession::snapshot` shows `Idle` as
+`CallStatus::Dialing`, so a lost link would look like a dial that never ends
+until you hang up. The DMR login test in Settings would also say "Finish the
+call first, then test." until then.
+
+P25 keeps track of whether the link failed and stores `Failed` last (`run` in
+`p25.rs`). Do the same in these two. Start with a failing test for each: a
+loopback reflector that links and then goes quiet, as P25's lost-link test does.
+
+### iax-canconnect — D-Star, YSF and NXDN `*_can_connect` miss a live node link
+*P3 low · bug · labels: console, dstar, ysf, nxdn, cx:1*
+
+`ConsoleSession::dstar_can_connect`, `ysf_can_connect` and `nxdn_can_connect`
+(`crates/astar-console/src/session.rs`) answer "would a connect be refused
+right now?" from their own list of what is live. The list leaves out node
+links, which live in the Manager's call table and never set `active`. So with
+a link up they say yes, and the connect is then refused with
+`AlreadyConnected`. The connect itself is safe: `open_voice_route` makes the
+full check.
+
+`dmr_can_connect` had the same gap until 2026-12-08, when it was changed to
+call `can_open_voice_route`. Do the same for these three, with a test for each
+that holds a loopback link, like `p25_can_connect_refuses_while_an_iax2_link_is_up`.
 
 ### iax-appauthin — astar-server: admit app callers by validating their AppAuth token
 *P2 medium · feature · labels: server, allstar, auth, cx:3*

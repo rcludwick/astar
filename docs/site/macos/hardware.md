@@ -51,6 +51,8 @@ On the UCI150, set the **PTT DEST switch to CTS** so operator key presses arrive
 
 ### First-time UCI150 checklist
 
+If you don't have one yet, AllScan's [UCI145 and UCI150 page](https://allscan.info/products/uci145-uci150/) describes it, and its [products page](https://allscan.info/products/#ordering) explains how to order one. When you order, say which microphone you'll use, because the UCI150 comes with an adapter board for it.
+
 1. On the UCI150, set the **PTT DEST switch to CTS**.
 2. Plug the interface into your Mac.
 3. Enable serial PTT in astar's serial settings and leave the transport set to **raw USB**.

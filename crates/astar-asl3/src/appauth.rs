@@ -61,8 +61,9 @@ pub fn new_client_id() -> String {
 /// # Errors
 /// [`Asl3Error::Login`] when the service refuses the credentials (HTTP 200,
 /// `status: false`); [`Asl3Error::RateLimited`] on HTTP 429;
+/// [`Asl3Error::NoToken`] for a success that carried no usable token;
 /// [`Asl3Error::Http`] for a malformed `client_id`, a transport failure, a
-/// non-JSON body, any other status, or a success that carried no usable token.
+/// non-JSON body, or any other status.
 pub fn mint_app_token_at(
     api_base: &str,
     creds: &PortalCredentials,
@@ -138,7 +139,7 @@ pub fn mint_app_token_at(
             .chars()
             .any(|c| c == '/' || c.is_whitespace() || c.is_control())
     {
-        return Err(Asl3Error::Http(format!(
+        return Err(Asl3Error::NoToken(format!(
             "POST {REQUEST_PATH}: HTTP {status}, no usable auth-token in the response"
         )));
     }
@@ -376,8 +377,6 @@ mod tests {
             (400, r#"{"status":false}"#),
             (500, "oops"),
             (200, "<html>not json</html>"),
-            (200, r#"{"status":true,"auth-token":null}"#),
-            (200, r#"{"status":true,"auth-token":"a/b"}"#),
         ] {
             let stub = serve(move |_| Response::text(code, body));
             match mint_app_token_at(&stub.url(), &creds("AJ7HR"), CID) {
@@ -386,6 +385,61 @@ mod tests {
                     assert!(!msg.contains("not-a-real-password"), "{msg}");
                 }
                 other => panic!("{code} {body}: expected Http, got {other:?}"),
+            }
+        }
+    }
+
+    /// Signed in, but nothing that can be dialled: its own category, naming
+    /// the path. The unusable token itself is not repeated.
+    #[test]
+    fn a_success_without_a_usable_token_is_no_token() {
+        for body in [
+            r#"{"status":true,"auth-token":null}"#,
+            r#"{"status":true}"#,
+            r#"{"status":true,"auth-token":"odd/tok"}"#,
+        ] {
+            let stub = serve(move |_| Response::text(200, body));
+            match mint_app_token_at(&stub.url(), &creds("AJ7HR"), CID) {
+                Err(Asl3Error::NoToken(msg)) => {
+                    assert!(msg.contains(REQUEST_PATH), "{body}: {msg}");
+                    assert!(!msg.contains("not-a-real-password"), "{msg}");
+                    assert!(!msg.contains("odd/tok"), "{msg}");
+                }
+                other => panic!("{body}: expected NoToken, got {other:?}"),
+            }
+        }
+    }
+
+    /// A sign-in that gave no token is a failure like any other to a "first"
+    /// mode: the other one is tried, and when both fail the precedence holds.
+    #[test]
+    fn no_token_falls_through_and_keeps_the_precedence() {
+        let wt_empty = (200, r#"{"status":"OK","auth":1,"token":"","msg":"ok"}"#);
+        let app_empty = (200, r#"{"status":true,"auth-token":null}"#);
+        assert_eq!(
+            mint(&both(wt_empty, APP_OK), PortalAuth::WtFirst).unwrap(),
+            "apptok/AJ7HR"
+        );
+        assert_eq!(
+            mint(&both(WT_OK, app_empty), PortalAuth::AppAuthFirst).unwrap(),
+            "wttok"
+        );
+        for mode in [PortalAuth::WtFirst, PortalAuth::AppAuthFirst] {
+            for (wt, app) in [(wt_empty, APP_NO), (WT_NO, app_empty)] {
+                let got = mint(&both(wt, app), mode);
+                assert!(matches!(got, Err(Asl3Error::Login)), "{mode}: {got:?}");
+            }
+            let got = mint(&both(wt_empty, (429, "{}")), mode);
+            assert!(
+                matches!(got, Err(Asl3Error::RateLimited)),
+                "{mode}: {got:?}"
+            );
+            match mint(&both(wt_empty, app_empty), mode) {
+                Err(Asl3Error::Http(msg)) => {
+                    assert!(msg.contains("/api/v2/auth-wt-legacy"), "{msg}");
+                    assert!(msg.contains(REQUEST_PATH), "{msg}");
+                }
+                other => panic!("{mode}: expected Http naming both, got {other:?}"),
             }
         }
     }

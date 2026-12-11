@@ -141,7 +141,12 @@ public struct NullStation: StationDriving {
     public func sendDTMF(sequence: String) throws {}
     public func cancelDTMF() throws {}
     public func disconnect() throws {}
-    public func testMintToken() throws { throw NullStationError.noEngine }
+    public func testSignIn(_ mode: PortalAuth) throws -> SignInTestOutcome {
+        throw NullStationError.noEngine
+    }
+    public func testDMRLogin(
+        system: String, host: String, port: UInt16, radioID: UInt32, password: String
+    ) throws -> DMRLoginOutcome { throw NullStationError.noEngine }
     public func connectM17(host: String, port: UInt16, module: Character, callsign: String) throws {
     }
     public func m17Disconnect() throws {}

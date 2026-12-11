@@ -366,6 +366,85 @@ fn appauth_first_falls_back_to_wt() {
     );
 }
 
+/// A stub where both sign-ins succeed, so which one was asked is the only
+/// thing a test can tell apart.
+fn spawn_both_ok() -> Stub {
+    serve(|rq| {
+        if rq.target.starts_with(APPAUTH) {
+            Response::text(200, r#"{"status":true,"auth-token":"apptok"}"#)
+        } else {
+            Response::text(
+                200,
+                r#"{"status":"OK","auth":1,"token":"wttok","msg":"ok"}"#,
+            )
+        }
+    })
+}
+
+/// `test_sign_in` asks exactly the service it is told to, whatever method the
+/// station is set to, and leaves that setting alone.
+#[test]
+fn test_sign_in_asks_only_the_named_service_and_keeps_the_stations_method() {
+    use astar_station::PortalAuth;
+    for (mode, path) in [
+        (PortalAuth::WtOnly, "/api/v2/auth-wt-legacy"),
+        (PortalAuth::AppAuthOnly, APPAUTH),
+    ] {
+        for own in PortalAuth::ALL {
+            let stub = spawn_both_ok();
+            let s = test_station(StationConfig {
+                portal_auth: own,
+                ..portal_cfg(stub.url(), "")
+            });
+            s.test_sign_in(mode).expect("the stub signs everyone in");
+            let targets: Vec<String> = stub.requests().into_iter().map(|r| r.target).collect();
+            assert_eq!(targets, vec![path.to_string()], "{mode} on a {own} station");
+            assert_eq!(s.portal_auth(), own, "{mode}");
+            assert!(matches!(s.snapshot().status, CallStatus::Idle));
+        }
+    }
+}
+
+/// An "only" mode that fails does not fall back to the service that would have
+/// worked, its category survives, and the password is in neither rendering.
+#[test]
+fn test_sign_in_reports_a_refusal_without_trying_the_other_service() {
+    use astar_station::PortalAuth;
+    let stub = serve(|rq| {
+        if rq.target.starts_with(APPAUTH) {
+            Response::text(200, r#"{"status":false,"auth-token":null}"#)
+        } else {
+            Response::text(
+                200,
+                r#"{"status":"OK","auth":1,"token":"wttok","msg":"ok"}"#,
+            )
+        }
+    });
+    let s = test_station(portal_cfg(stub.url(), ""));
+    let err = s.test_sign_in(PortalAuth::AppAuthOnly).unwrap_err();
+    assert!(
+        matches!(err, StationError::Portal(Asl3Error::Login)),
+        "{err:?}"
+    );
+    assert!(!format!("{err} {err:?}").contains("not-a-real-password"));
+    let targets: Vec<String> = stub.requests().into_iter().map(|r| r.target).collect();
+    assert_eq!(targets, vec![APPAUTH.to_string()]);
+}
+
+/// With no credentials there is nothing to test: an error, and
+/// `has_portal_credentials` tells it from a portal that issued no token.
+#[test]
+fn test_sign_in_without_credentials_is_an_error() {
+    let s = test_station(StationConfig::default());
+    assert!(!s.has_portal_credentials());
+    assert!(matches!(
+        s.test_sign_in(astar_station::PortalAuth::WtOnly),
+        Err(StationError::Portal(_))
+    ));
+    let stub = spawn_both_ok();
+    assert!(test_station(portal_cfg(stub.url(), "")).has_portal_credentials());
+}
+
 /// LIVE end-to-end mint against the real `AllStarLink` portal — opt-in only,
 /// mirroring the `IAX_PARROT_LIVE` gating used elsewhere for network/hardware
 /// paths. Set `IAX_PORTAL_LIVE=1` plus `ASL_USER` / `ASL_PASS` / `ASL_NODE`

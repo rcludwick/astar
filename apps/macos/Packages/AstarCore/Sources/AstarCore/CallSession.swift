@@ -975,7 +975,7 @@ public final class CallSession {
     //      can never interleave with `disconnect()`'s bump+clear (a plain
     //      lock around the counter alone doesn't protect this, since the
     //      writes below it may need to hop to main asynchronously).
-    // 2. `dialInFlight` is a single-flight guard, separate from the
+    // 2. `dialSlot` is a single-flight guard, separate from the
     //    generation counter: `claimDial()` throws `ConnectError
     //    .dialInProgress` — touching nothing — if another dial is already
     //    in flight, rather than letting a second engine call start
@@ -991,13 +991,34 @@ public final class CallSession {
     //    which is the entire point of this fix — it only bumps the
     //    generation; it never claims/releases the single-flight slot.
     //
+    // A DMR login test (`testDMRLogin`) holds the same slot, so a dial and a
+    // test never overlap. It establishes nothing and publishes nothing, so it
+    // has no generation and no completion to gate: `holdDialSlot` takes only
+    // the slot. The slot records which of the two holds it, so whoever is
+    // refused is told what they are waiting for. Going through `claimDial`/`releaseDial` would bump the
+    // generation and run the recording rules, and either one drops a
+    // recording that is waiting for a just-dialed call to answer.
+    //
     // Touched from both the main thread (`disconnect()`, and any `connect`
     // call made directly on main) and the background queue `dispatchConnect`
-    // runs on, so the raw counter/flag are a lock-protected `Int`/`Bool`
+    // runs on, so the raw counter and slot are lock-protected
     // rather than observed, main-thread-only properties like `dialedNode`.
     private let dialGenerationLock = NSLock()
     @ObservationIgnored private var _dialGeneration = 0
-    @ObservationIgnored private var dialInFlight = false
+    /// Who holds the dial slot, `nil` when it is free.
+    @ObservationIgnored private var dialSlot: DialSlotHolder?
+
+    private enum DialSlotHolder {
+        case dial, test
+
+        /// What to tell whoever finds the slot taken.
+        var refusal: ConnectError {
+            switch self {
+            case .dial: return .dialInProgress
+            case .test: return .testInProgress
+            }
+        }
+    }
 
     /// Bump the generation, invalidating any dial already in flight. Used by
     /// `disconnect()`, which doesn't touch the single-flight slot (see the
@@ -1023,21 +1044,32 @@ public final class CallSession {
 
     /// Claim exclusive dialing rights (astar-dialrace, single-flight): throws
     /// `ConnectError.dialInProgress`, touching nothing, if another dial is
-    /// already in flight; otherwise marks one in flight and returns a fresh
-    /// generation. Always pair with `releaseDial`.
+    /// already in flight, or `.testInProgress` if a DMR login test is;
+    /// otherwise marks one in flight and returns a fresh generation. Always pair with `releaseDial`.
     private func claimDial(for network: Network) throws -> Int {
         dialGenerationLock.lock()
         defer { dialGenerationLock.unlock() }
-        guard !dialInFlight else {
-            throw ConnectError.dialInProgress
-        }
-        dialInFlight = true
+        if let dialSlot { throw dialSlot.refusal }
+        dialSlot = .dial
         _dialGeneration += 1
         // What was recording as this dial began, read before the dial's own
         // teardown of the previous call can end it.
         recordingAtDialStart = recordingSnapshot
         _dialNetworkInFlight = network
         return _dialGeneration
+    }
+
+    /// Keep every dial out while the test `body` runs, and nothing more: see
+    /// the block comment above. Without running `body`, throws
+    /// `ConnectError.dialInProgress` if a dial has the slot, or
+    /// `.testInProgress` if another test does.
+    private func holdDialSlot<T>(_ body: () throws -> T) throws -> T {
+        try dialGenerationLock.withLock {
+            if let dialSlot { throw dialSlot.refusal }
+            dialSlot = .test
+        }
+        defer { dialGenerationLock.withLock { dialSlot = nil } }
+        return try body()
     }
 
     /// The recording running when the in-flight dial claimed its slot
@@ -1077,7 +1109,7 @@ public final class CallSession {
             dialGenerationLock.unlock()
             defer {
                 dialGenerationLock.lock()
-                dialInFlight = false
+                dialSlot = nil
                 _dialNetworkInFlight = nil
                 dialGenerationLock.unlock()
             }
@@ -2081,6 +2113,12 @@ public final class CallSession {
         /// stale dial's completion tearing down a NEWER dial's live session)
         /// impossible by construction rather than merely unreachable today.
         case dialInProgress
+        /// A DMR password test holds the dial slot, so neither a dial nor
+        /// another test can start until it returns, within seconds.
+        case testInProgress
+        /// A call is up, so a DMR password cannot be tested: the test would
+        /// log in beside it, and many networks allow one login per radio ID.
+        case callInProgress
         /// The D-Star dial field's text names nothing in the directory and
         /// does not parse as `host[:port]/module` either.
         case badDStarTarget
@@ -2187,6 +2225,10 @@ public final class CallSession {
                 return "astar can't connect to \(name) yet."
             case .dialInProgress:
                 return "Already connecting — try again in a moment."
+            case .testInProgress:
+                return "A test is still running. Try again in a moment."
+            case .callInProgress:
+                return DmrTestButton.finishCallFirst
             case .badDStarTarget:
                 return
                     "Enter a reflector name and module (XLX836 A), "
@@ -2857,8 +2899,8 @@ public final class CallSession {
     /// the 9-digit multi-device convention (`id × 100 + nn`) fits for ids
     /// below 167,772. So this converts rather than refusing -- and refuses
     /// only the two cases that are not registrations: absent, and too wide.
-    private func dmrRadioIDValue() throws -> UInt32 {
-        let digits = RadioID.sanitized(dmrRadioID)
+    static func dmrRadioIDValue(_ text: String) throws -> UInt32 {
+        let digits = RadioID.sanitized(text)
         guard !digits.isEmpty else { throw ConnectError.missingDMRRadioID }
         guard let value = UInt32(digits), value > 0, value <= RadioID.maximum else {
             throw ConnectError.dmrRadioIDOutOfRange
@@ -2891,7 +2933,7 @@ public final class CallSession {
         guard !callsign.isEmpty else {
             throw ConnectError.missingCallsign
         }
-        let radioID = try dmrRadioIDValue()
+        let radioID = try Self.dmrRadioIDValue(dmrRadioID)
         // The gate, before anything else about this network is looked up: an
         // operator who has not consented should not even have their password
         // read, let alone a socket opened.
@@ -2934,6 +2976,51 @@ public final class CallSession {
                 try? station.dmrDisconnect()
                 try? station.disconnect()
             })
+    }
+
+    /// Whether a call is up or being dialed on any network, asked of the engine
+    /// now. For deciding whether replacing the station would hang one up:
+    /// `status` is only as new as the last poll, and polling stops while
+    /// Settings is open. Not observed. Main thread only.
+    public func hasCallOrDial() -> Bool {
+        if isConnecting || dialGenerationLock.withLock({ dialSlot == .dial }) { return true }
+        return isCallUpNow()
+    }
+
+    /// Whether the engine has a call dialing or answered, or the last poll's
+    /// answer if the engine can't be asked.
+    private func isCallUpNow() -> Bool {
+        let now = (try? station.readSnapshot())?.status ?? status
+        return now == .dialing || now == .answered
+    }
+
+    /// Test the password saved for the DMR network `system`: log in to its
+    /// server as the operator's radio ID, then leave. No link, no audio, no
+    /// vocoder, and nothing published.
+    ///
+    /// Refused during a call or a dial, and no dial can start until it
+    /// returns. It never hangs anything up. A call that has ended is no
+    /// obstacle, and needs no `station.disconnect()` first, as a dial does:
+    /// the engine's own check looks past it, and still refuses for a node
+    /// link, which `status` doesn't show. The password is read here and handed
+    /// straight to the engine, as `connectDMR` does.
+    ///
+    /// Blocks for a name lookup and up to 8 seconds more. Run it off the main
+    /// thread.
+    public func testDMRLogin(system: String, host: String, port: UInt16) throws -> DMRLoginOutcome {
+        let radioID = try Self.dmrRadioIDValue(dmrRadioID)
+        if DmrDial.family(ofSystem: system)?.requiresConsent == true, !brandmeisterConsent {
+            throw ConnectError.brandmeisterNotConsented
+        }
+        guard let password = dmrPasswords?.password(system: system) else {
+            throw ConnectError.missingDMRPassword
+        }
+        return try holdDialSlot {
+            // Asked of the engine, with the slot held: see `hasCallOrDial`.
+            guard !isCallUpNow() else { throw ConnectError.callInProgress }
+            return try station.testDMRLogin(
+                system: system, host: host, port: port, radioID: radioID, password: password)
+        }
     }
 
     /// The `.echolink` arm of `connect(node:network:)`.
@@ -3269,18 +3356,18 @@ public final class CallSession {
 
     /// Choose how AllStarLink sign-in works: stored in preferences (so it
     /// travels in an exported config) and applied to the station at once, so
-    /// the next dial and the credentials Test button both use it.
+    /// the next dial uses it.
     public func setSignInMethod(_ method: PortalAuth) {
         if signInMethod != method { signInMethod = method }
         AllStarSignIn.save(method, prefs)
         try? station.setPortalAuth(method)
     }
 
-    /// Validate WebTransceiver token minting (login + mint + discard) without
-    /// placing a call (astar-2fde). Blocking network call — run it off the main
-    /// thread. Throws on bad credentials / unknown node / network failure.
-    public func testTokenMint() throws {
-        try station.testMintToken()
+    /// Sign in to AllStarLink by `mode` with the saved account, without placing
+    /// a call, and discard the token (astar-2fde). `signInMethod`, which calls
+    /// use, is not changed. Blocks on the network: run it off the main thread.
+    public func testSignIn(_ mode: PortalAuth) throws -> SignInTestOutcome {
+        try station.testSignIn(mode)
     }
 
     /// Hang up the current call.
@@ -3300,7 +3387,7 @@ public final class CallSession {
             // of silently reviving `dialedNode`/`activeCallNetwork`. See the
             // block comment above `dialGenerationLock` for the full
             // contract. Note: this does NOT touch the single-flight
-            // `dialInFlight` slot — hanging up must always be possible
+            // `dialSlot` — hanging up must always be possible
             // mid-dial regardless of whether one is in flight; only the
             // dial that claimed it ever releases it.
             bumpDialGeneration()

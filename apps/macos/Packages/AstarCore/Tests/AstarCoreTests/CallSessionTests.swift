@@ -198,11 +198,14 @@ final class FakeStation: StationDriving {
     private(set) var spectrumDecayCalls: [Float] = []
     func setSpectrumDecay(dbPerSecond: Float) throws { spectrumDecayCalls.append(dbPerSecond) }
 
-    var mintError: Error?
-    private(set) var mintCalls = 0
-    func testMintToken() throws {
-        mintCalls += 1
-        if let mintError { throw mintError }
+    /// What `testSignIn` answers, and every mode it was asked for.
+    var signInOutcome = SignInTestOutcome.ok
+    var signInTestError: Error?
+    private(set) var signInTests: [PortalAuth] = []
+    func testSignIn(_ mode: PortalAuth) throws -> SignInTestOutcome {
+        signInTests.append(mode)
+        if let signInTestError { throw signInTestError }
+        return signInOutcome
     }
 
     func listInputs() throws -> [String] { inputsToReturn }
@@ -572,6 +575,20 @@ final class FakeStation: StationDriving {
         callLog.append("dmrDisconnect")
     }
     func dmrState() throws -> DMRState? { dmrStateValue }
+    /// What `testDMRLogin` answers, and every login it was asked to try. It
+    /// waits on the same gate as a dial.
+    var dmrLoginOutcome = DMRLoginOutcome.accepted
+    var dmrLoginTestError: Error?
+    private(set) var dmrLoginTests:
+        [(system: String, host: String, port: UInt16, radioID: UInt32, password: String)] = []
+    func testDMRLogin(
+        system: String, host: String, port: UInt16, radioID: UInt32, password: String
+    ) throws -> DMRLoginOutcome {
+        waitForGateIfSet()
+        dmrLoginTests.append((system, host, port, radioID, password))
+        if let dmrLoginTestError { throw dmrLoginTestError }
+        return dmrLoginOutcome
+    }
 
     // P25. Only the address and the callsign go to the engine: the
     // talkgroup is a label and never reaches it, which is exactly what a
@@ -682,7 +699,10 @@ private struct ThrowingStation: StationDriving {
     func sendDTMF(sequence: String) throws { throw Boom() }
     func cancelDTMF() throws { throw Boom() }
     func setSpectrumDecay(dbPerSecond: Float) throws { throw Boom() }
-    func testMintToken() throws { throw Boom() }
+    func testSignIn(_ mode: PortalAuth) throws -> SignInTestOutcome { throw Boom() }
+    func testDMRLogin(
+        system: String, host: String, port: UInt16, radioID: UInt32, password: String
+    ) throws -> DMRLoginOutcome { throw Boom() }
     func listInputs() throws -> [String] { throw Boom() }
     func listOutputs() throws -> [String] { throw Boom() }
     func setDevices(input: String?, output: String?) throws { throw Boom() }
@@ -2250,23 +2270,6 @@ final class CallSessionTests: XCTestCase {
 
         // The on-screen button and Space are the `.manual` arbiter source.
         XCTAssertEqual(fake.keyingLog, ["pttSource(manual,true)", "pttSource(manual,false)"])
-    }
-
-    func testTokenMintPassesThroughToStation() throws {
-        let fake = FakeStation()
-        let session = CallSession(station: fake)
-
-        try session.testTokenMint()
-
-        XCTAssertEqual(fake.mintCalls, 1, "testTokenMint hits the station's mint")
-    }
-
-    func testTokenMintPropagatesFailure() {
-        let fake = FakeStation()
-        fake.mintError = NullStationError.noEngine
-        let session = CallSession(station: fake)
-
-        XCTAssertThrowsError(try session.testTokenMint(), "a mint failure propagates to the caller")
     }
 
     func testDisconnectPassesThroughToStation() throws {

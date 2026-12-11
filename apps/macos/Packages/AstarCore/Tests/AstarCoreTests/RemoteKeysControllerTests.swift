@@ -452,6 +452,44 @@ final class RemoteKeysControllerTests: XCTestCase {
         XCTAssertEqual(rig.speaker.spoken, ["Couldn't connect to 77777@127.0.0.1"])
     }
 
+    /// A DMR password test in Settings holds off every dial for a few seconds.
+    /// Nothing is wrong with the repeater, so its name isn't in the reason.
+    func testAButtonDialDuringADMRTestSaysATestIsRunning() {
+        let defaults = bluetoothScratchDefaults(cleanup: self)
+        let station = FakeStation()
+        let session = CallSession(
+            station: station, hasCredentials: true,
+            dmrPasswords: InMemoryDmrPasswordStore(["tgif": "not-a-real-password"]),
+            userDefaults: defaults)
+        session.dmrRadioID = "1234567"
+        let rig = RemoteKeysRig(
+            self, favorites: entries("a"), session: session, station: station, defaults: defaults)
+        rig.attach()
+        rig.tapRepeater()
+
+        let entered = DispatchSemaphore(value: 0)
+        let gate = DispatchSemaphore(value: 0)
+        station.connectEntered = entered
+        station.connectGate = gate
+        let done = expectation(description: "the test returned")
+        DispatchQueue.global(qos: .userInitiated).async {
+            _ = try? session.testDMRLogin(system: "tgif", host: "dmr.invalid", port: 62031)
+            done.fulfill()
+        }
+        entered.wait()
+
+        XCTAssertEqual(session.bluetoothPTT(.press), .dialed)
+        waitUntil { rig.dialer.errorText != nil && !session.isConnecting }
+        XCTAssertEqual(
+            rig.speaker.spoken,
+            ["Repeater a", "A test is still running. Try again in a moment."])
+        XCTAssertNil(station.connectedNode, "nothing was dialed")
+        XCTAssertEqual(station.pttLog, [], "and nothing was keyed")
+
+        gate.signal()
+        wait(for: [done], timeout: 2)
+    }
+
     func testIdlePressOnTextThatNamesNothingSaysSoAndDoesNotDial() {
         let rig = RemoteKeysRig(self)
         rig.attach()

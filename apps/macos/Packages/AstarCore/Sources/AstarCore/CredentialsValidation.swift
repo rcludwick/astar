@@ -56,7 +56,7 @@ public enum CredentialsValidation {
         !hasCredentials
     }
 
-    /// Shown after a token-mint test comes back rejected.
+    /// Shown after a sign-in test comes back refused.
     public static let portalRejected =
         "The AllStarLink portal rejected these credentials. Check the callsign and password."
 
@@ -65,7 +65,8 @@ public enum CredentialsValidation {
     /// - Parameters:
     ///   - text: what is currently typed in the box.
     ///   - hasSavedCredentials: whether an account is already in the Keychain.
-    ///   - portalRejected: whether the last token-mint test was rejected.
+    ///   - portalRejected: whether the sign-in tests say the callsign or
+    ///     password is wrong (`SettingsTestRuns.credentialsRefused`).
     ///
     /// The load-bearing rule is the first one. astar never pre-fills the
     /// password — it lives in the Keychain and the field reads "re-enter to

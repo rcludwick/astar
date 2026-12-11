@@ -68,9 +68,7 @@ final class DStarVocoderChoiceTests: XCTestCase {
 
     // MARK: - P25: software only
 
-    func testP25ReasonNamesIMBEAndNoDongle() {
-        XCTAssertTrue(VocoderModeRow.p25Reason.contains("IMBE"))
-        XCTAssertTrue(VocoderModeRow.p25Reason.contains("no dongle option"))
+    func testP25RowNamesItsTitleAndSoftware() {
         XCTAssertEqual(VocoderModeRow.p25Title, "P25")
         XCTAssertEqual(VocoderModeRow.p25Software, "Software (IMBE)")
         XCTAssertTrue(VocoderModeRow.p25NotInBuild.contains("can’t be dialled"))

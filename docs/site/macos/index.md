@@ -93,7 +93,7 @@ Settings → Keyboard, use Tab to move between headers and Space to toggle them.
 | **System Fusion** *(needs a dongle)* | YSF reflectors, transmit and receive. Uses AMBE+2 (hardware dongle only). |
 | **NXDN** *(needs a dongle; receive only)* | Talkgroup on an NXDNReflector. Configure your NXDN ID in Settings → NXDN. |
 | **P25** *(in testing; receive only, no dongle)* | Reflector monitoring, decoded in software. See [Listening to P25 reflectors](p25.md). |
-| **DMR** *(needs a dongle; receive only)* | Talkgroup and timeslot on a network master. Configure your DMR radio ID in Settings → DMR. |
+| **DMR** *(needs a dongle; receive only)* | Talkgroup and timeslot on a network master. Configure your radio ID and each network's password in Settings → DMR. See [Setting up DMR](dmr.md). |
 
 ## Audio and PTT hardware
 
@@ -113,6 +113,7 @@ a config uses either Bluetooth PTT or a USB radio interface. See
 * [Hardware](hardware.md), [Bluetooth PTT button](bluetooth-ptt.md), and
   [Vocoders](vocoders.md) — USB radio interfaces, PTT, and vocoder dongles.
 * [EchoLink](echolink.md) — sign-in and connecting to stations.
+* [Setting up DMR](dmr.md) — your radio ID, network passwords, and testing them.
 * [Recording](recording.md) and [SSTV pictures](sstv.md) — call recording and
   SSTV decoding.
 * [Packet log](packet-log.md) — capturing call packets for bug reports.

@@ -12,7 +12,14 @@ inline. All 129 issues (107 of them closed) were exported to
 `docs/issues-archive.jsonl`, which is gitignored and local-only; a committed copy of the
 tracker's final state survives in git history at the migration commit.
 
-## Open items (56)
+## Open items (57)
+
+### astar-acctcall — saving or clearing the AllStarLink account hangs up a live call
+*P2 medium · bug · labels: macos, settings, cx:2*
+
+Found 2026-12-08 in review of the Settings Test buttons. The engine takes the AllStarLink account when it is built, so `CredentialsView` builds a new station after every autosave and after Clear, and hands it to `CallSession.reconfigure`. Nothing there asks whether a call is up. The old station is released, and its `deinit` disconnects whatever it had, on any network. Correcting your callsign or password during a net is enough to drop you from it. The Test buttons no longer do this: they refuse while a call is up and the account still has to be saved. The autosave waiting at that moment still runs, though, so pressing Test within 0.7 seconds of typing is refused and the call drops anyway.
+
+Save to the Keychain at once, but put off the rebuild until the call ends, and say so under the password ("Saved. Used after this call."). `CallSession.hasCallOrDial()` answers whether a call or a dial is in the way on any network. Ask it rather than `status`, because the poll loop stops while Settings is open; for the same reason, the end of the call needs a trigger that works with Settings open. Clear should delete the saved account at once and put off only the rebuild.
 
 ### astar-signinadv — Settings → AllStarLink: "Advanced" does not open, so the sign-in method cannot be chosen
 *P2 medium · bug · labels: macos, settings, ui, cx:1*

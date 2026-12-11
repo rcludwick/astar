@@ -37,7 +37,7 @@ import SwiftUI
 /// theatre, not security.
 struct CredentialsView: View {
     @Environment(CallSession.self) private var session
-    private let store = KeychainCredentialStore()
+    private let store: CredentialStore
 
     @State private var accountPassword = ""
     @State private var saved = false
@@ -45,11 +45,8 @@ struct CredentialsView: View {
     /// Debounces autosave so we persist (and rebuild the station) once you stop
     /// typing, not on every keystroke.
     @State private var saveTask: Task<Void, Never>?
-    /// True while a token-mint test is in flight (shows a spinner).
-    @State private var testing = false
-    /// Outcome of the last token-mint test — tints the Test button green/red.
-    @State private var testResult: TokenTestResult = .untested
-    private enum TokenTestResult { case untested, success, failure }
+    /// The two sign-in tests: which runs, and what each found.
+    @State private var tests: SettingsTestRuns<PortalAuth>
     /// Gates the destructive "Clear" action behind a confirmation.
     @State private var confirmingClear = false
     /// The Advanced disclosure (sign-in method), folded by default.
@@ -58,9 +55,15 @@ struct CredentialsView: View {
     /// click it. Always false in the app.
     @Environment(\.signInAdvancedOpen) private var advancedHeldOpen
 
-    /// iax-6b58 landed `Station.testMintToken()` (mint + discard, no call) and
-    /// it's vendored, so the Test button is live.
-    private static let tokenTestAvailable = true
+    /// The app takes both defaults. The offscreen picture check hands in an
+    /// account held in memory, and finished tests to draw.
+    init(
+        store: CredentialStore = KeychainCredentialStore(),
+        tests: SettingsTestRuns<PortalAuth> = SettingsTestRuns()
+    ) {
+        self.store = store
+        _tests = State(initialValue: tests)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -153,17 +156,27 @@ struct CredentialsView: View {
                     .settingsCaptionIndent()
             }
 
+            // One row per sign-in AllStarLink offers, whichever of them calls
+            // are set to use: a test says whether that one works.
+            if saved {
+                ForEach(AllStarSignIn.tests, id: \.mode) { test in
+                    SettingsField(test.name) {
+                        SettingsTestControl(
+                            accessibilityLabel: "Test \(test.name) sign-in",
+                            isRunning: tests.isRunning(test.mode),
+                            result: tests.result(test.mode),
+                            isEnabled: !tests.isBusy && !loginCallsign.isEmpty,
+                            help: test.help,
+                            action: { run(test) })
+                    }
+                }
+            }
+
             HStack(spacing: 10) {
                 if saved {
-                    Button("Test", action: testTokenMint)
-                        .buttonStyle(.bordered)
-                        .tint(testTint)
-                        .disabled(!Self.tokenTestAvailable || testing)
-                        .help("Sign in with the chosen method, without placing a call")
                     Button("Clear", role: .destructive) { confirmingClear = true }
                         .buttonStyle(.bordered)
                 }
-                if testing { ProgressView().controlSize(.small) }
                 if let message {
                     Text(message).font(.caption2).foregroundStyle(.secondary)
                 }
@@ -171,16 +184,6 @@ struct CredentialsView: View {
             }
 
             advancedSection
-
-            // The mint-only engine entry point (iax-6b58) isn't vendored yet, so
-            // the Test button is disabled until then (the only mint path today is
-            // connectWT, which also places a call — we won't briefly key on air
-            // just to test). Flip `tokenTestAvailable` once it lands.
-            if saved && !Self.tokenTestAvailable {
-                Text("Token test needs an engine update (iax-6b58, in progress).")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
         }
         .onAppear(perform: loadExisting)
         // The callsign lives in another view on this same pane, so editing it
@@ -195,6 +198,7 @@ struct CredentialsView: View {
         .onDisappear {
             accountPassword = ""
             saveTask?.cancel()
+            saveTask = nil
         }
         .confirmationDialog(
             "Remove your AllStarLink account?",
@@ -224,19 +228,13 @@ struct CredentialsView: View {
                     "Sign-in method",
                     selection: Binding(
                         get: { session.signInMethod },
-                        set: { method in
-                            session.setSignInMethod(method)
-                            // A different method may pass where the last one
-                            // failed, so an earlier result no longer applies.
-                            testResult = .untested
-                            message = nil
-                        })
+                        set: { session.setSignInMethod($0) })
                 ) {
                     ForEach(PortalAuth.allCases, id: \.self) { method in
                         Text(AllStarSignIn.label(method)).tag(method)
                     }
                 }
-                .help("Which AllStarLink sign-in astar uses for each call and for Test")
+                .help("Which AllStarLink sign-in astar uses for each call")
                 Text(AllStarSignIn.retirementNote)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
@@ -254,7 +252,7 @@ struct CredentialsView: View {
         CredentialsValidation.password(
             text: accountPassword,
             hasSavedCredentials: saved,
-            portalRejected: testResult == .failure)
+            portalRejected: tests.credentialsRefused)
     }
 
     /// The callsign this account signs in with — the one and only one astar
@@ -277,22 +275,35 @@ struct CredentialsView: View {
     /// Autosave: persist ~0.7 s after the last edit, once all fields are present.
     private func scheduleSave() {
         message = nil
-        testResult = .untested  // creds changed → any prior test result is stale
+        // The callsign or password changed: what a test found, or is about to
+        // find, is about the old one.
+        tests.inputsChanged()
         saveTask?.cancel()
+        saveTask = nil
         guard canSave else { return }
         saveTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 700_000_000)
             guard !Task.isCancelled else { return }
+            saveTask = nil
             persist()
         }
     }
 
-    private func persist() {
+    /// `false`, with `message` saying why, when there was no password
+    /// to save or the Keychain refused it.
+    @discardableResult
+    private func persist() -> Bool {
         // An empty box means "unchanged", not "blank" — the password is never
         // pre-filled, so it is read back out of the Keychain and written
         // straight in again. It reaches no view state on the way through.
         let password = accountPassword.isEmpty ? (store.load()?.portalPass ?? "") : accountPassword
-        guard !password.isEmpty else { return }
+        guard !password.isEmpty else {
+            // Only a saved account gets here with an empty box, so the
+            // Keychain no longer gives its password back.
+            message = "Couldn’t read the saved password. Enter it again."
+            announce("Couldn’t read the saved password. Enter it again.")
+            return false
+        }
         let creds = Credentials(portalUser: loginCallsign, portalPass: password)
         do {
             try store.save(creds)
@@ -305,46 +316,45 @@ struct CredentialsView: View {
             saved = true
             message = "Saved ✓"
             announce("Saved")
+            return true
         } catch {
             message = "Couldn’t save to the Keychain."
             announce("Couldn’t save to the Keychain.")
+            return false
         }
     }
 
-    /// Validate WT token minting (login + mint + discard) without placing a call
-    /// (astar-2fde). The mint is a blocking network round-trip, so run it off the
-    /// main thread and hop back to publish the result.
-    private func testTokenMint() {
-        testing = true
+    /// Try one sign-in without placing a call (astar-2fde). It waits on the
+    /// network, so it runs off the main thread and comes back with the result,
+    /// which `tests` drops if the callsign or password changed meanwhile.
+    private func run(_ test: AllStarSignIn.ServiceTest) {
+        // The account on screen is the one the operator means to test, so it
+        // may have to be saved first. Decided before the waiting autosave is
+        // cancelled: a refusal must not lose the edit.
+        let step = SaveBeforeTest.signIn(
+            typedPassword: accountPassword, callsign: loginCallsign, stored: store.load(),
+            inCall: session.hasCallOrDial())
+        if step == .finishCallFirst {
+            guard let ticket = tests.begin(test.mode) else { return }
+            let refusal = SettingsTestResult.finishCallFirst
+            if tests.finish(ticket, refusal) { announce("\(test.name): \(refusal.text)") }
+            return
+        }
+        saveTask?.cancel()
+        saveTask = nil
+        // When it can't be saved, `persist` has said so and there is no test.
+        if step == .saveThenTest {
+            guard persist() else { return }
+        }
+        guard let ticket = tests.begin(test.mode) else { return }
         message = nil
-        testResult = .untested
         let session = self.session
         DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                try session.testTokenMint()
-                DispatchQueue.main.async {
-                    testing = false
-                    testResult = .success
-                    message = "Token minted ✓ — credentials valid."
-                    announce("Token minted — credentials valid.")
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    testing = false
-                    testResult = .failure
-                    message = "Token test failed — check your callsign and password."
-                    announce("Token test failed — check your callsign and password.")
-                }
+            let result = SettingsTestResult.signIn(
+                Result { try session.testSignIn(test.mode) })
+            DispatchQueue.main.async {
+                if tests.finish(ticket, result) { announce("\(test.name): \(result.text)") }
             }
-        }
-    }
-
-    /// Green after a successful mint, red after a failure, default otherwise.
-    private var testTint: Color {
-        switch testResult {
-        case .success: return .green
-        case .failure: return .red
-        case .untested: return .accentColor
         }
     }
 
@@ -358,6 +368,7 @@ struct CredentialsView: View {
         // D-Star identity with it.
         accountPassword = ""
         saved = false
+        tests.inputsChanged()
         message = "Cleared."
         announce("Cleared.")
     }

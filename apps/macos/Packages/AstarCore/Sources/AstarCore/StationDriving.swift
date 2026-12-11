@@ -66,10 +66,10 @@ public protocol StationDriving {
     /// active-call TX/RX) at once. Mirrors `Station.setSpectrumDecay(dbPerSecond:)`.
     func setSpectrumDecay(dbPerSecond: Float) throws
     func disconnect() throws
-    /// Validate WebTransceiver token minting (portal login + mint + discard)
-    /// without placing a call. Throws on failure (bad password, unknown node,
-    /// network). Needs portal creds configured in the station.
-    func testMintToken() throws
+    /// Sign in to AllStarLink by `mode` without placing a call, then discard
+    /// the token. The method the station's calls use is not changed. Blocks on
+    /// the network. Mirrors `Station.testSignIn(_:)` 1:1.
+    func testSignIn(_ mode: PortalAuth) throws -> SignInTestOutcome
     /// Change the AllStarLink sign-in method the next mint uses. Mirrors
     /// `Station.setPortalAuth(_:)`; a no-op by default for stations without
     /// an engine and for test fakes.
@@ -286,6 +286,12 @@ public protocol StationDriving {
     ) throws
     /// Disconnect the live DMR link, if any. Idempotent — a no-op while idle.
     func dmrDisconnect() throws
+    /// Log in to a DMR server and leave again, to test a password without
+    /// linking. Blocks for up to 8 seconds, and throws while a call is live.
+    /// Mirrors `Station.testDMRLogin(system:host:port:radioID:password:)` 1:1.
+    func testDMRLogin(
+        system: String, host: String, port: UInt16, radioID: UInt32, password: String
+    ) throws -> DMRLoginOutcome
     /// The live DMR link's own state — link stage, why a failed login failed,
     /// the last id heard, and whether a transmission is in progress — or `nil`
     /// when none is active. Credential-free: the master password is nowhere in

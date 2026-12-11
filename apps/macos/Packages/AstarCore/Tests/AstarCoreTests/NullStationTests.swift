@@ -43,8 +43,15 @@ final class NullStationTests: XCTestCase {
         XCTAssertNoThrow(try station.sendDTMF("#"))
     }
 
-    func testTestMintTokenThrowsNoEngine() {
-        XCTAssertThrowsError(try NullStation().testMintToken()) { error in
+    func testSettingsTestsThrowNoEngine() {
+        XCTAssertThrowsError(try NullStation().testSignIn(.wtOnly)) { error in
+            XCTAssertEqual(error as? NullStationError, .noEngine)
+        }
+        XCTAssertThrowsError(
+            try NullStation().testDMRLogin(
+                system: "tgif", host: "dmr.invalid", port: 62031, radioID: 1_234_567,
+                password: "not-a-real-password")
+        ) { error in
             XCTAssertEqual(error as? NullStationError, .noEngine)
         }
     }

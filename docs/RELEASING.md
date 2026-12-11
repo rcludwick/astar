@@ -27,10 +27,9 @@ Bullets that have been accumulating live in
 not exist) — move them into the section, edit them into prose, and commit.
 
 Also check the changelog's preamble, above the first `##` heading, for a
-paragraph that starts **Unreleased.** (today: the macOS 14 floor, and that Macs
-on macOS 13 stay on 0.1.27-beta). Move it into the new section, where the
-release notes will pick it up, and delete it from the preamble; the preamble
-is not part of any release's notes.
+paragraph that starts **Unreleased.** Move it, and any paragraphs after it, into
+the new section, where the release notes will pick them up, and delete them from
+the preamble; the preamble is not part of any release's notes.
 
 `just release` refuses to do anything until that heading names the exact version
 you asked for, because the section is what the GitHub release body is lifted

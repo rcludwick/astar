@@ -193,18 +193,32 @@
                 }
                 dstarCaption
 
+                let dongleFound = vocoders.trustedStickConnected
                 ForEach([VocoderModeRow.ysf, .nxdn, .dmr]) { row in
                     HStack(spacing: 10) {
                         Text(row.title)
                             .font(.callout)
                         Spacer(minLength: 8)
-                        Label("Dongle only", systemImage: "lock")
+                        if dongleFound {
+                            Label {
+                                Text("Dongle found")
+                            } icon: {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                            }
                             .labelStyle(.titleAndIcon)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        } else {
+                            Label("Dongle only", systemImage: "lock")
+                                .labelStyle(.titleAndIcon)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("\(row.title): dongle only")
+                    .accessibilityLabel(
+                        row.title + ": " + (dongleFound ? "dongle found" : "dongle only"))
                 }
                 Text(VocoderModeRow.ambePlus2Reason)
                     .font(.caption2)
@@ -246,13 +260,12 @@
                 .help("Which vocoder P25 uses")
             }
             .padding(.top, 4)
-            Text(
-                vocoders.p25Vocoder == .vocals
-                    ? VocoderModeRow.vocalsCaption : VocoderModeRow.p25Reason
-            )
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            if vocoders.p25Vocoder == .vocals {
+                Text(VocoderModeRow.vocalsCaption)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             p25NoticeLabel
         }
 
@@ -273,10 +286,12 @@
             .padding(.top, 4)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(VocoderModeRow.p25Title): \(label)")
-            Text(vocoders.p25Compiled ? VocoderModeRow.p25Reason : VocoderModeRow.p25NotInBuild)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if !vocoders.p25Compiled {
+                Text(VocoderModeRow.p25NotInBuild)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if vocoders.p25ChosenButMissing {
                 // A vocals choice saved by a build that had it: this build
                 // cannot honour it, and the fixed row has no picker to clear it.
