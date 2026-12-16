@@ -45,8 +45,9 @@ Dock**. The change applies immediately and persists across launches.
 * **Level meters and spectrum** — live TX and RX levels and spectrum.
 * **Record** — saves the call to an audio file. See [Recording](recording.md).
 * **SSTV picture card** — displays incoming SSTV images on AllStarLink or
-  EchoLink calls and saves finished images to a folder and gallery window. See
-  [SSTV pictures](sstv.md).
+  EchoLink calls and saves finished images to a folder and gallery window.
+  Turning on **Show Send Picture** in Settings → SSTV adds a second card for
+  sending one. See [SSTV pictures](sstv.md).
 
 Settings (⌘,) configures accounts (AllStarLink, EchoLink), audio configs,
 microphone profiles and characterization, serial PTT, Bluetooth PTT, transmit
@@ -114,8 +115,8 @@ a config uses either Bluetooth PTT or a USB radio interface. See
   [Vocoders](vocoders.md) — USB radio interfaces, PTT, and vocoder dongles.
 * [EchoLink](echolink.md) — sign-in and connecting to stations.
 * [Setting up DMR](dmr.md) — your radio ID, network passwords, and testing them.
-* [Recording](recording.md) and [SSTV pictures](sstv.md) — call recording and
-  SSTV decoding.
+* [Recording](recording.md) and [SSTV pictures](sstv.md) — call recording, and
+  receiving and sending SSTV pictures.
 * [Packet log](packet-log.md) — capturing call packets for bug reports.
 
 A full day-to-day operating guide is not written yet; see

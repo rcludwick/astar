@@ -269,7 +269,7 @@ fn flac(path: &Path, samples: &[i16]) {
 fn write_session(root: &Path, spec: &Spec<'_>) -> String {
     let tz = TimeZone::fixed(offset());
     let start_local: jiff::civil::DateTime = spec.local_start.parse().expect("a local time");
-    let start_zoned = start_local.to_zoned(tz.clone()).expect("in range");
+    let start_zoned = start_local.to_zoned_datetime(tz.clone()).expect("in range");
     let start = start_zoned.timestamp();
     let session_name = session_dir_name(&start_zoned);
     let dir = root.join(net_dir_name(spec.net)).join(&session_name);
@@ -280,7 +280,7 @@ fn write_session(root: &Path, spec: &Spec<'_>) -> String {
     for (i, &(start_ms, dur_ms, talker)) in spec.overs.iter().enumerate() {
         let seq = u32::try_from(i + 1).expect("few overs");
         let over_start = at(start, start_ms);
-        let file = over_file_name(seq, &over_start.to_zoned(tz.clone()), Some(talker));
+        let file = over_file_name(seq, &over_start.to_zoned_datetime(tz.clone()), Some(talker));
         let audio = voice(dur_ms, talker.bytes().map(u64::from).sum());
         flac(&dir.join("overs").join(&file), &audio);
         let first = usize::try_from(start_ms * 8).expect("small");
@@ -308,7 +308,12 @@ fn write_session(root: &Path, spec: &Spec<'_>) -> String {
     for (i, &(start_ms, logged_ms, mode, talker)) in spec.images.iter().enumerate() {
         let seq = u32::try_from(i + 1).expect("few pictures");
         let image_start = at(start, start_ms);
-        let file = image_file_name(seq, &image_start.to_zoned(tz.clone()), mode, Some(talker));
+        let file = image_file_name(
+            seq,
+            &image_start.to_zoned_datetime(tz.clone()),
+            mode,
+            Some(talker),
+        );
         std::fs::create_dir_all(dir.join("images")).expect("make images/");
         test_card(&dir.join("images").join(&file));
         rows.push((
@@ -364,8 +369,8 @@ fn write_session_meta(
     overs: usize,
 ) {
     let tz = TimeZone::fixed(offset());
-    let start_zoned = start.to_zoned(tz.clone());
-    let window_end = at(start, 3_600_000).to_zoned(tz.clone());
+    let start_zoned = start.to_zoned_datetime(tz.clone());
+    let window_end = at(start, 3_600_000).to_zoned_datetime(tz.clone());
     let meta = SessionMeta {
         format: META_FORMAT,
         net: spec.net.to_owned(),

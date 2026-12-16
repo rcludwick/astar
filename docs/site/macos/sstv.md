@@ -13,16 +13,15 @@ during a call, a picture card appears below the call card showing progress. When
 reception finishes, the decoded image is displayed in the card, saved as a PNG
 file, and added to the gallery window.
 
-SSTV decoding is available in the macOS app. The Windows/Linux client is paused
-and does not support SSTV yet, and `astar-server` does not decode images. To
+astar can also send a picture of your own. That part is hidden until you turn it
+on, because it keys your transmitter for as long as the picture takes; see
+[Sending a picture](#sending-a-picture). Receiving works without it and never
+transmits anything.
+
+SSTV is available in the macOS app. The Windows/Linux client is paused and does
+not support SSTV yet, and `astar-server` neither decodes nor sends images. To
 save SSTV images from recorded nets, see the
 [net recorder](../netrec.md#sstv-pictures).
-
-## astar never sends a picture
-
-astar is **receive-only** for SSTV. No picture encoder or transmit control is
-included in any shipping build. Enabling SSTV decoding only analyzes incoming
-audio and does not affect transmitted audio.
 
 ## Which networks can carry a picture
 
@@ -51,9 +50,12 @@ SSTV decoding is enabled by default. Configure it in Settings → **SSTV**:
   Finder** opens the folder, creating it if needed; any creation error appears
   in red beneath the row.
 * **Show Pictures** opens the gallery window.
+* **Advanced** holds one switch, **Show Send Picture**, which is off until you
+  turn it on. See [Sending a picture](#sending-a-picture).
 
-SSTV settings are local to this Mac and are excluded from exported
-`.astarconfig` files.
+SSTV settings are local to this Mac. They are excluded from exported
+`.astarconfig` files, and importing a file cannot change them, so no file can
+turn sending on for you.
 
 ## Watching a picture come in
 
@@ -173,6 +175,142 @@ New images appear automatically when saved, and files deleted in Finder are
 removed from the grid when the window comes forward. PNG files copied manually
 into the folder do not appear because they have no entry in `pictures.jsonl`.
 
+## Sending a picture
+
+Sending a picture means your transmitter stays keyed while astar plays the
+picture's tones into the call in place of your microphone. The shortest mode
+takes 42 seconds, and the longest takes over four and a half minutes.
+
+Identifying your station is still up to you. astar does not put your callsign on
+the picture or announce it, so identify by voice before or after, as your
+license requires.
+
+### Turn on the Send Picture button
+
+1. Open Settings → **SSTV** and click **Advanced**.
+2. Turn on **Show Send Picture**.
+
+From then on, an **SSTV** card with a **Send Picture…** button sits under the
+call card whenever you are on a call. While the switch is off, the engine inside
+astar refuses to send a picture at all, so the switch does more than hide the
+button. Turning it off while a picture is going out stops the picture.
+
+If there is no **Advanced** row, your copy of astar was
+[built without the sender](../build/prerequisites.md#sstv-sending).
+
+Sometimes the button is greyed out, and the reason is beside it:
+
+| What it says | Why |
+|---|---|
+| M17 can’t carry a picture | Only AllStarLink and EchoLink calls can. The other networks are named the same way. |
+| Not while transmitting is disabled | The call card's switch is at **TX disabled**, which is listen-only mode. Turn it back on first. |
+| Not while transmitting | You, or something else on this Mac, has the transmitter keyed. |
+| Not while a picture is being received | Wait for the incoming picture to finish. |
+
+### Choose the image, mode and framing
+
+Click **Send Picture…**. A sheet opens, and nothing is transmitted until you
+press **Send** in it.
+
+**The image.** Click **Choose Image…**, or drop an image anywhere on the sheet.
+You can drag a file from Finder, or the image itself from an app such as Photos
+or a web browser. A link to an image is not accepted: astar never downloads
+anything to send. Photos are turned the right way up, and transparent areas go
+out white.
+
+**The preview.** This is the finished picture, already cut to the mode's size,
+and it is exactly what will be sent. While a new image, mode or framing is being
+prepared, **Send** is greyed out until the preview has caught up.
+
+**The mode.** The **mode** is the SSTV format: how many pixels the picture has
+and how long it takes. The receiving end recognizes it from the picture's
+header, so you don't have to agree on one first.
+
+| Mode | Size | Keyed for | Shortest transmit time-out that fits |
+|---|---|---|---|
+| Robot 36 | 320 × 240 | 42 s | 1 min |
+| Scottie 1 | 320 × 256 | 1 min 56 s | 2 min |
+| Scottie 2 | 320 × 256 | 1 min 18 s | 2 min |
+| Scottie DX | 320 × 256 | 4 min 35 s | 5 min |
+| Martin 1 | 320 × 256 | 2 min 1 s | 3 min |
+| Martin 2 | 320 × 256 | 1 min 5 s | 2 min |
+| PD120 | 640 × 496 | 2 min 13 s | 3 min |
+| PD180 | 640 × 496 | 3 min 14 s | 4 min |
+
+The times are a few seconds longer than the ones in
+[the common modes](#the-common-modes) because they include the header and the
+silence astar sends around the picture. The sheet starts at Scottie 2 the first time, and
+after that at the mode you picked last.
+
+**The framing.** Your image is rarely the same shape as the mode. **Fill**
+covers the whole picture and crops what is left over. **Fit** keeps the whole
+image and puts black bars beside it, or above and below. The sheet always starts
+at **Fill**.
+
+Under the controls, the sheet says how long your transmitter will be keyed, and
+anything else worth knowing, such as a mode that is too long.
+
+While the sheet is open, Space is not push-to-talk. It presses whichever control
+has the keyboard focus, as it does in any Mac dialog, and that can be **Send** if
+you have tabbed to it. **Send** has no keyboard shortcut of its own.
+
+### While the picture goes out
+
+Press **Send**, and the sheet closes as soon as the picture has started. The
+card under the call now shows how far it has got, for example **Sending
+Scottie 2 · 0:32 of 1:18**, with a **Stop** button. The call card shows you as
+transmitting the whole time.
+
+For the first four seconds the card says **Starting…**, and what goes out is
+silence. An AllStarLink node smooths out uneven network delay with a small
+store of audio called a **jitter buffer**. In the first seconds after you key
+up, that buffer is still settling, and it settles by throwing away short pieces
+of audio. The picture's header lasts only a fraction of a second, and a piece
+lost there can lose the whole picture for everyone. Four seconds of silence
+puts the header after the settling.
+
+You can stop a picture in any of these ways:
+
+* Click **Stop** on the card.
+* Press any push-to-talk control: the on-screen button, Space, the PTT switch of
+  a USB radio interface, or a Bluetooth button. That press only stops the
+  picture. To talk, let go and press again.
+* Turn on listen-only mode with the call card's **TX enabled** switch, turn off
+  **Show Send Picture**, or end the call.
+
+Pressing **Cancel** right after **Send**, before the sheet has closed, stops the
+picture too.
+
+VOX, which keys when it hears you speak, cannot stop a picture or talk over it.
+If you are already talking when the picture ends, VOX waits: pause for longer
+than its **Hang Timeout**, then start again, and it keys as usual.
+
+When the picture ends, the card says how for a few seconds: **Picture sent**,
+**Stopped**, **Cut off by the transmit time limit**, or **The call ended**.
+
+### Pictures and the transmit time-out
+
+astar never transmits for longer than the **transmit time-out** in Settings →
+**Transmit**, which is 2 minutes unless you change it. Pictures get no exception,
+and sending one never changes the setting. If the mode you picked is longer than
+the time-out, the sheet says so and **Send** stays greyed out. Raise the
+time-out, or pick a shorter mode.
+
+The limit can still cut off a picture that has started, for example if you lower
+the time-out while it is going out. The card then says **Cut off by the transmit
+time limit**. The picture does not carry on from where it stopped: raise the
+time-out or choose a shorter mode, then send it again.
+
+The node or repeater at the other end may have a time limit of its own, which
+astar cannot see. If your pictures always stop at the same point for other
+people while the card says **Picture sent**, try a shorter mode.
+
+### Pictures on EchoLink
+
+EchoLink carries sound with GSM, a codec made for speech, and it blurs the
+tones a picture is made of. Pictures get through, but they come out softer than
+on AllStarLink, and the sheet reminds you of this on an EchoLink call.
+
 ## Why pictures come out clean
 
 SSTV is much more sensitive to timing errors than voice. Each scan line starts
@@ -199,5 +337,5 @@ during reception:
 SSTV decoding uses **slowrx.rs** by Jason Herald, a Rust port of **slowrx** by
 Oona Räisänen (MIT and ISC licenses; see `LICENSE-EXCEPTIONS.md` §10 and
 [License](../about/license.md)). Scan-line timing repair is implemented in
-astar's fork of the **`sstv`** crate by Tobias Klockau (MIT; see
-`LICENSE-EXCEPTIONS.md` §14).
+astar's fork of the **`sstv`** crate by Tobias Klockau, whose encoder also makes
+the tones of the pictures you send (MIT; see `LICENSE-EXCEPTIONS.md` §14).

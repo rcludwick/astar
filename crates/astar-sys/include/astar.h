@@ -2798,7 +2798,7 @@ int iax_station_picture_modes_json(IaxStation *st, char *buf, uintptr_t len);
  * smaller than the mode's `width * height * 3`, `rgba_len` not `width *
  * height * 4`, an empty image, or one over 64 megapixels;
  * `iax_station_last_error` says which); [`IAX_ERR_SUPERSEDED`] (a newer
- * prepare overtook this one); [`IAX_ERR_UNSUPPORTED`] (no `sstv-tx`); or
+ * prepare or a discard overtook this one); [`IAX_ERR_UNSUPPORTED`] (no `sstv-tx`); or
  * [`IAX_ERR_PANIC`]. `rgb_out`, `*w` and `*h` are written only on
  * [`IAX_OK`].
  *

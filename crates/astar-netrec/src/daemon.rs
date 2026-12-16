@@ -180,7 +180,7 @@ impl DaemonState {
 }
 
 fn zoned_text(net: &NetCfg, t: Timestamp) -> String {
-    t.to_zoned(net.tz.clone())
+    t.to_zoned_datetime(net.tz.clone())
         .strftime("%Y-%m-%dT%H:%M:%S%:z")
         .to_string()
 }
@@ -386,7 +386,7 @@ fn open_session(
     free: FreeFn,
 ) -> Result<(Box<dyn NetAdapter>, SessionRecorder), DaemonError> {
     let adapter = make(net).map_err(DaemonError::Adapter)?;
-    let now = clock.now().to_zoned(net.tz.clone());
+    let now = clock.now().to_zoned_datetime(net.tz.clone());
     let rec = SessionRecorder::open_with(root, net, window, adapter.rate(), now, free)?;
     Ok((adapter, rec))
 }
@@ -1060,7 +1060,7 @@ fn last_seen(path: &Path) -> Option<String> {
     let modified = fs::metadata(path).ok()?.modified().ok()?;
     let t = Timestamp::try_from(modified).ok()?;
     Some(
-        t.to_zoned(jiff::tz::TimeZone::system())
+        t.to_zoned_datetime(jiff::tz::TimeZone::system())
             .strftime("%Y-%m-%d %H:%M")
             .to_string(),
     )
@@ -1096,7 +1096,9 @@ pub fn check_report(
         .map(|w| {
             let net = &cfg.nets[w.net];
             let local = |t: Timestamp, format: &str| {
-                t.to_zoned(net.tz.clone()).strftime(format).to_string()
+                t.to_zoned_datetime(net.tz.clone())
+                    .strftime(format)
+                    .to_string()
             };
             format!(
                 "{}  {:?}  joins {}, leaves {}",

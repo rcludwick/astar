@@ -73,6 +73,8 @@ final class ConfigFixtureTests: XCTestCase {
         XCTAssertEqual(summary.directoryAdded, 13)
         XCTAssertEqual(session.directoryAll().count, 13)
         XCTAssertEqual(session.m17Callsign, "N0CALL")
+        XCTAssertFalse(session.sstvSettings.sendShown, "an import never turns sending on")
+        XCTAssertFalse(UserDefaultsSstvSettingsStore(defaults).load().sendShown)
         // The ★ must land: this is the value that was silently lost before
         // SetupController.reloadFromStore existed.
         XCTAssertNotNil(setupStore.loadDefaultID())

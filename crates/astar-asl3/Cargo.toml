@@ -10,11 +10,13 @@ description = "AllStarLink (ASL3) service layer: web-transceiver token minting a
 
 [dependencies]
 serde_json.workspace = true
-ureq = "2"
+# ~3.5: from 3.6 ureq's default TLS is aws-lc-rs, which needs cmake and a C
+# toolchain the static musl release does without; 3.5 uses ring.
+ureq = "~3.5"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
-astar-http = { path = "../astar-http", version = "0.1.29-beta", features = ["testing"] }
+astar-http = { path = "../astar-http", version = "0.1.30-beta", features = ["testing"] }
 
 [lints]
 workspace = true

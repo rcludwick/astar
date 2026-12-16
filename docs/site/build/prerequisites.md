@@ -181,6 +181,20 @@ export IAX_CODEC2_PATH=/path/to/libcodec2.dylib
     into the macOS app is covered by the notices and relinking terms in
     `LICENSE-EXCEPTIONS.md`.
 
+### Leaving out SSTV sending { #sstv-sending }
+
+There is nothing to install for this one. `just xcframework` builds the SSTV
+picture sender into the app's engine, where it stays off until someone turns on
+**Show Send Picture** ([Sending a picture](../macos/sstv.md#sending-a-picture)).
+To build an app that cannot send pictures at all:
+
+```bash
+ASTAR_SSTV_TX=0 just xcframework
+just app
+```
+
+Settings → SSTV then has no **Advanced** row. Receiving pictures is unaffected.
+
 ### A vocoder dongle — only for D-Star
 
 D-Star voice uses DVSI's **AMBE** codec. It can run on a **ThumbDV or DV3000**

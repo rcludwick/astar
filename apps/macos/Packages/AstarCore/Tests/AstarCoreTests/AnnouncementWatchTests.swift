@@ -187,6 +187,61 @@ final class AnnouncementWatchTests: XCTestCase {
             ])
     }
 
+    func testAPictureSpeaksItsStartAndItsEndThroughTheFeed() async {
+        let rig = FeedRig(self, answered: true)
+        await settle()
+        var outgoing = SstvOutgoing(mode: "Scottie 2", totalSecs: 77.1, phase: .starting)
+        rig.session.sstvOutgoing = outgoing
+        await settle()
+        outgoing.phase = .sending(sentSecs: 10, totalSecs: 77.1)
+        rig.session.sstvOutgoing = outgoing
+        await settle()
+        // The time-out cuts it: the engine reports a forced stop of the
+        // picture's own source, and the picture's end. One event, one sentence.
+        rig.station.snapshotToReturn.pttForcedSeq = 1
+        rig.station.snapshotToReturn.pttForcedSources = .picture
+        rig.station.snapshotToReturn.pttForcedReason = .txTimeout
+        rig.station.snapshotToReturn.pttTxTimeoutMS = 120_000
+        rig.session.poll()
+        outgoing.phase = .ended(.timedOut, at: Date())
+        rig.session.sstvOutgoing = outgoing
+        await settle()
+        XCTAssertEqual(
+            rig.posted,
+            [
+                Announcement(text: "Sending picture, Scottie 2, 1 min 18 s", priority: .medium),
+                Announcement(text: "Cut off by the transmit time limit", priority: .high),
+            ])
+    }
+
+    /// "Sending picture" is spoken as Send is pressed, so a refusal that
+    /// follows must be spoken too. The same refusal twice is two presses.
+    func testARefusedPictureIsSpokenEachTime() async {
+        let rig = FeedRig(self, answered: true)
+        await settle()
+        rig.session.pictureSendingCompiled = true
+        rig.session.sstvSettings.sendShown = true
+        rig.station.sendPictureError = StationError(
+            code: StationError.pictureRefusedCode, text: "picture not sent")
+        rig.station.pictureStateValue = PictureSendState(
+            phase: .idle, pending: false, allowed: true, refused: .onAir)
+        var work: [() -> Void] = []
+        rig.session.runPictureWork = { work.append($0) }
+        let mode = PictureMode(index: 2, name: "Scottie 2", width: 320, height: 256, seconds: 77.1)
+
+        for _ in 0..<2 {
+            rig.session.sendPreparedPicture(mode: mode) { _ in }
+            await settle()
+            work.removeFirst()()
+            await settle()
+        }
+        let one = [
+            Announcement(text: "Sending picture, Scottie 2, 1 min 18 s", priority: .medium),
+            Announcement(text: "Not while transmitting", priority: .high),
+        ]
+        XCTAssertEqual(rig.posted, one + one)
+    }
+
     func testTxDisabledAndEnabled() async {
         let rig = FeedRig(self)
         rig.session.poll()

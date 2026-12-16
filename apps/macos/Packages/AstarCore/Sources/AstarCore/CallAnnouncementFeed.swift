@@ -37,7 +37,7 @@ public final class CallAnnouncementFeed {
     private let now: () -> Date
     private let repeatEvery: Repeat
     private let talkTimerPhase: @MainActor (CallSession) -> TalkTimer.Phase?
-    /// Keeps the seven session watches alive for the feed's lifetime.
+    /// Keeps the nine session watches alive for the feed's lifetime.
     private var sessionWatches: [WatchToken] = []
     /// The Bluetooth controller is `@Observable`; these keep its two
     /// watches alive for the feed's lifetime.
@@ -136,6 +136,23 @@ public final class CallAnnouncementFeed {
             } onChange: { [weak self] newValue in
                 guard let self, let newValue else { return }
                 self.post(self.planner.forcedStopChanged(to: newValue))
+            },
+            // A picture going out. Its progress moves twice a second; the
+            // planner speaks only its start and its end.
+            watch {
+                [weak session] in
+                session.map { $0.sstvOutgoing }
+            } onChange: { [weak self] newValue in
+                guard let self, let newValue else { return }
+                self.post(self.planner.pictureChanged(to: newValue))
+            },
+            // A press of Send that was refused, after "Sending picture".
+            watch {
+                [weak session] in
+                session.map { $0.lastPictureRefusal }
+            } onChange: { [weak self] newValue in
+                guard let self, let newValue else { return }
+                self.post(self.planner.pictureRefusalChanged(to: newValue))
             },
             // Talk timer: the 1 s tick runs ONLY while keyed. `keyedSince`
             // flips nil<->non-nil on every key/unkey edge (CallSession.poll()),

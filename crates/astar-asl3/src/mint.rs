@@ -121,9 +121,7 @@ enum ApiMint {
 /// Mint through the documented API. Never returns credentials in any string.
 fn mint_via_api(base_url: &str, creds: &PortalCredentials) -> ApiMint {
     let url = api_url(base_url);
-    let agent = ureq::AgentBuilder::new()
-        .timeout(std::time::Duration::from_secs(15))
-        .build();
+    let agent = crate::http_agent(None);
     // Built with serde_json, never format!: the password is arbitrary text and
     // must be JSON-escaped by something that knows the grammar.
     let body = serde_json::json!({
@@ -134,12 +132,13 @@ fn mint_via_api(base_url: &str, creds: &PortalCredentials) -> ApiMint {
 
     let (status, text) = match agent
         .post(&url)
-        .set("Content-Type", "application/json")
-        .send_string(&body)
+        .header("Content-Type", "application/json")
+        .send(&body)
     {
-        Ok(resp) => {
-            let status = resp.status();
-            match resp.into_string() {
+        // 4xx/5xx arrive here too: the body is the API's own JSON.
+        Ok(mut resp) => {
+            let status = resp.status().as_u16();
+            match resp.body_mut().read_to_string() {
                 Ok(text) => (status, text),
                 Err(e) => {
                     return ApiMint::Unavailable(Asl3Error::Http(format!(
@@ -148,8 +147,6 @@ fn mint_via_api(base_url: &str, creds: &PortalCredentials) -> ApiMint {
                 }
             }
         }
-        // ureq treats 4xx/5xx as an error; the body is the API's own JSON.
-        Err(ureq::Error::Status(code, resp)) => (code, resp.into_string().unwrap_or_default()),
         Err(e) => return ApiMint::Unavailable(Asl3Error::Http(format!("POST {API_PATH}: {e}"))),
     };
 
@@ -244,26 +241,23 @@ pub fn mint_wt_token_legacy_at(
     base_url: &str,
     creds: &PortalCredentials,
 ) -> Result<String, Asl3Error> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout(std::time::Duration::from_secs(15))
-        // The portal's login.php answers with a 302 whose Set-Cookie carries
-        // the PHPSESSID. ureq (without the `cookies` feature) drops that
-        // header when it follows the redirect, so never follow — inspect the
-        // 302 itself.
-        .redirects(0)
-        .build();
+    // The portal's login.php answers with a 302 whose Set-Cookie carries the
+    // PHPSESSID. ureq (without the `cookies` feature) drops that header when
+    // it follows the redirect, so never follow — inspect the 302 itself.
+    let agent = crate::http_agent(Some(0));
 
     // 1. Login. Success signal = a PHPSESSID cookie on the response. With
-    // `redirects(0)`, ureq returns 3xx responses as `Ok` (Error::Status is
-    // only for >= 400), so this one arm receives BOTH a direct 200 and the
-    // usual 302-after-login — either may carry the cookie.
+    // no redirects followed, ureq returns the 3xx itself, so this one path
+    // receives BOTH a direct 200 and the usual 302-after-login — either may
+    // carry the cookie. A 4xx/5xx is an error.
     let login = agent
-        .post(&format!("{base_url}/login.php"))
-        .send_form(&[
+        .post(format!("{base_url}/login.php"))
+        .send_form([
             ("user", creds.user.as_str()),
             ("pass", creds.password.as_str()),
         ])
-        .map_err(|e| Asl3Error::Http(e.to_string()))?;
+        .map_err(|e| Asl3Error::Http(e.to_string()))
+        .and_then(refuse_error_status)?;
     // The portal authenticates the NEXT request with the WHOLE cookie set —
     // live login.php sets PHPSESSID *and* an `allstar_token` JWT (plus a
     // deletion for `allstar_become`). Forwarding only PHPSESSID renders the
@@ -272,8 +266,10 @@ pub fn mint_wt_token_legacy_at(
     // PHPSESSID presence stays the login-success signal (as in the Python
     // original).
     let cookies: Vec<String> = login
-        .all("set-cookie")
+        .headers()
+        .get_all("set-cookie")
         .iter()
+        .filter_map(|v| v.to_str().ok())
         .filter(|c| {
             let attrs = c.to_ascii_lowercase();
             !attrs.contains("max-age=0") && !attrs.contains("expires=thu, 01 jan 1970")
@@ -288,15 +284,17 @@ pub fn mint_wt_token_legacy_at(
 
     // 2. Fetch the WT page with the session cookies. The node is optional:
     // an empty one is left off the query rather than sent as `node=`.
-    let mut wt = agent.get(&format!("{base_url}/webtransceiver.php"));
+    let mut wt = agent.get(format!("{base_url}/webtransceiver.php"));
     if !creds.node.is_empty() {
         wt = wt.query("node", &creds.node);
     }
     let html = wt
-        .set("Cookie", &cookie)
+        .header("Cookie", &cookie)
         .call()
-        .map_err(|e| Asl3Error::Http(e.to_string()))?
-        .into_string()
+        .map_err(|e| Asl3Error::Http(e.to_string()))
+        .and_then(refuse_error_status)?
+        .body_mut()
+        .read_to_string()
         .map_err(|e| Asl3Error::Http(e.to_string()))?;
 
     // 3. Extract.
@@ -306,6 +304,17 @@ pub fn mint_wt_token_legacy_at(
         return Err(Asl3Error::TokenNotFound);
     }
     Ok(token.to_string())
+}
+
+/// The scrape has no use for an error page's body, so a 4xx/5xx is a failure.
+fn refuse_error_status(
+    resp: ureq::http::Response<ureq::Body>,
+) -> Result<ureq::http::Response<ureq::Body>, Asl3Error> {
+    let status = resp.status();
+    if status.is_client_error() || status.is_server_error() {
+        return Err(Asl3Error::Http(format!("HTTP {}", status.as_u16())));
+    }
+    Ok(resp)
 }
 
 /// Mint a fresh Web Transceiver token from the `AllStarLink` portal.

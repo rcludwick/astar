@@ -293,11 +293,47 @@
                 ),
             ]
             var ok = true
-            for (name, passed) in checks {
+            for (name, passed) in checks + pictureSheetKeyChecks() {
                 print("self-test: \(passed ? "ok" : "FAILED"): \(name)")
                 if !passed { ok = false }
             }
             return ok
+        }
+    }
+
+    extension ShotRenderer {
+        /// Return and Escape on the Send Picture sheet, ready to send. Send
+        /// keys a transmitter, so Return must not press it. Escape is here to
+        /// show that a key given this way does reach the sheet's buttons.
+        fileprivate static func pictureSheetKeyChecks() -> [(String, Bool)] {
+            let env = ShotEnvironment()
+            defer { env.tearDown() }
+            guard
+                let state = ShotCatalog.all.first(where: { $0.name == "sstv-sheet-ready-light" }),
+                case (let host, _)? = show(state, in: env), let sheet = env.pictureSheet
+            else { return [("the Send Picture sheet could be drawn", false)] }
+            defer { release(host) }
+
+            func press(_ characters: String, _ keyCode: UInt16) -> Bool {
+                guard let window = host.window,
+                    let event = NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                        windowNumber: window.windowNumber, context: nil, characters: characters,
+                        charactersIgnoringModifiers: characters, isARepeat: false,
+                        keyCode: keyCode)
+                else { return false }
+                let used = window.performKeyEquivalent(with: event)
+                turn(host, for: 0.1)
+                return used
+            }
+            let ready = sheet.canSend
+            let returnUsed = press("\r", 36)
+            let stillReady = sheet.canSend && env.session.sstvOutgoing == nil
+            let escapeUsed = press("\u{1b}", 53)
+            return [
+                ("Return does not press Send Picture’s Send", ready && !returnUsed && stillReady),
+                ("Escape cancels Send Picture", escapeUsed && !sheet.canSend),
+            ]
         }
     }
 

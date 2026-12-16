@@ -486,6 +486,71 @@ final class AccessibilityAnnouncementPlannerTests: XCTestCase {
         XCTAssertEqual(planner.forcedStopChanged(to: nil), [])
     }
 
+    func testAForcedStopOfOnlyAPictureIsLeftToThePictureChannel() {
+        let planner = AccessibilityAnnouncementPlanner()
+        _ = planner.forcedStopChanged(to: nil)
+        func stop(_ seq: UInt32, _ sources: StationPTTSourceSet) -> PTTForcedStop {
+            PTTForcedStop(
+                seq: seq, sources: sources, reason: .txTimeout, txTimeoutSeconds: 120,
+                at: Date(timeIntervalSince1970: 1_000))
+        }
+        XCTAssertEqual(planner.forcedStopChanged(to: stop(1, .picture)), [])
+        XCTAssertEqual(planner.forcedStopChanged(to: stop(2, [.picture, .manual])).count, 1)
+    }
+
+    // MARK: - Pictures going out (CallSession.sstvOutgoing)
+
+    private func picture(_ phase: SstvOutgoing.Phase) -> SstvOutgoing {
+        SstvOutgoing(mode: "Scottie 2", totalSecs: 77.1, phase: phase)
+    }
+
+    func testAPictureIsAnnouncedAtItsStartAndEndOnly() {
+        let planner = AccessibilityAnnouncementPlanner()
+        XCTAssertEqual(planner.pictureChanged(to: nil), [])
+        XCTAssertEqual(
+            planner.pictureChanged(to: picture(.starting)),
+            [Announcement(text: "Sending picture, Scottie 2, 1 min 18 s", priority: .medium)])
+        for sent in [4.0, 4.5, 5.0] {
+            XCTAssertEqual(
+                planner.pictureChanged(to: picture(.sending(sentSecs: sent, totalSecs: 77.1))), [])
+        }
+        let end = picture(.ended(.sent, at: Date(timeIntervalSince1970: 1)))
+        XCTAssertEqual(
+            planner.pictureChanged(to: end),
+            [Announcement(text: "Picture sent", priority: .medium)])
+        XCTAssertEqual(planner.pictureChanged(to: end), [])
+        XCTAssertEqual(planner.pictureChanged(to: nil), [])
+    }
+
+    func testAPictureCutByTheTimeLimitIsHighPriority() {
+        let at = Date(timeIntervalSince1970: 1)
+        for (end, priority): (PictureEnd, Announcement.Priority) in [
+            (.cancelled, .medium), (.callEnded, .medium), (.timedOut, .high),
+        ] {
+            let planner = AccessibilityAnnouncementPlanner()
+            _ = planner.pictureChanged(to: picture(.starting))
+            XCTAssertEqual(
+                planner.pictureChanged(to: picture(.ended(end, at: at))),
+                [Announcement(text: SstvSendText.ended(end), priority: priority)])
+        }
+    }
+
+    func testThePictureAWatchStartsWithIsSilent() {
+        XCTAssertEqual(
+            AccessibilityAnnouncementPlanner().pictureChanged(to: picture(.starting)), [])
+        XCTAssertEqual(
+            AccessibilityAnnouncementPlanner().pictureChanged(
+                to: picture(.ended(.timedOut, at: Date()))), [])
+    }
+
+    func testAStopSeenInTheSameTurnAsTheSendSpeaksTheEnd() {
+        let planner = AccessibilityAnnouncementPlanner()
+        _ = planner.pictureChanged(to: nil)
+        XCTAssertEqual(
+            planner.pictureChanged(to: picture(.ended(.cancelled, at: Date()))),
+            [Announcement(text: "Stopped", priority: .medium)])
+    }
+
     // MARK: - Bluetooth forced-release channel (BluetoothPTTController.lastForcedStop)
 
     private func bleRelease(

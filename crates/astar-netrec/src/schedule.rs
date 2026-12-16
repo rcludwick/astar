@@ -146,8 +146,8 @@ pub fn windows_between(cfg: &Config, from: Timestamp, to: Timestamp) -> Vec<Wind
             .clamp(0, 400 * 86_400)
             / 86_400
             + 1;
-        let first = from.to_zoned(net.tz.clone()).date();
-        let last = to.to_zoned(net.tz.clone()).date();
+        let first = from.to_zoned_datetime(net.tz.clone()).date();
+        let last = to.to_zoned_datetime(net.tz.clone()).date();
         let Ok(mut day) = first.checked_sub(jiff::Span::new().days(reach_days)) else {
             continue;
         };
@@ -162,7 +162,7 @@ pub fn windows_between(cfg: &Config, from: Timestamp, to: Timestamp) -> Vec<Wind
             };
             if let Some(z) = time.and_then(|t| {
                 net.tz
-                    .to_ambiguous_zoned(day.to_datetime(t))
+                    .to_ambiguous_zoned_datetime(day.to_datetime(t))
                     .compatible()
                     .ok()
             }) {
@@ -220,7 +220,7 @@ pub fn overlap_horizon_days(cfg: &Config, now: Timestamp) -> u32 {
         let Ok(When::Once { at }) = parse_when(&net.when) else {
             return None;
         };
-        let start = net.tz.to_ambiguous_zoned(at).compatible().ok()?;
+        let start = net.tz.to_ambiguous_zoned_datetime(at).compatible().ok()?;
         let secs = start.timestamp().duration_since(now).as_secs();
         // Past the start by the longest a window can run (24 h and a 24 h
         // roll), with a day to spare. One that has been and gone counts for

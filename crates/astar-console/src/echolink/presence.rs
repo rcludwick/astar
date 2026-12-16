@@ -62,7 +62,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// The local wall-clock time, which every status line carries.
 fn local_hhmm() -> (u8, u8) {
-    let now = jiff::Zoned::now();
+    let now = jiff::ZonedDateTime::now();
     (
         u8::try_from(now.hour()).unwrap_or(0),
         u8::try_from(now.minute()).unwrap_or(0),

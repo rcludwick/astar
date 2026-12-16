@@ -49,6 +49,8 @@ impl TlsConfig {
     #[must_use]
     pub fn new() -> Arc<Self> {
         let slot = Arc::new(Slot(RwLock::new(None)));
+        #[allow(deprecated)]
+        // ring on purpose: aws-lc-rs needs cmake, and the musl release does not.
         let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
         ))

@@ -182,11 +182,14 @@ impl EchoLinkSession {
         } else if !self.ptt.is_on() {
             PictureTx::already_ended(total, PictureEnd::Cut(CutReason::Unkeyed))
         } else {
+            // Read before the picture is queued: this is the key-down the
+            // picture runs on, whatever the link thread sees later.
+            let key_down = self.ptt.key_downs();
             // The link polls on a short timeout while a picture runs, so the
             // pacer has nothing to wake.
             let (tx, pacing) = PicturePacing::start(pcm, frame_len, || {})
                 .map_err(|e| ConsoleError::Iax(IaxError::Io(e)))?;
-            self.link.send_picture(&self.entry.call, pacing);
+            self.link.send_picture(&self.entry.call, pacing, key_down);
             tx
         };
         self.picture = Some(tx.clone());

@@ -2,8 +2,9 @@
 
 A fork of the `sstv` crate, a no_std-capable SSTV (slow-scan television)
 encoder and decoder. astar uses its encoder to make test signals and to send
-pictures (astar-station's `sstv-tx`, which no shipped build turns on), and its
-de-jitter to repair a received picture's timing before slowrx decodes it.
+pictures (astar-station's `sstv-tx`, which the app's engine turns on and no
+other shipped build does), and its de-jitter to repair a received picture's
+timing before slowrx decodes it.
 
 | | |
 |---|---|

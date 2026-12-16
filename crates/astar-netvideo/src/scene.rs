@@ -565,7 +565,7 @@ impl SceneBuilder {
             .started_at
             .checked_add(SignedDuration::from_millis(ms))
             .unwrap_or(self.info.started_at)
-            .to_zoned(TimeZone::fixed(self.info.offset))
+            .to_zoned_datetime(TimeZone::fixed(self.info.offset))
             .strftime("%H:%M:%S")
             .to_string()
     }

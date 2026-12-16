@@ -60,7 +60,9 @@ final class CallSessionPublishTests: XCTestCase {
                 .filter { $0.hasPrefix("_") && !ignoredUnderscored.contains($0) }
                 .map { String($0.dropFirst()) })
         XCTAssertEqual(observed, Set(callSessionObservedProperties.keys))
-        XCTAssertEqual(observed.count, 111, "the 111 properties that were @Published")
+        XCTAssertEqual(
+            observed.count, 113,
+            "the 111 that were @Published, sstvOutgoing and lastPictureRefusal")
     }
 
     /// Pins notifications: what a view would redraw for. Observation drops
@@ -313,6 +315,8 @@ let callSessionObservedProperties: [String: PartialKeyPath<CallSession>] = [
     "packetLogUsedBytes": \CallSession.packetLogUsedBytes,
     "sstvSettings": \CallSession.sstvSettings,
     "sstvLive": \CallSession.sstvLive,
+    "sstvOutgoing": \CallSession.sstvOutgoing,
+    "lastPictureRefusal": \CallSession.lastPictureRefusal,
     "sstvError": \CallSession.sstvError,
     "sstvDismissedSeq": \CallSession.sstvDismissedSeq,
     "hasCredentials": \CallSession.hasCredentials,

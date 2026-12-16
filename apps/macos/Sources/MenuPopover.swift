@@ -350,6 +350,7 @@
                             .mainCard()
                             .transition(.opacity)
                         }
+                        SstvSendCard().mainCard()
 
                         if let errorText = dialer.errorText {
                             Text(errorText)
@@ -2234,7 +2235,10 @@
                     isKeyUp: event.type == .keyUp,
                     isRepeat: event.type == .keyDown && event.isARepeat,
                     keyed: keyed,
-                    typing: SpaceKeyGuard.spaceIsTyping(firstResponder: firstResponder),
+                    // This monitor sees every window's keys. With a sheet up,
+                    // Space is for the sheet's focused button, not PTT.
+                    typing: SpaceKeyGuard.spaceIsTaken(
+                        firstResponder: firstResponder, windows: NSApp.windows),
                     answered: session.status == .answered,
                     voxEnabled: session.voxEnabled,
                     canTransmit: session.canTransmit,

@@ -75,7 +75,7 @@ struct OpenOver {
     writer: FlacWriter,
     path: PathBuf,
     name: String,
-    start: jiff::Zoned,
+    start: jiff::ZonedDateTime,
     offset_ms: u64,
     talker: Option<String>,
     started_at: Instant,
@@ -169,7 +169,7 @@ struct SessionSstv {
 struct ImageSink {
     images_dir: PathBuf,
     /// The session's start: sample 0 of what the decoder hears.
-    start: jiff::Zoned,
+    start: jiff::ZonedDateTime,
     timeline: SharedTimeline,
     out: mpsc::Sender<ImageMsg>,
     /// Pictures saved so far; they have their own numbers, apart from overs.
@@ -235,7 +235,7 @@ impl SessionSstv {
     /// decoder that cannot start costs the session its pictures, never its
     /// recording: it gets an `Error` row and the session carries on. So does
     /// an `images/` folder that cannot be made.
-    fn start(dir: &Path, now: &jiff::Zoned) -> Option<Self> {
+    fn start(dir: &Path, now: &jiff::ZonedDateTime) -> Option<Self> {
         let images = dir.join("images");
         let started = fs::create_dir(&images)
             .map_err(|e| format!("sstv: cannot make images/: {e}"))
@@ -259,7 +259,7 @@ impl SessionSstv {
     }
 
     /// Start the decoder thread for a session that began at `start`.
-    fn spawn(images_dir: PathBuf, start: jiff::Zoned) -> std::io::Result<Self> {
+    fn spawn(images_dir: PathBuf, start: jiff::ZonedDateTime) -> std::io::Result<Self> {
         let (tap, rx) = tap_channel(SSTV_TAP_CAPACITY);
         let (out, images) = mpsc::channel();
         let timeline = SharedTimeline::default();
@@ -387,7 +387,7 @@ impl SessionRecorder {
         net: &NetCfg,
         window: &Window,
         rate: u32,
-        now: jiff::Zoned,
+        now: jiff::ZonedDateTime,
     ) -> Result<Self, SessionError> {
         Self::open_with(root, net, window, rate, now, astar_netarchive::free_bytes)
     }
@@ -403,7 +403,7 @@ impl SessionRecorder {
         net: &NetCfg,
         window: &Window,
         rate: u32,
-        now: jiff::Zoned,
+        now: jiff::ZonedDateTime,
         free: FreeFn,
     ) -> Result<Self, SessionError> {
         let net_dir = root.join(net_dir_name(&net.name));
@@ -416,7 +416,7 @@ impl SessionRecorder {
             Ok(_) => {}
             Err(e) => tracing::warn!("cannot read free disk space: {e}"),
         }
-        let base = session_dir_name(&window.join_at.to_zoned(net.tz.clone()));
+        let base = session_dir_name(&window.join_at.to_zoned_datetime(net.tz.clone()));
         let mut n = 1u32;
         let dir = loop {
             let name = if n == 1 {
@@ -451,7 +451,7 @@ impl SessionRecorder {
             ),
         };
         let zoned = |t: jiff::Timestamp| {
-            t.to_zoned(net.tz.clone())
+            t.to_zoned_datetime(net.tz.clone())
                 .strftime("%Y-%m-%dT%H:%M:%S%:z")
                 .to_string()
         };
@@ -518,7 +518,7 @@ impl SessionRecorder {
         frame: Option<&Frame>,
         talker: Option<&str>,
         at: Instant,
-        now: jiff::Zoned,
+        now: jiff::ZonedDateTime,
     ) -> Result<(), SessionError> {
         let mut result = self.tick_inner(frame, talker, at, &now);
         if self.ticks.is_multiple_of(DISK_CHECK_TICKS)
@@ -549,7 +549,7 @@ impl SessionRecorder {
         frame: Option<&Frame>,
         talker: Option<&str>,
         at: Instant,
-        now: &jiff::Zoned,
+        now: &jiff::ZonedDateTime,
     ) -> Result<(), SessionError> {
         debug_assert!(frame.is_none_or(|f| f.rate == self.rate));
         let mut fixed = vec![0i16; self.frame_samples];
@@ -598,7 +598,7 @@ impl SessionRecorder {
         frame: Option<&[i16]>,
         talker: Option<&str>,
         at: Instant,
-        now: &jiff::Zoned,
+        now: &jiff::ZonedDateTime,
     ) -> Result<(), SessionError> {
         let mut first: Result<(), SessionError> = Ok(());
         let mut keep = |r: Result<(), SessionError>| {
@@ -653,7 +653,7 @@ impl SessionRecorder {
         &mut self,
         talker: Option<&str>,
         at: Instant,
-        now: &jiff::Zoned,
+        now: &jiff::ZonedDateTime,
     ) -> Result<(), SessionError> {
         // Close a stray open over first (a Start while one is open).
         self.end_over()?;
@@ -764,7 +764,7 @@ impl SessionRecorder {
     /// Append a row for each picture the decoder has saved (or failed to)
     /// since the last call. A failed row append is dropped with a warning:
     /// pictures never fail the session.
-    fn log_images(&self, now: &jiff::Zoned) {
+    fn log_images(&self, now: &jiff::ZonedDateTime) {
         let Some(sstv) = &self.sstv else { return };
         for msg in sstv.images.try_iter() {
             let kind = match msg {
@@ -790,7 +790,7 @@ impl SessionRecorder {
 
     /// Stop the decoder, which ends a picture in flight, and log what it
     /// saved.
-    fn stop_sstv(&mut self, now: &jiff::Zoned) {
+    fn stop_sstv(&mut self, now: &jiff::ZonedDateTime) {
         if let Some(worker) = self.sstv.as_mut().and_then(|s| s.worker.take()) {
             worker.stop();
         }
@@ -846,7 +846,7 @@ impl SessionRecorder {
         ended: Ended,
         rejoins: u32,
         dropped_frames: u64,
-        now: jiff::Zoned,
+        now: jiff::ZonedDateTime,
     ) -> Result<SessionMeta, SessionError> {
         let result = self.close_inner(ended, rejoins, dropped_frames, &now);
         self.logged(result, &now)
@@ -857,7 +857,7 @@ impl SessionRecorder {
         ended: Ended,
         rejoins: u32,
         dropped_frames: u64,
-        now: &jiff::Zoned,
+        now: &jiff::ZonedDateTime,
     ) -> Result<SessionMeta, SessionError> {
         // Every step runs even after one fails, so `session.json` gets its
         // `ended` whenever the disk lets it. The first error comes back.
@@ -899,7 +899,11 @@ impl SessionRecorder {
     }
 
     /// Turn an `Err` into an `Error` row too, if the log still takes one.
-    fn logged<T>(&self, r: Result<T, SessionError>, now: &jiff::Zoned) -> Result<T, SessionError> {
+    fn logged<T>(
+        &self,
+        r: Result<T, SessionError>,
+        now: &jiff::ZonedDateTime,
+    ) -> Result<T, SessionError> {
         if let Err(e) = &r {
             let _ = append_row(
                 &self.dir,
@@ -928,8 +932,8 @@ impl SessionRecorder {
 
     /// `t` in the net's own time zone.
     #[must_use]
-    pub fn zoned(&self, t: jiff::Timestamp) -> jiff::Zoned {
-        t.to_zoned(self.tz.clone())
+    pub fn zoned(&self, t: jiff::Timestamp) -> jiff::ZonedDateTime {
+        t.to_zoned_datetime(self.tz.clone())
     }
 }
 
@@ -995,7 +999,7 @@ mod tests {
         }
     }
 
-    fn t0() -> jiff::Zoned {
+    fn t0() -> jiff::ZonedDateTime {
         "2026-11-03T18:55:00-07:00[America/Denver]".parse().unwrap()
     }
 
@@ -1024,7 +1028,7 @@ mod tests {
                 n: 0,
             }
         }
-        fn zoned(&self) -> jiff::Zoned {
+        fn zoned(&self) -> jiff::ZonedDateTime {
             t0().checked_add(SignedDuration::from_millis(self.n as i64 * 20))
                 .unwrap()
         }

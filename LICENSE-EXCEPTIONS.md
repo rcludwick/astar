@@ -642,15 +642,16 @@ Png's own dependencies are permissive too: `flate2`, `fdeflate`,
 `miniz_oxide` and `crc32fast` are MIT or Apache-2.0 (`miniz_oxide` also
 Zlib), `simd-adler32` is MIT, and `adler2` is 0BSD, MIT or Apache-2.0.
 
-astar only receives SSTV in every build that ships today. The **`sstv`**
-crate (MIT), which can encode pictures, is vendored as a patched fork at
-`vendor/sstv` (section 14). It makes the test signals, and its encoder is
-also what `astar-station`'s off-by-default `sstv-tx` feature sends pictures
-with; no shipped build turns that feature on. `ci/guard-sstv.sh` fails if
+slowrx only decodes. Pictures are sent with the **`sstv`** crate (MIT), which
+can encode them and is vendored as a patched fork at `vendor/sstv` (section
+14). Its encoder makes the test signals, and `astar-station`'s off-by-default
+`sstv-tx` feature sends pictures with it. One shipped build turns that feature
+on: the app's engine, through `astar-sys`
+(`bindings/astar-station/build-xcframework.sh`). `ci/guard-sstv.sh` fails if
 the published crate is named anywhere, if anything but `sstv-tx` and
-dev-dependencies asks for the encoder, or if a shipped build's dependency
-tree builds the crate with its encoder (its `encode` or `default` feature).
-The crate itself is in those trees, for the de-jitter; the encoder is not.
+dev-dependencies asks for the encoder, or if any other shipped build would
+carry it. The crate itself is in `astar-netrec` too, for the de-jitter, without
+its encoder.
 
 `slowrx` (from the crate's `LICENSE`):
 
@@ -717,7 +718,7 @@ astar's AGPL code that embeds it.
 
 ## 12. tiny-skia (BSD-3-Clause), ab_glyph (Apache-2.0), rml_rtmp (MIT) — the net recorder's video
 
-`astar-netvideo` draws frames with **`tiny-skia` 0.11.4**, an ordinary
+`astar-netvideo` draws frames with **`tiny-skia` 0.12.0**, an ordinary
 crates.io dependency, a Rust port of a subset of Skia. BSD-3-Clause is
 AGPL-compatible. It asks that binary distributions reproduce the copyright
 notices, the conditions and the disclaimer, and that the names of the
@@ -790,7 +791,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-**`ab_glyph` 0.2.32** and **`ab_glyph_rasterizer` 0.1.10** (by Alex Butler), the
+**`ab_glyph` 0.2.33** and **`ab_glyph_rasterizer` 0.1.10** (by Alex Butler), the
 glyph outline reader and rasteriser behind the Inter text, are **Apache-2.0**.
 That licence is compatible with the AGPL-3.0, and its text ships in each
 crate's `LICENSE` file in its crates.io package. Neither carries a NOTICE file.
@@ -898,18 +899,23 @@ touch it. `vendor/sstv/VENDORED.md` lists every patch against upstream.
 
 It is the test-signal encoder for `astar-sstv`, `astar-netrec` and
 `astar-nodebench` (dev-dependencies, with the `encode` feature on), and the
-encoder behind `astar-station`'s `sstv-tx` feature, which is off by default,
-which only the bench turns on, and which no shipped build includes
-(`ci/guard-sstv.sh`). The fork's `encode` feature can be turned off to leave
-the encoder out; the workspace entry does so, so a crate must ask for it by
-name. `astar-sstv` uses the fork's de-jitter (feature `dejitter`, encoder
-off), which re-times a received picture before `slowrx` (section 10) decodes
-it: Rob Ludwick's own code, written for astar and moved into the fork under
-its MIT licence so it can be offered upstream. The `sstv` crate's own decoder
-is compiled into the builds that carry the de-jitter, since only `encode` is
-behind a feature, but no shipped build calls it; only the bench measures it.
-It has one runtime dependency, `libm` (MIT OR Apache-2.0), and optional ones astar does
-not turn on (`image`, `hound`, `minimp3`, `mp3lame-encoder`).
+encoder behind `astar-station`'s `sstv-tx` feature, which sends pictures. That
+feature is in no cargo default set. The bench turns it on, and so does one
+shipped build: the app's engine, in every slice of the xcframework, so **the
+shipped macOS app carries the fork's encoder** and this section's notice
+covers it (`ASTAR_SSTV_TX=0` builds without it). `astar-server`,
+`astar-netrec`, `astar-cli`, the Python binding and the Iced client do not,
+and `ci/guard-sstv.sh` enforces that. The fork's `encode` feature can be
+turned off to leave the encoder out; the workspace entry does so, so a crate
+must ask for it by name. `astar-sstv` uses the fork's de-jitter (feature
+`dejitter`, encoder off), which re-times a received picture before `slowrx`
+(section 10) decodes it: Rob Ludwick's own code, written for astar and moved
+into the fork under its MIT licence so it can be offered upstream. The `sstv`
+crate's own decoder is compiled into the builds that carry the de-jitter,
+since only `encode` is behind a feature, but no shipped build calls it; only
+the bench measures it. It has one runtime dependency, `libm` (MIT OR
+Apache-2.0), and optional ones astar does not turn on (`image`, `hound`,
+`minimp3`, `mp3lame-encoder`).
 
 `sstv` (from the crate's `LICENSE`):
 

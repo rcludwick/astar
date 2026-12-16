@@ -7,6 +7,13 @@ icon: lucide/radio-tower
 
 # astar
 
+[Download for macOS](https://github.com/rcludwick/astar/releases/latest){ .md-button .md-button--primary }
+[:fontawesome-brands-discord: Join the Discord](https://discord.gg/zDz5R8rVAM){ .md-button }
+[Build it from source](build/index.md){ .md-button }
+
+macOS 14 or later. Pick `astar.dmg` for Apple Silicon Macs or
+`astar-intel.dmg` for Intel Macs.
+
 astar is a digital-voice softclient for **AllStarLink**, **EchoLink**, and
 **M17**. It connects directly over the network without a radio, hotspot, or
 repeater, handling audio, push-to-talk, DTMF, and level metering.
@@ -32,13 +39,7 @@ front-ends per platform.
     The release download is Developer ID-signed and notarized, so it opens
     without a Gatekeeper override. It needs macOS 14 (Sonoma) or later;
     the last release for macOS 13 is 0.1.27-beta.
-    There are two downloads on the release page: `astar.dmg` for Apple Silicon
-    Macs and `astar-intel.dmg` for Intel Macs. There is no Homebrew tap, cask,
-    or App Store listing.
-
-[Download for macOS](https://github.com/rcludwick/astar/releases/latest){ .md-button .md-button--primary }
-[:fontawesome-brands-discord: Join the Discord](https://discord.gg/zDz5R8rVAM){ .md-button }
-[Build it from source](build/index.md){ .md-button }
+    There is no Homebrew tap, cask, or App Store listing.
 
 Questions and bug reports are welcome on the
 [astar Discord](https://discord.gg/zDz5R8rVAM).
@@ -73,10 +74,10 @@ hardware.
 
 ## Recording and SSTV
 
-* **SSTV decoding.** When an SSTV picture is received on an AllStarLink or
+* **SSTV pictures.** When an SSTV picture is received on an AllStarLink or
   EchoLink call, the macOS app decodes and displays it live and saves it to a
-  gallery. Receive-only; astar does not transmit SSTV. See
-  [SSTV pictures](macos/sstv.md).
+  gallery. It can also [send a picture](macos/sstv.md#sending-a-picture) of your
+  own, once you turn that on in Settings. See [SSTV pictures](macos/sstv.md).
 * **Call recording.** The macOS app records calls on demand, and
   [astar-server](server/recording.md) can record every transmission on a node.
 * **Net recorder.** [`astar-netrec`](netrec.md) joins scheduled M17 and D-Star

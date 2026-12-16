@@ -67,6 +67,10 @@ public struct StationPTTSourceSet: OptionSet, Sendable, Hashable {
     public static let serial = StationPTTSourceSet(rawValue: 1 << 2)
     public static let bluetooth = StationPTTSourceSet(rawValue: 1 << 3)
     public static let legacy = StationPTTSourceSet(rawValue: 1 << 4)
+    /// A picture the engine is sending. Only the engine presses this source
+    /// (`StationPTTSource` has no case for it), so it appears here for a
+    /// snapshot's masks to be read, never for the app to ask for.
+    public static let picture = StationPTTSourceSet(rawValue: 1 << UInt32(IAX_PTT_PICTURE))
 }
 
 /// Why the engine stopped transmitting on its own. `IAX_PTT_FORCED_NONE` (0)

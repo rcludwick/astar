@@ -200,7 +200,7 @@ fn stamp(s: &str) -> Option<Timestamp> {
 
 fn clock_at(t: Option<Timestamp>, off: Offset) -> String {
     t.map(|t| {
-        t.to_zoned(TimeZone::fixed(off))
+        t.to_zoned_datetime(TimeZone::fixed(off))
             .strftime("%H:%M:%S")
             .to_string()
     })
@@ -209,7 +209,7 @@ fn clock_at(t: Option<Timestamp>, off: Offset) -> String {
 
 fn date_at(t: Option<Timestamp>, off: Offset) -> String {
     t.map(|t| {
-        t.to_zoned(TimeZone::fixed(off))
+        t.to_zoned_datetime(TimeZone::fixed(off))
             .strftime("%a %-d %b %Y")
             .to_string()
     })

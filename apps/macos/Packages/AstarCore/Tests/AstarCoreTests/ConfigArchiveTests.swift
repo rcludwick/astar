@@ -411,6 +411,8 @@ final class ConfigArchiveTests: XCTestCase {
         var sources = sampleSources()
         sources.defaults["sstv.enabled"] = false
         sources.defaults["sstv.folder"] = "/Users/me/SSTV"
+        sources.defaults["sstv.send.shown"] = true
+        sources.defaults["sstv.send.mode"] = "Martin 1"
         let archive = ConfigArchive.make(sections: Set(ConfigSection.allCases), from: sources)
         let keys = Set(
             (archive.settings ?? [:]).keys.map { $0 } + (archive.interface ?? [:]).keys.map { $0 })
@@ -418,7 +420,7 @@ final class ConfigArchiveTests: XCTestCase {
     }
 
     func testSstvKeysAreRefusedOnImport() {
-        for key in ["sstv.enabled", "sstv.folder"] {
+        for key in ["sstv.enabled", "sstv.folder", "sstv.send.shown", "sstv.send.mode"] {
             XCTAssertFalse(ConfigArchive.isImportable(key: key), key)
         }
 
@@ -427,7 +429,8 @@ final class ConfigArchiveTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         var archive = ConfigArchive.make(sections: [.settings], from: sampleSources())
         archive.settings = (archive.settings ?? [:]).merging([
-            "sstv.folder": .string("/tmp/planted")
+            "sstv.folder": .string("/tmp/planted"),
+            "sstv.send.shown": .bool(true),
         ]) { $1 }
         ConfigTransfer.apply(
             archive,
@@ -436,6 +439,9 @@ final class ConfigArchiveTests: XCTestCase {
             setupStore: UserDefaultsSetupStore(defaults),
             profileStore: UserDefaultsMicProfileStore(defaults), defaults: defaults)
         XCTAssertNil(defaults.object(forKey: "sstv.folder"), "a file cannot plant a folder")
+        XCTAssertNil(
+            defaults.object(forKey: "sstv.send.shown"), "a file cannot turn sending on")
+        XCTAssertFalse(UserDefaultsSstvSettingsStore(defaults).load().sendShown)
         XCTAssertEqual(
             UserDefaultsSstvSettingsStore(defaults).load().folder, SstvSettings.defaultFolder)
     }

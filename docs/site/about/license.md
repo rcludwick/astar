@@ -51,7 +51,7 @@ alongside the code take precedence.
 | `vendor/codec2` / system `libcodec2` | Codec 2, the M17 voice codec (the `codec2` crate, vendored unmodified). Opt-in features only | `LGPL-2.1-only AND MIT` / LGPL-2.1 |
 | `vendor/ham-digital-modes-ambe` | Bruce Perens' software D-Star vocoder (AMBE 3600×2400), without its AMBE+2 code. Linked into the macOS app and astar-server's static release | `LGPL-3.0-or-later` |
 | `vendor/mp3lame-sys`, `vendor/mp3lame-encoder` | LAME, the MP3 encoder behind astar-server's `/stream.mp3`. Only in the opt-in `stream-mp3` feature | LAME itself LGPL-2.0-or-later; the two Rust crates LGPL-3.0 |
-| `vendor/sstv` | A patched fork of the `sstv` crate, an SSTV encoder and decoder. Linked into the macOS app and the net recorder for its de-jitter; its encoder is in no shipped build | MIT |
+| `vendor/sstv` | A patched fork of the `sstv` crate, an SSTV encoder and decoder. Linked into the macOS app and the net recorder for its de-jitter. The macOS app also carries its encoder, which sends pictures | MIT |
 | `apps/gui/assets/fonts` | The Inter typeface, bundled with the Iced client | SIL Open Font License 1.1 (`LICENSE-Inter.txt`) |
 | `assets/fonts` | The Inter typeface, drawn into the net recorder's video frames | SIL Open Font License 1.1 (`OFL.txt`) |
 | `harness/asterisk_parity/c_iaxclient/vendored/libiax2` | Historical C libiax2, used only as a parity reference by the test harness and never linked into a shipped binary | GPL v2 (`COPYING`) / LGPL v2 (`COPYING.LIB`) |
@@ -142,9 +142,13 @@ affected by network gaps and timing drift before `slowrx` decodes the image.
 `astar-netrec` include it. The crate's own decoder is compiled in but unused by
 shipped builds.
 
-The encoder is gated behind the fork's `encode` feature, which is enabled only
-by `astar-station`'s `sstv-tx` feature. No shipped build enables `sstv-tx`, and
-`ci/guard-sstv.sh` fails the build if one does. Its notices are:
+The macOS app also carries the fork's **encoder**, which turns an image into the
+tones that [Send Picture](../macos/sstv.md#sending-a-picture) transmits. The
+encoder is behind the fork's `encode` feature, which only `astar-station`'s
+`sstv-tx` feature turns on, and `just xcframework` is the one shipped build that
+asks for `sstv-tx` (`ASTAR_SSTV_TX=0` leaves it out). `astar-netrec` and
+`astar-server` do not carry the encoder, and `ci/guard-sstv.sh` fails if a build
+recipe would put it there. Its notices are:
 
 * `vendor/sstv/LICENSE`
 * `vendor/sstv/VENDORED.md` (upstream repository, forked revision, and all

@@ -117,6 +117,29 @@ disconnect, or down when the link returned, is latched: release it first, and
 the following press keys normally. astar-server's `/key` is latched only by the
 transmit timeout described below.
 
+### Sending a picture
+
+The macOS app can [send an SSTV picture](../macos/sstv.md#sending-a-picture),
+which keys the transmitter by itself until the picture has gone out. These rules
+keep that in a person's hands:
+
+* **Off until you turn it on.** The engine refuses to send a picture until
+  **Show Send Picture** is on in Settings → SSTV → Advanced. The switch is not
+  part of exported configs, so importing one cannot turn it on.
+* **Started only by pressing Send.** Send has no keyboard shortcut of its own,
+  and there is no remote command or schedule for it. Like any button, it can
+  be pressed from the keyboard once you have tabbed to it, with Space for
+  example, which is why Space is not push-to-talk while the sheet is open.
+  `astar-server`, the net recorder, the CLI, and the Python binding have no way
+  to send a picture.
+* **Easy to stop.** **Stop** on the card, any push-to-talk press, and
+  listen-only mode all end it. The push-to-talk press is used up by stopping the
+  picture and must be released before it can key.
+* **VOX stays out of it.** Sound at the microphone neither stops the picture nor
+  keys until it has ended.
+* **Under the transmit timeout.** A picture longer than the timeout below is
+  refused before anything is keyed.
+
 ### The Bluetooth lease
 
 A Bluetooth button hold uses a 1.5-second lease renewed by the app every 250 ms

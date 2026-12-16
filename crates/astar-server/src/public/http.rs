@@ -1337,6 +1337,8 @@ mod tests {
         tls.install(rustls::sign::CertifiedKey::new(vec![der.clone()], signing));
         let mut roots = rustls::RootCertStore::empty();
         roots.add(der).unwrap();
+        #[allow(deprecated)]
+        // ring on purpose: aws-lc-rs needs cmake, and the musl release does not.
         let client = rustls::ClientConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
         ))

@@ -926,7 +926,7 @@ mod tests {
                 join_at: t0(),
                 leave_at,
             };
-            let now = t0().to_zoned(net().tz);
+            let now = t0().to_zoned_datetime(net().tz);
             let rec = SessionRecorder::open(&root, &net(), &window, RATE, now).unwrap();
             let dir = rec.dir().to_owned();
             Self {

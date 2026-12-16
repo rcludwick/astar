@@ -1,8 +1,8 @@
 // astar — Copyright (c) 2026 Rob Ludwick.
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
-//! Sending an SSTV picture on a call (feature `sstv-tx`, which no shipped
-//! build turns on).
+//! Sending an SSTV picture on a call (feature `sstv-tx`, which the app's
+//! engine turns on and no other shipped build does).
 //!
 //! SSTV (slow-scan television) carries a picture as a run of audio tones:
 //! each pixel's brightness is a frequency held for a fixed time. Sending one

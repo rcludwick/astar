@@ -145,7 +145,7 @@ fn login_sends_the_exact_login_line_and_reaches_logged_in() {
     assert_eq!((h.len(), m.len()), (2, 2), "{group}");
     let sent = h.parse::<i32>().unwrap() * 60 + m.parse::<i32>().unwrap();
     assert!(sent < 24 * 60, "{group}");
-    let now = jiff::Zoned::now();
+    let now = jiff::ZonedDateTime::now();
     let local = i32::from(now.hour()) * 60 + i32::from(now.minute());
     let diff = (sent - local).rem_euclid(24 * 60);
     assert!(
@@ -710,6 +710,135 @@ fn no_mic_after_a_picture_until_keyed_again() {
     talker.join().unwrap();
     s.set_ptt(false);
     s.disconnect();
+}
+
+/// A picture is stopped and the call is keyed again before the link's next
+/// pass (it polls every 5 ms while a picture runs). The new key-down never
+/// had a picture on it, so its microphone must be heard. The window is one
+/// poll, so the sequence runs many times.
+#[test]
+fn a_rekey_right_after_a_stopped_picture_is_not_silent() {
+    let station = FakeStation::start(ECHO_CALL);
+    station.set_echo(false);
+    let (audio, mic, _speaker) = manual_audio();
+    let mut s = call(&station, false, audio);
+    wait_connected(&s);
+    let (talking, talker) = keep_talking(&mic);
+
+    for round in 0..20 {
+        s.set_ptt(true);
+        assert!(
+            wait_for(WAIT, || s.state().ptt),
+            "round {round}: PTT never applied"
+        );
+        let before = station.audio_packets();
+        let pcm: Arc<[i16]> = vec![0i16; 16_000].into();
+        let tx = s.send_picture_audio(pcm).expect("picture");
+        assert!(
+            wait_for(WAIT, || station.audio_packets() >= before + 2),
+            "round {round}: the picture never started"
+        );
+
+        // Stop it and key again with nothing in between.
+        s.set_ptt(false);
+        tx.cancel();
+        s.set_ptt(true);
+        assert!(
+            wait_for(WAIT, || tx.ended().is_some()),
+            "round {round}: never ended"
+        );
+        assert_ne!(
+            tx.ended(),
+            Some(astar_iax::PictureEnd::Sent),
+            "round {round}"
+        );
+        let after_end = station.audio_packets();
+        assert!(
+            wait_for(WAIT, || station.audio_packets() >= after_end + 5),
+            "round {round}: the mic was silent after the re-key: {} packets",
+            station.audio_packets() - after_end
+        );
+
+        s.set_ptt(false);
+        assert!(
+            wait_for(WAIT, || !s.state().ptt),
+            "round {round}: never unkeyed"
+        );
+    }
+    talking.store(false, std::sync::atomic::Ordering::SeqCst);
+    talker.join().unwrap();
+    s.disconnect();
+}
+
+/// A key press that lands on a running picture, with no cancel: the picture
+/// is cut as `Unkeyed` (a partial one), and the microphone is then heard.
+/// `wait_for_packets` is how far into the picture the re-key comes: some
+/// packets out, or none at all (right after the picture was queued, before
+/// the link has taken it).
+fn rekey_cuts_the_picture(wait_for_packets: bool) {
+    let station = FakeStation::start(ECHO_CALL);
+    station.set_echo(false);
+    let (audio, mic, _speaker) = manual_audio();
+    let mut s = call(&station, false, audio);
+    wait_connected(&s);
+    let (talking, talker) = keep_talking(&mic);
+
+    for round in 0..20 {
+        s.set_ptt(true);
+        assert!(
+            wait_for(WAIT, || s.state().ptt),
+            "round {round}: PTT never applied"
+        );
+        let before = station.audio_packets();
+        let pcm: Arc<[i16]> = vec![0i16; 16_000].into();
+        let tx = s.send_picture_audio(pcm).expect("picture");
+        if wait_for_packets {
+            assert!(
+                wait_for(WAIT, || station.audio_packets() >= before + 2),
+                "round {round}: the picture never started"
+            );
+        }
+
+        s.set_ptt(false);
+        s.set_ptt(true);
+        assert!(
+            wait_for(WAIT, || tx.ended().is_some()),
+            "round {round}: never ended"
+        );
+        assert_eq!(
+            tx.ended(),
+            Some(astar_iax::PictureEnd::Cut(astar_iax::CutReason::Unkeyed)),
+            "round {round}"
+        );
+        assert!(
+            tx.frames_sent() < tx.frames_total(),
+            "round {round}: it ran to the end"
+        );
+        let after_end = station.audio_packets();
+        assert!(
+            wait_for(WAIT, || station.audio_packets() >= after_end + 5),
+            "round {round}: the mic was silent after the re-key"
+        );
+
+        s.set_ptt(false);
+        assert!(
+            wait_for(WAIT, || !s.state().ptt),
+            "round {round}: never unkeyed"
+        );
+    }
+    talking.store(false, std::sync::atomic::Ordering::SeqCst);
+    talker.join().unwrap();
+    s.disconnect();
+}
+
+#[test]
+fn a_rekey_without_a_cancel_cuts_a_running_picture_as_unkeyed() {
+    rekey_cuts_the_picture(true);
+}
+
+#[test]
+fn a_rekey_right_after_queueing_a_picture_cuts_it_as_unkeyed() {
+    rekey_cuts_the_picture(false);
 }
 
 #[test]

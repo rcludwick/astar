@@ -13,6 +13,38 @@ pre-release to the patch number, which sorts wrongly: `0.1.10beta` is newer
 than `0.1.9beta` and a string comparison says the opposite. Shipped versions
 are left as they were spelled.
 
+## 0.1.30-beta — 2026-12-15
+
+Send an SSTV picture from the macOS app, plus newer libraries, a fix for
+astar-server's error messages, and a home page that puts the download first.
+
+### Added
+
+- **Send an SSTV picture from the macOS app.** On an AllStarLink
+  or EchoLink call you can now send an image of your own. It is hidden until you
+  turn it on: Settings → SSTV → Advanced → Show Send Picture. A Send Picture
+  button then appears under the call card. Choose or drop an image, pick one of
+  eight modes, and the preview shows exactly what will go out and how long your
+  transmitter will be keyed, from 42 seconds to over four and a half minutes.
+  Stop, or any push-to-talk press, ends it early. A picture longer than your
+  transmit time-out can't be sent, and sending never changes the time-out.
+  astar-server and the net recorder cannot send pictures.
+  See [Sending a picture](https://rcludwick.github.io/astar/macos/sstv/#sending-a-picture).
+
+### Changed
+
+- The [home page](https://rcludwick.github.io/astar/) now starts with the
+  **Download for macOS** button, and says which file to pick: `astar.dmg` for
+  Apple Silicon Macs, `astar-intel.dmg` for Intel Macs.
+- Every library astar uses that could move to a newer version has.
+
+### Fixed
+
+- **astar-server** no longer prints the line of `node.toml` it could not read
+  when it reports a mistake in that file. A typo on a `[secrets]` line used to
+  put the node password in the log. The message now names the line, the
+  column and, where it can, the setting.
+
 ## 0.1.29-beta — 2026-12-10
 
 Settings can now test what you typed.

@@ -1105,6 +1105,7 @@ impl Renderer {
         if let (Some(sh), Some(path)) = (
             RadialGradient::new(
                 Point::from_xy(cx, cy),
+                0.0,
                 Point::from_xy(cx, cy),
                 halo_r,
                 stops(&[
@@ -1150,6 +1151,7 @@ impl Renderer {
         };
         if let Some(sh) = RadialGradient::new(
             Point::from_xy(fx, fy),
+            0.0,
             Point::from_xy(fx, fy),
             far,
             stops(&[

@@ -12,7 +12,7 @@ inline. All 228 issues (164 of them closed) were exported to
 `docs/issues-archive.jsonl`, which is gitignored and local-only; a committed copy of the
 tracker's final state survives in git history at the migration commit.
 
-## Open items (229)
+## Open items (232)
 
 ### iax-tonekeyed — Leaving the call screen while touch tones send may leave the call transmitting
 *P1 high · bug · labels: dtmf, ptt, safety, cx:2*
@@ -231,6 +231,48 @@ Build:
   empty token), and the token never appearing in any log or event.
 * Docs: the server's `[listener]` section and the Web Transceiver call-flow
   page; a FEATURES row.
+
+### astar-deps-held — Upgrades held back on 2026-12-11, and what frees each
+*P3 · task · labels: deps, security, cx:2*
+
+Every other dependency was brought to its latest release that day. These were
+not:
+
+* **`webauthn-rs` 0.5 → 0.6.** 0.6 replaces OpenSSL with RustCrypto (`rsa`,
+  `p256`, ... through `crypto-glue`). Rob chose the audited, OpenSSL-backed
+  library on 2026-10-13, and 0.6.3 was a day old. The port is done and its
+  tests pass on the branch `work/webauthn-0.6`, including a test that
+  credentials saved by 0.5 still load. It needs Rob's decision on the
+  crypto, then a rebase. It would close `astar-auth-webauthn-rp`.
+* **`ureq` at `~3.5`.** From 3.6 its default TLS is aws-lc-rs, which needs
+  cmake and a C toolchain the static musl release does without. Using 3.6
+  with ring means `rustls-no-provider` and a provider on every agent; one
+  that forgets panics on its first HTTPS request, and the tests speak plain
+  HTTP, so nothing would catch it.
+* **`oxideav-gsm` 0.0.10, `oxideav-core` 0.1.41.** 0.0.11 adds only a
+  half-rate codec astar does not use. Its licence is clean (MIT, no libgsm
+  notice), but proving it bit-exact needs the ETSI vectors, which are not in
+  the repository.
+* **`symphonia` 0.5 and the Discord bridge's TLS and encryption crates:**
+  held by serenity 0.12 and songbird 0.6. See `iax-serenity013`.
+
+rustls deprecated its `ring` provider (0.23.48) for having no post-quantum key
+exchange. astar keeps it, with `#[allow(deprecated)]` at each use, for the
+reason given for `ureq`.
+
+`cargo audit` still lists 18 vulnerabilities and 21 warnings. Checked on
+2026-12-11, all held upstream, none found reachable:
+
+* `libcrux-sha3` and `libcrux-secrets` are in the server release (songbird →
+  davey → hpke-rs). hpke-rs calls only one-shot `shake256`, not the incremental
+  or AVX2 calls the advisories name, and nothing there calls the faulty
+  `select`/`swap`. The other `libcrux` crates are in the lockfile but no build.
+* `heapless` 0.8 (nine "unsound" notices) comes through `flacenc`, which uses
+  only its `Vec` of numbers. The notices are about its other containers and
+  about elements whose `Drop` panics.
+* `lru`, `zvariant` and `zbus_names` are in the paused Iced client only.
+* Not traced: whether songbird's use of `ringbuf` meets its advisory, which
+  needs an element whose `Drop` panics.
 
 ### iax-serenity013 — Move the Discord bridge off rustls 0.22 when serenity 0.13 ships
 *P2 medium · task · labels: security, deps, discord, server, cx:2*
@@ -3919,9 +3961,25 @@ The macOS app decodes SSTV pictures heard on a call and the net recorder decodes
 
 If Rob wants it later: turn the feature on for the server, decode the conference audio, save pictures under a configured folder (`node.toml` `[sstv]`, settings-page card), keep the AllStarLink packets behind each picture as the app does, and show recent pictures on the admin page or the listener page. Update the `FEATURES.md` row and the docs when it lands.
 
-Sending from the node is a different matter, and it is not designed. The engine can send a picture on an AllStarLink or EchoLink call (`Station::send_picture`, feature `sstv-tx`, off in every shipped build and kept out by `ci/guard-sstv.sh`), but the safety rule in `CLAUDE.md` says sending is a person-started action like PTT and that no remote, scheduled or automatic path may call it. Everything the node does is reached remotely, so sending from the node would first need Rob to change that rule; only then could it be designed, and it would also mean turning `sstv-tx` on in the server's `release` set and changing the guard on purpose. Decoding needs none of this.
+Sending from the node is a different matter, and it is not designed. The engine can send a picture on an AllStarLink or EchoLink call (`Station::send_picture`, feature `sstv-tx`, which only the app's engine build turns on and `ci/guard-sstv.sh` keeps out of the server), but the safety rule in `CLAUDE.md` says sending is a person-started action like PTT and that no remote, scheduled or automatic path may call it. Everything the node does is reached remotely, so sending from the node would first need Rob to change that rule; only then could it be designed, and it would also mean turning `sstv-tx` on in the server's `release` set and changing the guard on purpose. Decoding needs none of this.
 
 One precondition any server-side sending must close first: in node (conference) mode the active call can change without the old call being unkeyed. `adopt_inbound` in `crates/astar-console/src/session.rs` moves `active` to the newly adopted call, and `observe_ptt_call` in `crates/astar-station/src/station.rs` then releases every source and unkeys the new call, not the old one. A picture running on the old call could then go on outside the transmit time-out, with that call still keyed. It cannot happen today, because `sstv-tx` is in no server build and handset mode refuses a second call.
+
+### astar-sstv-debug-lib — a workspace build leaves the picture sender inside `target/debug`'s library
+*P3 low · bug · labels: sstv, build, safety, cx:2*
+
+`just build` builds the whole workspace at once, and cargo then gives every crate the features any member asks for. The bench (`astar-nodebench`) asks for `astar-station`'s `sstv-tx`, so `astar-station` is built with the picture sender for `astar-sys` too, and `target/debug/libastar_sys` contains it. Two things load that library without naming a build: `bindings/astar-station/Package.swift`, which links `target/<profile>/libastar_sys.a` when there is no xcframework, and the Python binding, which looks in `target/debug` and then `target/release`. `just build-release` does the same to `target/release`.
+
+Nothing can send through it as things stand: `astar-sys`'s own `sstv-tx` stays off in that build, so its `iax_station_picture_*` functions are the refusing ones, a new `Station` refuses until it is allowed, and the Python binding has no wrappers. But the rule is that only the app's xcframework carries the sender, and here it holds by those layers rather than by the build. `ci/guard-sstv.sh` does not see it, because it checks each crate resolved on its own.
+
+Ways to close it: take `astar-nodebench` out of the workspace's default build (`default-members`, with the `--workspace` recipes excluding it and building it in a step of its own), or put the bench's sending scenarios behind a feature that only `just nodebench` turns on. Check afterwards with `cargo build --workspace` and a symbol listing of `target/debug/libastar_sys.a`, which should have no `sstv_tx`.
+
+### astar-sstv-withdraw — let a client withdraw a picture the engine is still starting
+*P3 low · bug · labels: sstv, ptt, ffi, cx:3*
+
+`iax_station_picture_send` (Swift `sendPicture()`) encodes the whole picture before it keys, which takes a moment, and until it returns the engine has no picture to cancel. If Stop, a push-to-talk press or the end of the call lands in that gap, the app writes the stop down (`PictureSend` in `CallSession+SstvSend.swift`) and cancels as soon as the call returns. So the picture never plays, but the card can already say "Stopped" when the transmitter keys for a moment, inside the silent lead-in, and unkeys again.
+
+Fix it in the engine, so every client gets it: a way to withdraw a send that is still starting, which `send_picture` checks under the arbiter's lock just before it presses `PttSource::Picture`, and then returns without keying. `iax_station_picture_cancel` is the natural place for it, as long as a cancel with no send in progress does not stop the next one. Test it with a cancel made while the encode is held, checking that the loopback peer never sees a key-down. The app's own note can then go, or stay as a second check.
 
 ### astar-sstv-retime-80ms — a single 80 ms jump is not fully repaired by the re-timer
 *P3 low · bug · labels: sstv*

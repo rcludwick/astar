@@ -1816,7 +1816,7 @@ public struct WireGuardConfig: Sendable {
 /// (The underlying Rust `Station` is internally synchronized, but the handle
 /// pointer is exclusively owned here.)
 public final class Station {
-    private let handle: OpaquePointer
+    let handle: OpaquePointer
 
     /// Boxes the Swift credential-resolver closure so a `@convention(c)`
     /// trampoline (which cannot capture Swift state) can reach it via the
@@ -3828,7 +3828,7 @@ public final class Station {
 
     /// Throw a `StationError` if `code` is negative; otherwise pass it through.
     @discardableResult
-    private func check(_ code: Int32) throws -> Int32 {
+    func check(_ code: Int32) throws -> Int32 {
         if code < 0 {
             throw StationError.from(code, detail: lastErrorDetail())
         }
@@ -3849,7 +3849,7 @@ public final class Station {
     /// The station's detail text for the most recent failure. Best-effort:
     /// an empty string when the station has nothing to say, and never a
     /// reason to fail the call that is already failing.
-    private func lastErrorDetail() -> String {
+    func lastErrorDetail() -> String {
         let needed = iax_station_last_error(handle, nil, 0)
         guard needed > 0 else { return "" }
         var buf = [CChar](repeating: 0, count: Int(needed) + 1)

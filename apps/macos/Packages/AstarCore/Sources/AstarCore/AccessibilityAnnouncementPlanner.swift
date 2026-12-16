@@ -255,7 +255,8 @@ public final class AccessibilityAnnouncementPlanner {
     /// "primed" rule), a re-publish of the same stop is silent, and the value
     /// clearing to nil says nothing. A stop is compared whole, not by seq: a
     /// station rebuilt after a credential change counts from 1 again, and its
-    /// first stop (same seq, new `at`) is news.
+    /// first stop (same seq, new `at`) is news. A stop of nothing but a
+    /// picture is silent here, because `pictureChanged(to:)` speaks its end.
     public func forcedStopChanged(to stop: PTTForcedStop?) -> [Announcement] {
         guard primedForcedStop else {
             primedForcedStop = true
@@ -264,7 +265,53 @@ public final class AccessibilityAnnouncementPlanner {
         }
         guard let stop, stop != lastForcedStop else { return [] }
         lastForcedStop = stop
+        guard stop.sources != .picture else { return [] }
         return pttForcedStop(reason: stop.reason, txTimeoutSeconds: stop.txTimeoutSeconds)
+    }
+
+    // MARK: - Pictures going out (medium; high when the time limit cut one)
+
+    private var primedPicture = false
+    private var lastPicture: SstvOutgoing?
+
+    /// Feed every `CallSession.sstvOutgoing` delivery. Speaks when a picture
+    /// starts and when it ends; its progress, and its end leaving the card,
+    /// say nothing.
+    public func pictureChanged(to picture: SstvOutgoing?) -> [Announcement] {
+        defer { lastPicture = picture }
+        guard primedPicture else {
+            primedPicture = true
+            return []
+        }
+        guard let picture, picture != lastPicture else { return [] }
+        if case .ended(let end, _) = picture.phase {
+            return [
+                Announcement(
+                    text: SstvSendText.ended(end), priority: end == .timedOut ? .high : .medium)
+            ]
+        }
+        guard lastPicture?.inProgress != true else { return [] }
+        let length = SstvSendText.duration(picture.totalSecs)
+        return [
+            Announcement(text: "Sending picture, \(picture.mode), \(length)", priority: .medium)
+        ]
+    }
+
+    // MARK: - Pictures refused (high)
+
+    private var primedPictureRefusal = false
+    private var lastPictureRefusal: SstvSendRefusal?
+
+    /// Feed every `CallSession.lastPictureRefusal` delivery. High, because
+    /// "Sending picture" was spoken as Send was pressed and is not true.
+    public func pictureRefusalChanged(to refusal: SstvSendRefusal?) -> [Announcement] {
+        defer { lastPictureRefusal = refusal }
+        guard primedPictureRefusal else {
+            primedPictureRefusal = true
+            return []
+        }
+        guard let refusal, refusal != lastPictureRefusal else { return [] }
+        return [Announcement(text: refusal.reason, priority: .high)]
     }
 
     // MARK: - Bluetooth forced-release channel (high)

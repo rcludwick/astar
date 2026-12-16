@@ -289,6 +289,13 @@ out="$(ASTAR_PUBLISH_NOW=1788975000 publish "$NEW" --dry-run 2>&1)"
 contains "a dry run in work hours says NOT NOW" "NOT NOW: it is Wed 2026-09-09 10:30 MST" "$out"
 out="$(ASTAR_PUBLISH_NOW=1788998400 publish "$NEW" --dry-run 2>&1)"
 contains "5 PM on a weekday is allowed" "allowed now: it is Wed 2026-09-09 17:00 MST" "$out"
+# Rob's waiver: 2026-11-30 up to (not including) 2027-01-01.
+out="$(ASTAR_PUBLISH_NOW=1796927400 publish "$NEW" --dry-run 2>&1)"
+contains "work hours inside the waiver are allowed" "allowed now: it is Thu 2026-12-10 11:30 MST (work hours, waived until 2027-01-01)" "$out"
+out="$(ASTAR_PUBLISH_NOW=1795804200 publish "$NEW" --dry-run 2>&1)"
+contains "the waiver starts on 2026-11-30, not before" "NOT NOW: it is Fri 2026-11-27 11:30 MST" "$out"
+out="$(ASTAR_PUBLISH_NOW=1799087400 publish "$NEW" --dry-run 2>&1)"
+contains "the rule is back on 2027-01-04, after the waiver" "NOT NOW: it is Mon 2027-01-04 11:30 MST" "$out"
 
 echo "real publish"
 priv="$(git -C "$REPO" rev-parse "v$NEW^{commit}")"

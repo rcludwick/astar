@@ -79,9 +79,7 @@ pub fn mint_app_token_at(
         return Err(Asl3Error::Login);
     }
     let url = format!("{}{REQUEST_PATH}", api_base.trim().trim_end_matches('/'));
-    let agent = ureq::AgentBuilder::new()
-        .timeout(std::time::Duration::from_secs(15))
-        .build();
+    let agent = crate::http_agent(None);
     // serde_json, never format!: the password is arbitrary text.
     let body = serde_json::json!({
         "username": callsign,
@@ -92,12 +90,13 @@ pub fn mint_app_token_at(
 
     let (status, text) = match agent
         .post(&url)
-        .set("Content-Type", "application/json")
-        .send_string(&body)
+        .header("Content-Type", "application/json")
+        .send(&body)
     {
-        Ok(resp) => {
-            let status = resp.status();
-            match resp.into_string() {
+        // 4xx/5xx arrive here too: the body is the API's own JSON.
+        Ok(mut resp) => {
+            let status = resp.status().as_u16();
+            match resp.body_mut().read_to_string() {
                 Ok(text) => (status, text),
                 Err(e) => {
                     return Err(Asl3Error::Http(format!(
@@ -106,7 +105,6 @@ pub fn mint_app_token_at(
                 }
             }
         }
-        Err(ureq::Error::Status(code, resp)) => (code, resp.into_string().unwrap_or_default()),
         Err(e) => return Err(Asl3Error::Http(format!("POST {REQUEST_PATH}: {e}"))),
     };
 

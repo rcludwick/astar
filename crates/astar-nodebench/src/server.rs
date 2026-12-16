@@ -15,7 +15,8 @@
 //! containerised node.
 
 use std::fmt;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write as _};
+use std::net::{TcpStream, ToSocketAddrs as _};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
@@ -171,28 +172,35 @@ impl fmt::Debug for ServerClient {
     }
 }
 
-fn map_err(e: ureq::Error) -> ServerError {
-    match e {
-        ureq::Error::Status(code, resp) => {
-            let body = resp.into_string().unwrap_or_default();
-            let message = serde_json::from_str::<Value>(&body)
-                .ok()
-                .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_string))
-                .unwrap_or(body);
-            ServerError::Status { code, message }
-        }
-        ureq::Error::Transport(t) => ServerError::Transport(t.to_string()),
+/// The body of a 2xx; anything else as [`ServerError::Status`], with the
+/// server's own `error` sentence when the body carries one.
+fn body_of(
+    r: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+) -> Result<String, ServerError> {
+    let mut resp = r.map_err(|e| ServerError::Transport(e.to_string()))?;
+    let code = resp.status().as_u16();
+    let body = resp.body_mut().read_to_string();
+    if code < 400 {
+        return body.map_err(|e| ServerError::Decode(e.to_string()));
     }
+    let body = body.unwrap_or_default();
+    let message = serde_json::from_str::<Value>(&body)
+        .ok()
+        .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or(body);
+    Err(ServerError::Status { code, message })
 }
 
 impl ServerClient {
     /// `base` like `http://127.0.0.1:8730` (a trailing `/` is fine).
     #[must_use]
     pub fn new(base: &str) -> Self {
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(2))
-            .timeout(Duration::from_secs(10))
-            .build();
+        let agent = ureq::Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(2)))
+            .timeout_global(Some(Duration::from_secs(10)))
+            .http_status_as_error(false)
+            .build()
+            .into();
         Self {
             base: base.trim_end_matches('/').to_string(),
             agent,
@@ -210,28 +218,18 @@ impl ServerClient {
 
     /// `GET /status`.
     pub fn status(&self) -> Result<Status, ServerError> {
-        let v: Value = self
-            .agent
-            .get(&self.url("/status"))
-            .call()
-            .map_err(map_err)?
-            .into_string()
-            .map_err(|e| ServerError::Decode(e.to_string()))
-            .and_then(|b| decode(&b))?;
+        let v = decode(&body_of(self.agent.get(self.url("/status")).call())?)?;
         Status::from_value(v).map_err(|e| ServerError::Decode(e.to_string()))
     }
 
     /// `POST <path>` with a JSON body (or `{}`).
     pub fn post(&self, path: &str, body: &Value) -> Result<Reply, ServerError> {
-        let v: Value = self
-            .agent
-            .post(&self.url(path))
-            .set("Content-Type", "application/json")
-            .send_string(&body.to_string())
-            .map_err(map_err)?
-            .into_string()
-            .map_err(|e| ServerError::Decode(e.to_string()))
-            .and_then(|b| decode(&b))?;
+        let v = decode(&body_of(
+            self.agent
+                .post(self.url(path))
+                .header("Content-Type", "application/json")
+                .send(body.to_string()),
+        )?)?;
         if v.get("ok").and_then(Value::as_bool) == Some(true) {
             return Ok(Reply::Ok);
         }
@@ -290,18 +288,44 @@ impl ServerClient {
 
     /// Open `GET /events` on a reader thread.
     pub fn events(&self) -> Result<EventStream, ServerError> {
-        // No overall timeout on the stream; the server's ~33 ms heartbeat
-        // keeps reads short, so a read timeout catches a dead server.
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(2))
-            .timeout_read(Duration::from_secs(5))
-            .build();
-        let resp = agent
-            .get(&self.url("/events"))
-            .set("Accept", "text/event-stream")
-            .call()
-            .map_err(map_err)?;
-        Ok(EventStream::spawn(Box::new(resp.into_reader())))
+        // Read straight off the socket: the stream is endless, so only a
+        // per-read timeout fits, and ureq 3 can only bound a whole body. The
+        // server's ~33 ms heartbeat keeps reads short, so 5 s catches a dead
+        // one. The stream is close-delimited, so past the head it is plain SSE.
+        let io = |e: std::io::Error| ServerError::Transport(e.to_string());
+        let host = self.base.strip_prefix("http://").unwrap_or(&self.base);
+        let addr = host
+            .to_socket_addrs()
+            .map_err(io)?
+            .next()
+            .ok_or_else(|| ServerError::Transport(format!("{host}: no address")))?;
+        let mut sock = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(io)?;
+        sock.set_read_timeout(Some(Duration::from_secs(5)))
+            .map_err(io)?;
+        write!(
+            sock,
+            "GET /events HTTP/1.1\r\nHost: {host}\r\nAccept: text/event-stream\r\nConnection: close\r\n\r\n"
+        )
+        .map_err(io)?;
+        let mut r = BufReader::new(sock);
+        let mut line = String::new();
+        r.read_line(&mut line).map_err(io)?;
+        let code: u16 = line
+            .split(' ')
+            .nth(1)
+            .and_then(|c| c.parse().ok())
+            .ok_or_else(|| ServerError::Decode(format!("not HTTP: {line:?}")))?;
+        if code != 200 {
+            return Err(ServerError::Status {
+                code,
+                message: line.trim().to_string(),
+            });
+        }
+        while !line.trim().is_empty() {
+            line.clear();
+            r.read_line(&mut line).map_err(io)?;
+        }
+        Ok(EventStream::spawn(Box::new(r)))
     }
 }
 

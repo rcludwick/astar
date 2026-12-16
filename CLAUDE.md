@@ -27,7 +27,8 @@ task**: never `git push public` unless he asks for it in those words.
 private always"). Public `main` is one squashed commit per release, carrying
 the release tag's files and dated at a random evening time (18:00–22:59 MST)
 on the tag's day; `just publish` builds and pushes it. It refuses to push Monday–Friday,
-7 AM–5 PM MST. Never push a private
+7 AM–5 PM MST, except inside the dated waiver in `ci/publish.sh`
+(Rob, 2026-11-30: waived until 2027-01-01). Never push a private
 commit, branch or tag to `public` by any other route, and never fetch
 public's tags into this clone: they name different commits from the private
 tags of the same names (`remote.public.tagOpt=--no-tags`).
@@ -130,12 +131,20 @@ committed `astar.h` / `astarserial.h` must not drift.
 * **`astar-server` exposes remote keying** (`POST /key`). Its `NodeCommand::Key`
   handler refuses while the snapshot reports `dstar_active`
   (`key_refusal` in `crates/astar-server/src/controller.rs`). That guard stays.
-* **`astar-station`'s `sstv-tx` (`Station::send_picture`) transmits.** It is
-  in no shipped build and no default feature set, and `ci/guard-sstv.sh`
-  enforces that. Sending a picture is a person-started action, like PTT: no
-  remote, scheduled or automatic path may call it. The transmit time-out
-  covers it, and it never changes the time-out. Tests and the bench send
-  only to `127.0.0.1`.
+* **`astar-station`'s `sstv-tx` (`Station::send_picture`) transmits.** The
+  macOS app's engine build has it, and no other shipped build does: not
+  astar-server, the net recorder, the CLI, the Python binding or the Iced
+  client. `bindings/astar-station/build-xcframework.sh` turns it on by name
+  for every slice, so the iOS slices carry the sender too, with no control to
+  reach it. It is in no cargo default set, and `ci/guard-sstv.sh` enforces
+  where it may go. It stays off until a person turns on Settings → SSTV →
+  Advanced → Show Send Picture on that Mac: the engine refuses to send before
+  that, and only `SstvSettings.sendShown` allows it. No settings import can
+  turn it on (its key is under `sstv.`, which `ConfigArchive` neither exports
+  nor imports). Sending a picture is a person-started action, like PTT: only
+  the sheet's Send button sends, and no remote, scheduled or automatic path
+  may. The transmit time-out covers it, and it never changes the time-out.
+  Tests and the bench send only to `127.0.0.1`.
 * **Secrets** (node secret, portal pass) are connect/init in-args ONLY: never
   stored on a Station, never in snapshots/events/errors, never logged.
 * Hardware-gated suites (`IAX_THUMBDV_TESTS=1`) are never run by an agent.

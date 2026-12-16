@@ -197,13 +197,16 @@ public enum BluetoothPTTPresentation {
     /// forced stops. It hides `bannerLifetime` after that stop, or as soon as
     /// a new key-up starts after it, because the next clean press is the
     /// acknowledgement. On a tie the engine's wins, since it names what the
-    /// engine actually did.
+    /// engine actually did. A stop of nothing but a picture has no banner: the
+    /// picture's own card says how it ended.
     public static func bannerText(
         engine: PTTForcedStop?, bluetooth: BluetoothForcedRelease?, shortName: String,
         now: Date, keyedSince: Date?
     ) -> String? {
         var candidates: [(at: Date, text: String)] = []
-        if let engine { candidates.append((engine.at, forcedStopBanner(engine))) }
+        if let engine, engine.sources != .picture {
+            candidates.append((engine.at, forcedStopBanner(engine)))
+        }
         if let bluetooth, let text = releaseBanner(bluetooth.reason, shortName: shortName) {
             candidates.append((bluetooth.at, text))
         }

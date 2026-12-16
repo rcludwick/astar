@@ -223,7 +223,7 @@ impl PttRequest {
         self.on.load(Ordering::Acquire)
     }
 
-    fn key_downs(&self) -> u32 {
+    pub(crate) fn key_downs(&self) -> u32 {
         self.key_downs.load(Ordering::Acquire)
     }
 }
@@ -348,7 +348,8 @@ enum Command {
     /// Send a chat line to every connected station.
     Chat(String),
     /// Send a picture to a station, by callsign, in place of its microphone.
-    Picture(String, PicturePacing),
+    /// The last number is the key-down the picture was started on.
+    Picture(String, PicturePacing, u32),
     Shutdown,
 }
 
@@ -466,11 +467,13 @@ impl EchoLinkLink {
     /// Send a picture to the station with this callsign, in place of its
     /// microphone, starting on the thread's next pass. If the station is not
     /// in the table, or the thread has stopped, the pacing is dropped, which
-    /// cuts the picture as [`CutReason::CallEnded`].
-    pub(crate) fn send_picture(&self, call: &str, pacing: PicturePacing) {
+    /// cuts the picture as [`CutReason::CallEnded`]. `key_down` is the app's
+    /// key-down count read when the picture was queued: the key-down it
+    /// runs on, however late the thread gets to it.
+    pub(crate) fn send_picture(&self, call: &str, pacing: PicturePacing, key_down: u32) {
         let _ = self
             .commands
-            .send(Command::Picture(call.to_owned(), pacing));
+            .send(Command::Picture(call.to_owned(), pacing, key_down));
     }
 
     /// The bound audio and control addresses; `None` while no socket is open.
@@ -615,12 +618,12 @@ impl Run {
                 self.reap();
             }
             Command::Chat(text) => self.chat(&text),
-            Command::Picture(call, pacing) => {
+            Command::Picture(call, pacing, key_down) => {
                 if let (Some(sockets), Some(slot)) = (
                     self.sockets.as_ref(),
                     self.peers.iter_mut().find(|s| s.entry.call == call),
                 ) {
-                    start_picture(sockets, slot, pacing);
+                    start_picture(sockets, slot, pacing, key_down);
                 }
                 // Otherwise `pacing` drops here: the call has ended.
             }
@@ -988,12 +991,35 @@ fn transmit_client(
     max_transmit: Duration,
     connected: bool,
 ) {
-    let PeerAudio::Client { call_audio, ptt } = &slot.audio else {
+    let PeerAudio::Client { ptt, .. } = &slot.audio else {
         return;
     };
-    let request = connected && ptt.is_on();
+    // The key first, the count second: `PttRequest::set` bumps the count
+    // before it publishes the key, so a pass that sees a new key also sees
+    // its count. The other order could pair a new key with the old count.
+    let request_on = ptt.is_on();
     let key_down = ptt.key_downs();
+    if slot.tx.picture.is_some() && slot.tx.mic_held_for != Some(key_down) {
+        // The call was unkeyed and keyed again since the picture started,
+        // even if both fell between two passes. The picture belongs to the
+        // old key-down, so it ends here; the new key-down is a fresh one
+        // and its microphone is allowed.
+        if let Some(picture) = slot.tx.picture.take() {
+            picture.cut(CutReason::Unkeyed);
+        }
+        if connected && slot.tx.keyed {
+            flush_partial(sockets, slot);
+        }
+    }
+    let PeerAudio::Client { call_audio, .. } = &slot.audio else {
+        return;
+    };
+    let request = connected && request_on;
     if slot.tx.mic_held_for.is_some_and(|held| held != key_down) {
+        // What the microphone queued before this pass belongs to the
+        // key-down the picture ran on, which is over: drop it. Only frames
+        // queued after this point may go out under the new key-down.
+        while call_audio.tx_frames.try_recv().is_ok() {}
         slot.tx.mic_held_for = None;
     }
     let verdict = slot.tx.cap.check(request, now, max_transmit);
@@ -1035,8 +1061,8 @@ fn transmit_client(
     }
     if slot.tx.picture.is_some() {
         // A picture owns the transmit side: the mic is thrown away, and
-        // stays so until this key-down is over.
-        slot.tx.mic_held_for = Some(key_down);
+        // stays so until this key-down is over (`start_picture` recorded
+        // which one it is).
         while call_audio.tx_frames.try_recv().is_ok() {}
         send_picture_frames(sockets, slot);
     } else if slot.tx.mic_held_for.is_some() {
@@ -1066,7 +1092,7 @@ fn transmit_client(
 /// own; the encoder starts fresh, so the picture's packets do not depend on
 /// what was said before it. Only the app's call carries pictures; a
 /// conference member's slot drops the pacing, which cuts it.
-fn start_picture(sockets: &Sockets, slot: &mut PeerSlot, pacing: PicturePacing) {
+fn start_picture(sockets: &Sockets, slot: &mut PeerSlot, pacing: PicturePacing, key_down: u32) {
     if !matches!(slot.audio, PeerAudio::Client { .. }) {
         return;
     }
@@ -1079,6 +1105,7 @@ fn start_picture(sockets: &Sockets, slot: &mut PeerSlot, pacing: PicturePacing) 
     }
     slot.enc = GsmEncoder::new();
     slot.tx.picture = Some(pacing);
+    slot.tx.mic_held_for = Some(key_down);
 }
 
 /// Send every picture frame that has fallen due, in order, four to a packet.
@@ -1202,5 +1229,196 @@ mod cap_tests {
         assert!(TX_CAP_NOTICE.contains("10 minutes of continuous talk"));
         assert!(member_cap_notice("W1AW").contains("W1AW"));
         assert!(member_cap_notice("W1AW").contains("10 minutes of continuous talk"));
+    }
+}
+
+#[cfg(test)]
+mod rekey_tests {
+    //! The transmit pass against a key-down count that moves between two
+    //! passes, with real loopback sockets and a listener standing in for the
+    //! far station. Microphone frames queued while one key-down was held must
+    //! never go out under the next.
+    use std::net::UdpSocket;
+    use std::sync::atomic::AtomicU32;
+
+    use astar_echolink::directory::{StationKind, StationStatus};
+
+    use super::*;
+
+    const CAP: Duration = Duration::from_secs(600);
+
+    struct Rig {
+        sockets: Sockets,
+        slot: PeerSlot,
+        ptt: Arc<PttRequest>,
+        mic: Sender<Vec<i16>>,
+        listener: UdpSocket,
+    }
+
+    fn rig() -> Rig {
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let sockets = Sockets::open(any, any).unwrap();
+        let listener = net::bind_udp(any).unwrap();
+        listener
+            .set_read_timeout(Some(Duration::from_millis(150)))
+            .unwrap();
+        let addr = PeerAddr {
+            audio: listener.local_addr().unwrap(),
+            control: listener.local_addr().unwrap(),
+        };
+        let (mic, tx_frames) = mpsc::channel();
+        let (rx_frames, _speaker) = mpsc::channel();
+        let ptt = Arc::new(PttRequest::default());
+        let packet_tap = CallPacketTap::new(
+            PacketSlot::default(),
+            voice::is_media,
+            CallMeta {
+                network: PacketNetwork::EchoLink,
+                codec: None,
+                label: "test".to_owned(),
+                local: any,
+                peer: addr.audio,
+            },
+        );
+        let shared = Arc::new(PeerShared::new(packet_tap.id()));
+        *lock(&shared.state) = QsoState::Connected;
+        let (qso, first) = Qso::start("KX7ABC", Timings::default(), Instant::now());
+        let slot = PeerSlot {
+            entry: StationEntry {
+                call: "W1AW".to_owned(),
+                description: String::new(),
+                node: 1,
+                ip: std::net::Ipv4Addr::LOCALHOST,
+                kind: StationKind::User,
+                status: StationStatus::Online,
+            },
+            addr,
+            qso,
+            enc: GsmEncoder::new(),
+            dec: GsmDecoder::new(),
+            last_seq: None,
+            rx_clock: RxTimeline::new(Instant::now()),
+            audio: PeerAudio::Client {
+                call_audio: CallAudio {
+                    tx_frames,
+                    rx_frames,
+                    preroll_lead: Arc::new(AtomicU32::new(0)),
+                },
+                ptt: Arc::clone(&ptt),
+            },
+            shared,
+            tx: TxState {
+                keyed: false,
+                seq: 0,
+                pending: Vec::new(),
+                last_frame: None,
+                last_heard: None,
+                cap: TxCap::default(),
+                picture: None,
+                mic_held_for: None,
+            },
+            info_sent: true,
+            first,
+            packet_tap,
+        };
+        Rig {
+            sockets,
+            slot,
+            ptt,
+            mic,
+            listener,
+        }
+    }
+
+    impl Rig {
+        fn pass(&mut self) {
+            transmit_client(&self.sockets, &mut self.slot, Instant::now(), CAP, true);
+        }
+
+        /// Four loud frames: one whole packet, had they been sent.
+        fn loud_mic(&self) {
+            for _ in 0..FRAMES_PER_PACKET {
+                self.mic.send(vec![12_000i16; FRAME_SAMPLES]).unwrap();
+            }
+        }
+
+        fn nothing_was_sent(&self) {
+            let mut buf = [0u8; 2048];
+            assert!(
+                self.listener.recv_from(&mut buf).is_err(),
+                "a packet went out that should not have"
+            );
+        }
+
+        fn mic_queue_is_empty(&mut self) {
+            let PeerAudio::Client { call_audio, .. } = &self.slot.audio else {
+                unreachable!()
+            };
+            assert!(call_audio.tx_frames.try_recv().is_err());
+        }
+    }
+
+    fn start_long_picture(rig: &mut Rig) {
+        let pcm: Arc<[i16]> = vec![0i16; 16_000].into();
+        let (_tx, pacing) = PicturePacing::start(pcm, FRAME_SAMPLES, || {}).unwrap();
+        let key_down = rig.ptt.key_downs();
+        start_picture(&rig.sockets, &mut rig.slot, pacing, key_down);
+    }
+
+    /// Key, then let one pass see the key so the call is keyed.
+    fn keyed(rig: &mut Rig) {
+        rig.ptt.set(true);
+        rig.pass();
+        assert!(rig.slot.tx.keyed);
+    }
+
+    #[test]
+    fn frames_from_a_running_pictures_key_down_are_dropped_on_a_rekey() {
+        let mut rig = rig();
+        keyed(&mut rig);
+        start_long_picture(&mut rig);
+        rig.loud_mic();
+        rig.ptt.set(false);
+        rig.ptt.set(true);
+        rig.pass();
+        rig.nothing_was_sent();
+        rig.mic_queue_is_empty();
+        assert!(rig.slot.tx.picture.is_none(), "the picture was cut");
+    }
+
+    #[test]
+    fn frames_from_an_ended_pictures_key_down_are_dropped_on_a_rekey() {
+        let mut rig = rig();
+        keyed(&mut rig);
+        start_long_picture(&mut rig);
+        // The picture ends by itself, with the call still keyed.
+        rig.slot.tx.picture.take().unwrap().cut(CutReason::Unkeyed);
+        assert_eq!(rig.slot.tx.mic_held_for, Some(rig.ptt.key_downs()));
+        rig.loud_mic();
+        rig.ptt.set(false);
+        rig.ptt.set(true);
+        rig.pass();
+        rig.nothing_was_sent();
+        rig.mic_queue_is_empty();
+    }
+
+    #[test]
+    fn frames_from_a_pictures_key_down_are_dropped_when_the_pass_sees_a_new_count_with_the_key_up()
+    {
+        let mut rig = rig();
+        keyed(&mut rig);
+        start_long_picture(&mut rig);
+        rig.slot.tx.picture = None;
+        rig.loud_mic();
+        // The count is bumped before `on` is published, so a pass can see
+        // the new count with the key still up. Make that state: count 2,
+        // key up.
+        rig.ptt.set(false);
+        rig.ptt.set(true);
+        rig.ptt.set(false);
+        rig.pass();
+        rig.nothing_was_sent();
+        rig.mic_queue_is_empty();
+        assert!(!rig.slot.tx.keyed);
     }
 }

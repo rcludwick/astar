@@ -36,9 +36,10 @@ hum/whine, RNNoise for broadband noise, or pass-through when none is needed).
 It drives generic USB radio interfaces (serial PTT + USB audio; the AllScan
 UCI150 is the reference device) and also runs as an always-on node daemon.
 
-The macOS app supports one-button call recording and receive-only **SSTV**
-decoding on AllStarLink and EchoLink calls, displaying incoming images live and
-saving them to a gallery (no shipped build supports SSTV transmit).
+The macOS app supports one-button call recording and **SSTV** pictures on
+AllStarLink and EchoLink calls. It displays incoming images live and saves them
+to a gallery, and it can send an image of yours once you turn on Show Send
+Picture in Settings → SSTV → Advanced.
 **`astar-netrec`** joins scheduled M17 and D-Star nets receive-only, saving
 audio, a talker log, decoded SSTV images, and a 1080p **video** of the session;
 it can also **live-stream public nets** to YouTube and Twitch. `astar-server`
@@ -135,7 +136,7 @@ One Cargo workspace, one git history, three main deliverables:
 | `vendor/codec2` | Codec 2 M17 voice codec (unmodified pure-Rust `codec2` crate; LGPL-2.1-only AND MIT; see [License](#license)). |
 | `vendor/ham-digital-modes-ambe` | Bruce Perens' software D-Star vocoder (AMBE 3600×2400, without AMBE+2; LGPL-3.0-or-later; see [License](#license)). |
 | `vendor/mp3lame-sys`, `vendor/mp3lame-encoder` | LAME MP3 encoder for `astar-server`'s opt-in `/stream.mp3` (LGPL; see [License](#license)). |
-| `vendor/sstv` | Patched fork of the `sstv` crate. Its de-jitter repairs received SSTV timing in shipped builds; its encoder is not shipped (MIT; see [License](#license)). |
+| `vendor/sstv` | Patched fork of the `sstv` crate. Its de-jitter repairs received SSTV timing in shipped builds; its encoder sends pictures from the macOS app and is in no other shipped build (MIT; see [License](#license)). |
 
 **Architecture rule: fat core, thin views.** All protocol, audio, and PTT logic
 lives in `crates/`. The macOS and Iced clients are views over the same engine
@@ -149,7 +150,7 @@ so features are implemented once and exposed through per-platform native UIs.
 | `astar-iax` | High-level IAX2 client stack over `astar-iax-core`. |
 | `astar-codec` | G.711 µ-law/A-law, signed-linear (8/16 kHz), Codec 2, and the AMBE dongle backend (DVstick 30 / ThumbDV). |
 | `astar-audio` | Network-agnostic `cpal` device I/O. |
-| `astar-sstv` | Receive-only SSTV decoding over `slowrx` with `sstv` de-jitter and PNG output. Transmit is behind `astar-station`'s off-by-default `sstv-tx` feature. |
+| `astar-sstv` | Receive-only SSTV decoding over `slowrx` with `sstv` de-jitter and PNG output. Sending is separate: `astar-station`'s off-by-default `sstv-tx` feature, which only the macOS app's engine build turns on. |
 | `astar-station` | Multi-network station facade driven by the clients. |
 | `astar-console` | Front-end-agnostic operator-console core. |
 | `astar-asl3` / `astar-m17` / `astar-dstar` / `astar-ysf` / `astar-nxdn` / `astar-dmr` | Per-network service layers. |
@@ -366,7 +367,7 @@ dependencies:
 | `vendor/codec2` (unmodified `codec2` crate) / system `libcodec2` | Codec 2 M17 voice codec. Opt-in features only, never in a default feature set | `LGPL-2.1-only AND MIT` / LGPL-2.1 — see `LICENSE-LGPL-2.1` and `VENDORED.md`; notices and relink offer in [`LICENSE-EXCEPTIONS.md`](LICENSE-EXCEPTIONS.md) |
 | `vendor/ham-digital-modes-ambe` | Bruce Perens' software D-Star vocoder (`dstar-soft-ambe`: not a Cargo default, statically linked into the macOS app and `astar-server` static release; D-Star only, dongle remains default) | `LGPL-3.0-or-later` — see `LICENSE` and `VENDORED.md`; notices and patent reasoning in [`LICENSE-EXCEPTIONS.md`](LICENSE-EXCEPTIONS.md) §9 |
 | `vendor/mp3lame-sys`, `vendor/mp3lame-encoder` | LAME MP3 encoder for `astar-server`'s `/stream.mp3` (opt-in `stream-mp3` feature only, never a default) | LAME: LGPL-2.0-or-later; Rust crates: LGPL-3.0 — see [`LICENSE-EXCEPTIONS.md`](LICENSE-EXCEPTIONS.md) §5 |
-| `vendor/sstv` | Patched fork of Tobias Klockau's `sstv` crate 0.3.1. Linked by `astar-sstv` for receive de-jitter before `slowrx` decoding; encoder is behind an unshipped feature | MIT — see `LICENSE` and `VENDORED.md`; notice in [`LICENSE-EXCEPTIONS.md`](LICENSE-EXCEPTIONS.md) §14 |
+| `vendor/sstv` | Patched fork of Tobias Klockau's `sstv` crate 0.3.1. Linked by `astar-sstv` for receive de-jitter before `slowrx` decoding. Its encoder, behind `astar-station`'s `sstv-tx`, is linked into the macOS app to send pictures | MIT — see `LICENSE` and `VENDORED.md`; notice in [`LICENSE-EXCEPTIONS.md`](LICENSE-EXCEPTIONS.md) §14 |
 | `apps/gui/assets/fonts` | Inter typeface, for the Iced client | SIL Open Font License 1.1 |
 | `assets/fonts` | Inter typeface, for net recorder video frames | SIL Open Font License 1.1 — see [`LICENSE-EXCEPTIONS.md`](LICENSE-EXCEPTIONS.md) §11 |
 | `harness/asterisk_parity/c_iaxclient/vendored/libiax2` | Historical C `libiax2`, used only as a parity test reference (never linked into a shipped binary) | GPL / LGPL — see `COPYING` and `COPYING.LIB` |

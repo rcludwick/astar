@@ -87,6 +87,10 @@ struct PictureCell {
     /// prepare whose number is no longer current when its fit is done was
     /// overtaken by a newer one, and keeps nothing.
     generation: u64,
+    /// Whether the last thing to bump `generation` was a discard rather
+    /// than a newer prepare: it only changes what the overtaken prepare's
+    /// last error says.
+    discarded: bool,
     /// Test-only: the next prepare stops here after taking its number.
     #[cfg(feature = "test-hooks")]
     pause_next: Option<std::sync::Arc<PreparePause>>,
@@ -4657,7 +4661,7 @@ pub unsafe extern "C" fn iax_station_picture_modes_json(
 /// smaller than the mode's `width * height * 3`, `rgba_len` not `width *
 /// height * 4`, an empty image, or one over 64 megapixels;
 /// `iax_station_last_error` says which); [`IAX_ERR_SUPERSEDED`] (a newer
-/// prepare overtook this one); [`IAX_ERR_UNSUPPORTED`] (no `sstv-tx`); or
+/// prepare or a discard overtook this one); [`IAX_ERR_UNSUPPORTED`] (no `sstv-tx`); or
 /// [`IAX_ERR_PANIC`]. `rgb_out`, `*w` and `*h` are written only on
 /// [`IAX_OK`].
 ///
@@ -4982,6 +4986,7 @@ mod picture {
             cell.refused = None;
             drop_ended(&mut cell);
             cell.generation = cell.generation.wrapping_add(1);
+            cell.discarded = false;
             cell.generation
         };
         #[cfg(feature = "test-hooks")]
@@ -5028,10 +5033,15 @@ mod picture {
         // pending slot, and this caller's preview would not be what is sent.
         let mut cell = lock(&station.picture);
         if cell.generation != generation {
+            let discarded = cell.discarded;
             drop(cell);
             return station.fail_with(
                 IAX_ERR_SUPERSEDED,
-                "a newer prepare on this station replaced this picture",
+                if discarded {
+                    "the picture was discarded before it was ready"
+                } else {
+                    "a newer prepare on this station replaced this picture"
+                },
             );
         }
         unsafe {
@@ -5086,6 +5096,7 @@ mod picture {
         let mut cell = lock(&station.picture);
         cell.pending = None;
         cell.generation = cell.generation.wrapping_add(1);
+        cell.discarded = true;
     }
 
     fn end_word(end: SendEnd) -> &'static str {

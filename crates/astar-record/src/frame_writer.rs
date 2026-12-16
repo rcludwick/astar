@@ -12,7 +12,7 @@
 //! visible signals are `astar.dropped_pcm` and the lost runs in the row.
 
 use std::fs::{File, OpenOptions};
-use std::io::Write;
+use std::io::{Read as _, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
 
@@ -129,7 +129,14 @@ fn hex_digest(d: &[u8]) -> String {
 
 fn sha256_file(p: &Path) -> Result<String, RecordError> {
     let mut h = Sha256::new();
-    std::io::copy(&mut File::open(p)?, &mut h)?;
+    let mut file = File::open(p)?;
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        match file.read(&mut buf)? {
+            0 => break,
+            n => h.update(&buf[..n]),
+        }
+    }
     Ok(hex_digest(&h.finalize()))
 }
 

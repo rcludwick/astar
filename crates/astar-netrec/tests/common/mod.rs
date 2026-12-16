@@ -130,8 +130,14 @@ pub fn record(
         join_at: start,
         leave_at: end,
     };
-    let rec = SessionRecorder::open(root, net, &window, rate, start.to_zoned(net.tz.clone()))
-        .expect("open the session");
+    let rec = SessionRecorder::open(
+        root,
+        net,
+        &window,
+        rate,
+        start.to_zoned_datetime(net.tz.clone()),
+    )
+    .expect("open the session");
     let dir = rec.dir().to_path_buf();
     let stop = AtomicBool::new(false);
     let control = Control {

@@ -45,7 +45,7 @@ fn sstv_session_shows_an_image_item() {
                 i64::try_from(n * 20).unwrap(),
             ))
             .unwrap()
-            .to_zoned(net.tz.clone())
+            .to_zoned_datetime(net.tz.clone())
     };
     let mut rec =
         SessionRecorder::open(scratch.path(), &net, &window, RATE, zoned(0)).expect("open");

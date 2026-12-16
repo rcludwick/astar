@@ -71,10 +71,17 @@ extension CallSession: BluetoothPTTSink {
                 return onIdlePress?() == true ? .dialed : .refused
             }
             guard !txDisabled, canTransmit else { return .refused }
+            // The press stops a picture and is used up. The engine does both
+            // for a picture it has, and throws; before that it is done here.
+            if pictureUnknownToEngine {
+                stopPicture()
+                return .leaseLost
+            }
             do {
                 try station.pttLeasePress(.bluetooth, ttl: Self.bluetoothLeaseTTL)
                 return .accepted
             } catch {
+                readPictureState(callUp: true)
                 return .leaseLost
             }
         case .renew:

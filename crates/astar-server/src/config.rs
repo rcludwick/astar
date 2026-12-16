@@ -1722,12 +1722,21 @@ impl NodeFileConfig {
     /// `answer`, `auth`, and `codec_policy` strings are recognised.
     ///
     /// Returns `Err(String)` on both TOML parse errors and unknown policy strings.
-    /// A parse error is toml's full rendering, source line included — right
-    /// for the daemon's own stderr at boot, wrong for anything that travels
-    /// over HTTP; see [`Self::from_toml_str_redacted`].
+    /// A parse error says where (line and column) and what, and never quotes
+    /// the source: the daemon prints it to stderr, which is a log file or the
+    /// journal, and the line can hold the node password. See
+    /// [`Self::from_toml_str_redacted`].
     pub fn from_toml_str(s: &str) -> Result<Self, String> {
-        let cfg = toml::from_str::<Self>(s)
-            .map_err(|e| e.to_string())?
+        let cfg = Self::parse_unquoted(s)
+            .map_err(|(at, what)| match at {
+                Some(at) => {
+                    let before = s.get(..at).unwrap_or(s);
+                    let line = before.matches('\n').count() + 1;
+                    let column = before.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+                    format!("line {line}, column {column}: {what}")
+                }
+                None => what,
+            })?
             .validated()?;
         if let Some(warning) = cfg.startup_warning() {
             eprintln!("{warning}");
@@ -1754,9 +1763,19 @@ impl NodeFileConfig {
     /// would quote it too, or read an array's first element as `source` and
     /// echo it back through that validator.
     pub fn from_toml_str_redacted(s: &str) -> Result<Self, String> {
-        let table: toml::Table = toml::from_str(s).map_err(|e| e.message().to_string())?;
+        Self::parse_unquoted(s)
+            .map_err(|(_, what)| what)?
+            .validated()
+    }
+
+    /// The parse both loaders share. An error is the byte offset, when toml
+    /// gives one, and a message that never holds the source line or a
+    /// credential.
+    fn parse_unquoted(s: &str) -> Result<Self, (Option<usize>, String)> {
+        let unquoted = |e: &toml::de::Error| (e.span().map(|r| r.start), e.message().to_string());
+        let table: toml::Table = toml::from_str(s).map_err(|e| unquoted(&e))?;
         if table.get("secrets").is_some_and(|v| !v.is_table()) {
-            return Err("secrets: expected a table".to_string());
+            return Err((None, "secrets: expected a table".to_string()));
         }
         for key in INLINE_CREDENTIAL_KEYS {
             if table
@@ -1764,11 +1783,24 @@ impl NodeFileConfig {
                 .and_then(|t| t.get(*key))
                 .is_some_and(|v| !v.is_str())
             {
-                return Err(format!("secrets.{key}: expected a string"));
+                return Err((None, format!("secrets.{key}: expected a string")));
             }
         }
-        let cfg: Self = toml::from_str(s).map_err(|e| e.message().to_string())?;
-        cfg.validated()
+        // The document is valid TOML by now, so the line an error starts on
+        // opens with a real key, which is safe to name; its value is not.
+        toml::from_str(s).map_err(|e| {
+            let (at, what) = unquoted(&e);
+            let key = at.and_then(|at| {
+                let line = s.get(..at)?.rsplit('\n').next()?;
+                let key = line.split_once('=')?.0.trim();
+                let bare = |c: char| c.is_ascii_alphanumeric() || "_-.".contains(c);
+                (!key.is_empty() && key.chars().all(bare)).then_some(key)
+            });
+            match key {
+                Some(key) => (at, format!("{key}: {what}")),
+                None => (at, what),
+            }
+        })
     }
 
     /// The load-time warning for this config, as a value, or `None`. Only
@@ -3616,19 +3648,25 @@ peer_connected = { enabled = true, destination = "to_air" }
     // -- settings oracle: the redacted loader ---------------------------------
 
     #[test]
-    fn a_syntax_error_on_the_secret_line_is_quoted_by_the_plain_loader_and_not_by_the_redacted_one()
-    {
+    fn a_syntax_error_on_the_secret_line_is_quoted_by_toml_and_by_neither_loader() {
         // The VPS carries its registration password inline. A typo on that
         // line makes toml's Display print the line — password included —
-        // which is exactly what a settings page must never forward.
+        // which neither a settings page nor the server's log may carry.
         let toml = minimal_toml().replace(
             "source = \"env\"",
             "source = \"config\"\nsecret = \"SENTINEL-9f3a",
         );
-        let plain = NodeFileConfig::from_toml_str(&toml).unwrap_err();
+        let raw = toml::from_str::<NodeFileConfig>(&toml)
+            .unwrap_err()
+            .to_string();
         assert!(
-            plain.contains("SENTINEL-9f3a"),
-            "the hazard this test guards against must be real: {plain}"
+            raw.contains("SENTINEL-9f3a"),
+            "the hazard this test guards against must be real: {raw}"
+        );
+        // Line 11 of the document: the daemon's error says where to look.
+        assert_eq!(
+            NodeFileConfig::from_toml_str(&toml).unwrap_err(),
+            "line 11, column 24: invalid basic string, expected `\"`"
         );
         let redacted = NodeFileConfig::from_toml_str_redacted(&toml).unwrap_err();
         assert!(
@@ -3651,13 +3689,17 @@ peer_connected = { enabled = true, destination = "to_air" }
         // "invalid type: integer `12345678`, expected a string".
         let toml =
             minimal_toml().replace("source = \"env\"", "source = \"config\"\nsecret = 12345678");
-        let plain = NodeFileConfig::from_toml_str(&toml).unwrap_err();
+        let raw = toml::from_str::<NodeFileConfig>(&toml)
+            .unwrap_err()
+            .to_string();
         assert!(
-            plain.contains("12345678"),
-            "the hazard this test guards against must be real: {plain}"
+            raw.contains("12345678"),
+            "the hazard this test guards against must be real: {raw}"
         );
         let redacted = NodeFileConfig::from_toml_str_redacted(&toml).unwrap_err();
         assert_eq!(redacted, "secrets.secret: expected a string");
+        let logged = NodeFileConfig::from_toml_str(&toml).unwrap_err();
+        assert_eq!(logged, redacted, "the log gets the same words");
     }
 
     #[test]
@@ -3678,15 +3720,25 @@ peer_connected = { enabled = true, destination = "to_air" }
             "[\"SENTINEL-7c1e\", \"SENTINEL-7c1e\"]",
         ] {
             let toml = format!("secrets = {value}\n{without_table}");
-            let plain = NodeFileConfig::from_toml_str(&toml).unwrap_err();
+            // toml itself quotes a scalar; an array's first element comes back
+            // through the `source` validator.
+            let raw = match toml::from_str::<NodeFileConfig>(&toml) {
+                Ok(cfg) => cfg.validated().unwrap_err(),
+                Err(e) => e.to_string(),
+            };
             let sentinel = if value.contains("SENTINEL") {
                 "sentinel-7c1e"
             } else {
                 "7654321"
             };
             assert!(
-                plain.to_lowercase().contains(sentinel),
-                "the hazard this test guards against must be real for {value}: {plain}"
+                raw.to_lowercase().contains(sentinel),
+                "the hazard this test guards against must be real for {value}: {raw}"
+            );
+            assert_eq!(
+                NodeFileConfig::from_toml_str(&toml).unwrap_err(),
+                "secrets: expected a table",
+                "for {value}"
             );
             let redacted = NodeFileConfig::from_toml_str_redacted(&toml).unwrap_err();
             assert_eq!(redacted, "secrets: expected a table", "for {value}");

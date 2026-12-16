@@ -45,6 +45,18 @@ extension CallSession {
     func sstvSettingsChanged(from old: SstvSettings) {
         guard sstvSettings != old else { return }
         sstvStore.save(sstvSettings)
+        // First, and on this thread: turning the switch off must stop a
+        // picture now, not after the decoder's queue drains.
+        if sstvSettings.sendShown != old.sendShown {
+            // A send still queued must not go out if the switch is turned on
+            // again before it runs.
+            if !sstvSettings.sendShown { stopPicture() }
+            pushPictureAllowed()
+        }
+        // Only these two reach the decoder; the send settings do not.
+        guard sstvSettings.enabled != old.enabled || sstvSettings.folder != old.folder else {
+            return
+        }
         if sstvSettings.enabled != old.enabled {
             // Whatever ended while decoding was off is old news when it
             // comes back on; the first read sets a fresh baseline.
@@ -68,7 +80,9 @@ extension CallSession {
         sstvPushedContext = .none
         if sstvLive != nil { sstvLive = nil }
         if sstvDismissedSeq != nil { sstvDismissedSeq = nil }
+        dropPictureForNewEngine()
         configureSstv()
+        pushPictureAllowed()
         updateSstvClock(callUp: status == .answered)
     }
 
@@ -101,8 +115,8 @@ extension CallSession {
     }
 
     /// The SSTV step, from the UI poll and from the SSTV clock alike: tell
-    /// the engine about a changed connection, read its state, and start or
-    /// stop the clock to match.
+    /// the engine about a changed connection, read its state, follow a
+    /// picture going out, and start or stop the clock to match.
     func advanceSstv(status: IaxStatus) {
         let callUp = status == .answered
         pushSstvContext(
@@ -112,6 +126,7 @@ extension CallSession {
                     target: dialedNode ?? "", talker: lastHeard)
                 : .none)
         pollSstvState(callUp: callUp)
+        followPicture(callUp: callUp)
         updateSstvClock(callUp: callUp)
     }
 
@@ -125,12 +140,13 @@ extension CallSession {
     }
 
     /// Run the SSTV clock while decoding is on and a call is up or a picture
-    /// is still airing; stop it otherwise. The engine releases an overdue
+    /// is still airing, and while a picture going out is on the card, decoding
+    /// on or off; stop it otherwise. The engine releases an overdue
     /// jitter-buffer hold only when its state is read, and the UI poll stops
     /// whenever the popover leaves the call card, so the reads cannot ride
     /// on that poll alone.
     func updateSstvClock(callUp: Bool) {
-        let wanted = sstvSettings.enabled && (callUp || sstvAiring)
+        let wanted = (sstvSettings.enabled && (callUp || sstvAiring)) || sstvOutgoing != nil
         if wanted, sstvClockCancel == nil {
             sstvClockCancel = scheduleSstvClock(0.5) { [weak self] in self?.sstvClockTick() }
         } else if !wanted, let cancel = sstvClockCancel {
@@ -280,6 +296,6 @@ extension CallSession {
 }
 
 /// Run `body` on the main thread: now if already there, else soon.
-private func sstvOnMain(_ body: @escaping () -> Void) {
+func sstvOnMain(_ body: @escaping () -> Void) {
     if Thread.isMainThread { body() } else { DispatchQueue.main.async(execute: body) }
 }

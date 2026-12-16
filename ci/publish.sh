@@ -125,16 +125,29 @@ fi
 # ~/.claude/CLAUDE.md). MST is UTC-7 all year, as the rule says. A dry run
 # only reports it; a real publish refuses. ASTAR_PUBLISH_NOW (a Unix time)
 # stands in for the clock, for the tests.
+#
+# Rob waived the rule from 2026-11-30 until 2027-01-01 (MST): inside that
+# span the hours are not enforced, and on 2027-01-01 the rule is back by
+# itself. To waive it again, change these two dates; never remove the check.
+HOURS_WAIVED_FROM="2026-11-30"
+HOURS_WAIVED_UNTIL="2027-01-01"   # exclusive
 now_epoch="${ASTAR_PUBLISH_NOW:-$(date +%s)}"
-PUSH_BLOCKED="$(python3 - "$now_epoch" <<'PY'
+PUSH_BLOCKED="$(python3 - "$now_epoch" "$HOURS_WAIVED_FROM" "$HOURS_WAIVED_UNTIL" <<'PY'
 import datetime as dt, sys
 t = dt.datetime.fromtimestamp(int(sys.argv[1]), dt.timezone(dt.timedelta(hours=-7)))
-print("yes" if t.weekday() < 5 and 7 <= t.hour < 17 else "no")
+waived = dt.date.fromisoformat(sys.argv[2]) <= t.date() < dt.date.fromisoformat(sys.argv[3])
+work_hours = t.weekday() < 5 and 7 <= t.hour < 17
+print("yes" if work_hours and not waived else "no")
 print(t.strftime("%a %Y-%m-%d %H:%M MST"))
+print("yes" if work_hours and waived else "no")
 PY
 )"
 NOW_MST="$(printf '%s\n' "$PUSH_BLOCKED" | sed -n 2p)"
+HOURS_WAIVED="$(printf '%s\n' "$PUSH_BLOCKED" | sed -n 3p)"
 PUSH_BLOCKED="$(printf '%s\n' "$PUSH_BLOCKED" | sed -n 1p)"
+if [ "$HOURS_WAIVED" = yes ]; then
+  echo "   note: it is $NOW_MST, inside work hours, but Rob waived the hours until $HOURS_WAIVED_UNTIL"
+fi
 if [ "$PUSH_BLOCKED" = yes ] && [ "$DRY_RUN" != 1 ]; then
   die "it is $NOW_MST: no pushes to the public repo Monday-Friday, 7 AM to 5 PM MST. Publish after 5 PM, or at the weekend."
 fi
@@ -288,7 +301,7 @@ if [ "$DRY_RUN" = 1 ]; then
   if [ "$PUSH_BLOCKED" = yes ]; then
     echo "   NOT NOW: it is $NOW_MST, and pushes to public wait until after 5 PM MST on weekdays"
   else
-    echo "   allowed now: it is $NOW_MST"
+    echo "   allowed now: it is $NOW_MST$([ "$HOURS_WAIVED" = yes ] && echo " (work hours, waived until $HOURS_WAIVED_UNTIL)")"
   fi
   echo "   would run: gh release create $TAG $DMG_PATH -R $PUBLIC_REPO \\"
   echo "                --title \"astar $VERSION\" --notes-file <the notes above> --latest"

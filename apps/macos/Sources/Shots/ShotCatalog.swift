@@ -5,7 +5,9 @@
 #if os(macOS)
     import AstarCore
     import AstarStation
+    import ImageIO
     import SwiftUI
+    import UniformTypeIdentifiers
 
     /// One picture: a name, light or dark, a size in points, what to do to a
     /// fresh `ShotEnvironment` first, and the view to draw.
@@ -505,8 +507,167 @@
             }
         }
 
+        // MARK: - Send Picture
+
+        static let sendSheetSize = CGSize(width: 400, height: 580)
+
+        /// The image the states choose, as a file's bytes.
+        private static let pictureFile: Data = {
+            let (width, height) = (320, 256)
+            let file = NSMutableData()
+            guard
+                let provider = CGDataProvider(
+                    data: ShotStation.testImage(width: width, height: height) as CFData),
+                let space = CGColorSpace(name: CGColorSpace.sRGB),
+                let image = CGImage(
+                    width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 24,
+                    bytesPerRow: width * 3, space: space,
+                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                    provider: provider, decode: nil, shouldInterpolate: false,
+                    intent: .defaultIntent),
+                let destination = CGImageDestinationCreateWithData(
+                    file, UTType.png.identifier as CFString, 1, nil)
+            else { preconditionFailure("the test image could not be made") }
+            CGImageDestinationAddImage(destination, image, nil)
+            CGImageDestinationFinalize(destination)
+            return file as Data
+        }()
+
+        /// On a call, with Show Send Picture on.
+        @MainActor
+        static func sendOffered(_ env: ShotEnvironment) {
+            env.session.sstvSettings.sendShown = true
+            call(env)
+        }
+
+        /// On a call that can't carry a picture.
+        @MainActor
+        static func sendBlocked(_ env: ShotEnvironment) {
+            env.session.sstvSettings.sendShown = true
+            try? env.session.connect(node: "M17-002 A", network: .m17)
+            env.station.snapshot = ShotStation.answered
+            env.session.poll()
+        }
+
+        /// On an EchoLink call to the test server's number, which reaches
+        /// only `ShotStation`.
+        @MainActor
+        static func sendOfferedOnEchoLink(_ env: ShotEnvironment) {
+            env.session.sstvSettings.sendShown = true
+            env.station.echolink = EchoLinkState(login: .loggedIn, callsign: callsign)
+            env.station.snapshot.echolinkLoggedIn = true
+            env.session.poll()
+            try? env.session.connect(node: "9999", network: .echolink)
+            var snap = ShotStation.answered
+            snap.echolinkLoggedIn = true
+            snap.echolinkActive = true
+            env.station.snapshot = snap
+            env.session.poll()
+        }
+
+        /// Wait for `condition`, for work the session does on its own queue.
+        @MainActor
+        private static func wait(until condition: () -> Bool) async {
+            while !condition() { try? await Task.sleep(nanoseconds: 5_000_000) }
+        }
+
+        /// The sheet with an image chosen, its preview up.
+        @MainActor
+        static func openSheet(
+            _ env: ShotEnvironment, mode: String? = nil, image: Bool = true
+        ) -> SstvSendSheet {
+            let sheet = SstvSendSheet(session: env.session)
+            env.pictureSheet = sheet
+            if let mode { sheet.mode = sheet.modes.first { $0.name == mode } }
+            if image {
+                sheet.choose(data: pictureFile, name: "sunset.png")
+                env.track { await wait { !sheet.isPreparing } }
+            }
+            return sheet
+        }
+
+        /// A picture handed to `ShotStation`, which says it has got as far as
+        /// `phase`. Nothing is sent: there is no engine here.
+        @MainActor
+        static func sendingPicture(_ env: ShotEnvironment, _ phase: PictureSendState.Phase) {
+            sendOffered(env)
+            env.station.picture = phase
+            let sheet = openSheet(env)
+            env.track {
+                await wait { sheet.canSend }
+                var started = false
+                sheet.send { started = true }
+                await wait { started }
+                if case .sending = phase {
+                    env.station.snapshot.ptt = true
+                    env.station.snapshot.pttSources = [.picture]
+                    env.station.snapshot.txDB = ShotStation.txDB60
+                }
+                env.session.poll()
+            }
+        }
+
+        static func sent(_ seconds: Double) -> PictureSendState.Phase {
+            .sending(mode: "Scottie 2", sentSecs: seconds, totalSecs: 76.5)
+        }
+
+        /// The sheet on its own, as it looks once presented.
+        private static func sheetState(
+            _ name: String, _ scheme: ColorScheme,
+            _ setup: @escaping @MainActor (ShotEnvironment) -> Void
+        ) -> ShotState {
+            ShotState(
+                name: name, scheme: scheme, size: sendSheetSize, setup: setup,
+                view: { env in
+                    guard let sheet = env.pictureSheet else { return AnyView(EmptyView()) }
+                    return AnyView(
+                        SstvSendSheetView(sheet: sheet, onClose: {})
+                            .frame(
+                                width: sendSheetSize.width, height: sendSheetSize.height,
+                                alignment: .top
+                            )
+                            .background(Color(nsColor: .windowBackgroundColor)))
+                })
+        }
+
+        private static func bothSheets(
+            _ name: String, _ setup: @escaping @MainActor (ShotEnvironment) -> Void
+        ) -> [ShotState] {
+            [
+                sheetState("\(name)-light", .light, setup),
+                sheetState("\(name)-dark", .dark, setup),
+            ]
+        }
+
+        static var sendPicture: [ShotState] {
+            both("settings-sstv-advanced", size: settingsSize) { env in
+                env.defaults.set(true, forKey: "sstv.advanced.expanded")
+                env.session.sstvSettings.sendShown = true
+                openSettings(env, expanded: .sstv)
+            }
+                + both("sstv-send-ready") { sendOffered($0) }
+                + both("sstv-send-blocked") { sendBlocked($0) }
+                + both("sstv-send-starting") { sendingPicture($0, sent(1)) }
+                + both("sstv-send-progress") { sendingPicture($0, sent(32)) }
+                + both("sstv-send-ended") {
+                    sendingPicture($0, .ended(mode: "Scottie 2", end: .sent))
+                }
+                + bothSheets("sstv-sheet-empty") { env in
+                    sendOffered(env)
+                    _ = openSheet(env, image: false)
+                }
+                + bothSheets("sstv-sheet-ready") { env in
+                    sendOffered(env)
+                    _ = openSheet(env)
+                }
+                + bothSheets("sstv-sheet-warnings") { env in
+                    sendOfferedOnEchoLink(env)
+                    _ = openSheet(env, mode: "PD180")
+                }
+        }
+
         static var all: [ShotState] {
-            mainPanel + settings + signIn + settingsTests + micAnalyzer
+            mainPanel + settings + signIn + settingsTests + micAnalyzer + sendPicture
         }
 
         // MARK: - Change checks
@@ -740,6 +901,28 @@
                             env.micAnalyzer.vm.harmonicComb = true
                         },
                         view: { popover($0) })),
+                ShotChangeCheck(
+                    name: "picture-progress-moves",
+                    before: mainState("sstv-send-earlier-light") { sendingPicture($0, sent(12)) },
+                    mutate: { env in
+                        env.station.picture = sent(32)
+                        env.sessionClock.advance(by: 1)
+                        env.session.poll()
+                    },
+                    target: state("sstv-send-progress-light")),
+                ShotChangeCheck(
+                    // The size, the duration and the preview's shape follow
+                    // the mode.
+                    name: "picture-mode-changes", before: state("sstv-sheet-ready-light"),
+                    mutate: { env in
+                        guard let sheet = env.pictureSheet else { return }
+                        sheet.mode = sheet.modes.first { $0.name == "Robot 36" }
+                        env.track { await wait { !sheet.isPreparing } }
+                    },
+                    target: sheetState("sstv-sheet-robot36-light", .light) { env in
+                        sendOffered(env)
+                        _ = openSheet(env, mode: "Robot 36")
+                    }),
             ]
         }
 

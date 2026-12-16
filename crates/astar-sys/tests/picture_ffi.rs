@@ -980,6 +980,22 @@ fn discard_overtakes_a_prepare_still_fitting() {
     unsafe { iax_station_free(st) };
 }
 
+/// The overtaken prepare's last error says it was a discard, not a newer
+/// prepare, when a discard is what overtook it.
+#[test]
+fn a_discard_says_it_was_a_discard() {
+    let st = idle_station();
+    let (pause, older) = held_older_prepare(st);
+    assert_eq!(unsafe { iax_station_picture_discard(st) }, IAX_OK);
+    pause.release();
+    let (rc, _, _, _) = older.join().unwrap();
+    assert_eq!(rc, IAX_ERR_SUPERSEDED);
+    let text = last_error(st);
+    assert!(text.contains("discarded"), "{text}");
+    assert!(!text.contains("newer"), "{text}");
+    unsafe { iax_station_free(st) };
+}
+
 /// A send refused while a picture is going out: the state reads `sending`
 /// and `refused: on_air` together, and the running picture carries on.
 #[test]

@@ -25,5 +25,64 @@
         func testNonTextResponderDoesNotSuppressPTT() {
             XCTAssertFalse(SpaceKeyGuard.spaceIsTyping(firstResponder: NSView()))
         }
+
+        /// A window that says it has a sheet up, so no test has to show one.
+        private final class Window: NSWindow {
+            var pretendSheet: NSWindow?
+            override var attachedSheet: NSWindow? { pretendSheet }
+        }
+
+        @MainActor
+        private func window(sheet: NSWindow? = nil) -> Window {
+            let window = Window(
+                contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.pretendSheet = sheet
+            return window
+        }
+
+        /// The key monitor sees the keys of every window. With a sheet up,
+        /// Space presses the sheet's focused button and must not key.
+        @MainActor
+        func testASheetOnAnyWindowTakesSpace() {
+            let plain = window()
+            let withSheet = window(sheet: window())
+            func taken(_ windows: [NSWindow], _ responder: NSResponder? = nil) -> Bool {
+                SpaceKeyGuard.spaceIsTaken(firstResponder: responder, windows: windows)
+            }
+            XCTAssertFalse(taken([]))
+            XCTAssertFalse(taken([plain]))
+            XCTAssertTrue(taken([withSheet]))
+            XCTAssertTrue(taken([plain, withSheet]))
+            XCTAssertTrue(taken([plain], NSTextView()), "typing still counts")
+        }
+
+        /// The whole route, on a call where Space would otherwise key, or
+        /// stop what holds the key with VOX on. Letting go of a hold that
+        /// began before the sheet still unkeys.
+        @MainActor
+        func testWithASheetUpSpaceNeitherKeysNorStopsButStillReleases() {
+            func action(
+                sheet: Bool, keyUp: Bool = false, isRepeat: Bool = false, keyed: Bool = false,
+                vox: Bool = false
+            ) -> PTTButtonPresentation.SpaceAction {
+                PTTButtonPresentation.spaceAction(
+                    isKeyUp: keyUp, isRepeat: isRepeat, keyed: keyed,
+                    typing: SpaceKeyGuard.spaceIsTaken(
+                        firstResponder: NSView(),
+                        windows: [window(sheet: sheet ? window() : nil)]),
+                    answered: true, voxEnabled: vox, canTransmit: true, manualPressStops: vox)
+            }
+            XCTAssertEqual(action(sheet: false), .press)
+            XCTAssertEqual(action(sheet: true), .passThrough)
+            XCTAssertEqual(action(sheet: true, keyUp: true), .passThrough)
+            XCTAssertEqual(action(sheet: false, vox: true), .stopAll)
+            XCTAssertEqual(action(sheet: true, vox: true), .passThrough)
+            XCTAssertEqual(action(sheet: true, keyUp: true, keyed: true), .release)
+            // Space pressed the sheet's Send and is still down when the sheet
+            // has gone: the repeats must not key, or stop the picture.
+            XCTAssertEqual(action(sheet: false, isRepeat: true), .consume)
+            XCTAssertEqual(action(sheet: false, isRepeat: true, vox: true), .consume)
+        }
     }
 #endif

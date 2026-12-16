@@ -568,6 +568,36 @@ final class BluetoothPTTControllerTests: XCTestCase {
         XCTAssertFalse(rig.controller.pressDialed)
     }
 
+    /// The engine stops a picture when the button is pressed, uses the press
+    /// up and answers −27. The button waits for its release, and nothing says
+    /// a link or an over was lost.
+    func testAPressThatStopsAPictureLatchesQuietly() async {
+        let rig = Rig(self, confirmed: [unitA])
+        rig.station.leasePressError = StationError(
+            code: StationError.pttLatchedCode, text: "ptt latched")
+        var posted: [Announcement] = []
+        let feed = CallAnnouncementFeed(
+            session: rig.session, bluetooth: rig.controller, talkTimerPhase: { _ in nil },
+            post: { posted.append(contentsOf: $0) })
+        rig.station.snapshotToReturn.pttSources = .picture
+        rig.attachAndPress()
+        for _ in 0..<20 { await Task.yield() }
+
+        XCTAssertEqual(rig.keyLog, [press])
+        XCTAssertEqual(rig.controller.status, .releaseToArm)
+        XCTAssertNil(rig.controller.lastForcedStop)
+        XCTAssertEqual(rig.controller.linkDrops, 0)
+        XCTAssertNil(rig.session.lastForcedStop)
+        XCTAssertEqual(posted, [])
+        withExtendedLifetime(feed) {}
+
+        rig.station.leasePressError = nil
+        rig.station.snapshotToReturn.pttSources = []
+        rig.central.notify(unitA, epoch: 1, [0x00])
+        rig.central.notify(unitA, epoch: 1, [0x01])
+        XCTAssertEqual(rig.keyLog, [press, release, press], "a fresh press talks")
+    }
+
     func testVoxCloseDoesNotUnkeyHeldBluetooth() {
         let rig = Rig(self, confirmed: [unitA])
         rig.session.setVoxHangtime(0)

@@ -17,5 +17,16 @@
         public static func spaceIsTyping(firstResponder: NSResponder?) -> Bool {
             firstResponder is NSTextView
         }
+
+        /// True when Space belongs to something other than push-to-talk: a
+        /// text field being typed in, or a sheet, where it presses the focused
+        /// button. `windows` is every window of the app. The key monitor sees
+        /// the keys of all of them, and a sheet open on one means the person
+        /// is busy with it, so it counts whichever window the key came from.
+        @MainActor
+        public static func spaceIsTaken(firstResponder: NSResponder?, windows: [NSWindow]) -> Bool {
+            spaceIsTyping(firstResponder: firstResponder)
+                || windows.contains { $0.attachedSheet != nil }
+        }
     }
 #endif

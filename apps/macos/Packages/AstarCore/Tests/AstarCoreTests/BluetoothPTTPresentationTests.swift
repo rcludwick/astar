@@ -338,6 +338,20 @@ final class BluetoothPTTPresentationTests: XCTestCase {
             "an ordinary release has no banner")
     }
 
+    func testAStopOfOnlyAPictureHasNoBanner() {
+        // The picture's own card says how it ended.
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        func text(_ sources: StationPTTSourceSet) -> String? {
+            P.bannerText(
+                engine: PTTForcedStop(
+                    seq: 1, sources: sources, reason: .txTimeout, txTimeoutSeconds: 120, at: t0),
+                bluetooth: nil, shortName: "B02PTT", now: t0, keyedSince: nil)
+        }
+        XCTAssertNil(text(.picture))
+        XCTAssertEqual(
+            text([.picture, .manual]), "Transmit stopped after 2 minutes. Release to talk again.")
+    }
+
     // MARK: - Audio helper
 
     func testAudioMatchNeedsBothDirections() {

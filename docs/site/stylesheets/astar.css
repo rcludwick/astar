@@ -504,6 +504,11 @@
   margin-top: 0;
 }
 
+/* Keeps the buttons apart when the column is narrow enough to wrap them. */
+.md-typeset .astar-hero__copy .md-button {
+  margin: 0 0.2rem 0.4rem 0;
+}
+
 .md-typeset .astar-hero__copy > h1::before {
   content: "";
   display: inline-block;

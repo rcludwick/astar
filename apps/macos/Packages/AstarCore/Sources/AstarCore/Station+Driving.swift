@@ -193,6 +193,24 @@ public struct NullStation: StationDriving {
     /// Off, as a real station is before decoding starts.
     public func sstvState() throws -> SstvState { try SstvState.make(enabled: false) }
     public func sstvFrame() throws -> SstvFrame? { nil }
+    /// No engine: sending is not allowed, there are no modes, and nothing is
+    /// going out.
+    public func setPictureSendingAllowed(_ allowed: Bool) throws {}
+    public func pictureSendingAllowed() throws -> Bool { false }
+    public func pictureModes() throws -> PictureModes {
+        PictureModes(defaultIndex: 0, leadSecs: 0, modes: [])
+    }
+    public func preparePicture(
+        rgba: Data, width: Int, height: Int, mode: PictureMode, framing: PictureFraming
+    ) throws -> PreparedPicture {
+        throw NullStationError.noEngine
+    }
+    public func sendPicture() throws { throw NullStationError.noEngine }
+    public func cancelPicture() throws {}
+    public func discardPicture() throws {}
+    public func pictureState() throws -> PictureSendState {
+        PictureSendState(phase: .idle, pending: false, allowed: false)
+    }
     public func connectYSF(host: String, callsign: String, options: String?) throws {
         throw NullStationError.noEngine
     }

@@ -26,6 +26,53 @@
         /// live link.
         var p25: P25State?
 
+        /// What `echolinkState()` answers: `nil` until a state logs in.
+        var echolink: EchoLinkState?
+
+        /// How far the picture being "sent" has got.
+        var picture: PictureSendState.Phase = .idle
+
+        /// The engine's modes, with lengths close to the real ones.
+        static let pictureModes = PictureModes(
+            defaultIndex: 2, leadSecs: 4,
+            modes: [
+                PictureMode(index: 0, name: "Robot 36", width: 320, height: 240, seconds: 41.4),
+                PictureMode(index: 1, name: "Scottie 1", width: 320, height: 256, seconds: 115.1),
+                PictureMode(index: 2, name: "Scottie 2", width: 320, height: 256, seconds: 76.5),
+                PictureMode(index: 3, name: "Scottie DX", width: 320, height: 256, seconds: 274.4),
+                PictureMode(index: 4, name: "Martin 1", width: 320, height: 256, seconds: 119.7),
+                PictureMode(index: 5, name: "Martin 2", width: 320, height: 256, seconds: 63.5),
+                PictureMode(index: 6, name: "PD120", width: 640, height: 496, seconds: 131.5),
+                PictureMode(index: 7, name: "PD180", width: 640, height: 496, seconds: 192.5),
+            ])
+
+        /// A sunset over two hills, as RGB rows. Drawn from the size alone,
+        /// so it is the same every run and looks right in every mode.
+        static func testImage(width: Int, height: Int) -> Data {
+            var rgb = Data(capacity: width * height * 3)
+            for row in 0..<height {
+                let y = Double(row) / Double(height)
+                for column in 0..<width {
+                    let x = Double(column) / Double(width)
+                    let across = (x - 0.68) * Double(width) / Double(height)
+                    let color: (Double, Double, Double)
+                    if y > 0.78 + 0.07 * sin(x * 7 + 2) {
+                        color = (32, 58, 52)
+                    } else if y > 0.66 + 0.08 * sin(x * 5) {
+                        color = (64, 92, 84)
+                    } else if across * across + (y - 0.42) * (y - 0.42) < 0.012 {
+                        color = (255, 236, 170)
+                    } else {
+                        color = (70 + 230 * y, 96 + 100 * y, 170 - 50 * y)
+                    }
+                    for part in [color.0, color.1, color.2] {
+                        rgb.append(UInt8(min(max(part, 0), 255)))
+                    }
+                }
+            }
+            return rgb
+        }
+
         /// The device names the pickers list.
         static let inputs = ["MacBook Pro Microphone", "USB Audio Device"]
         static let outputs = ["MacBook Pro Speakers", "USB Audio Device"]
@@ -115,6 +162,24 @@
         func sstvSetContext(network: String, target: String, talker: String?) throws {}
         func sstvState() throws -> SstvState { try null.sstvState() }
         func sstvFrame() throws -> SstvFrame? { nil }
+        func setPictureSendingAllowed(_ allowed: Bool) throws {}
+        func pictureSendingAllowed() throws -> Bool { try null.pictureSendingAllowed() }
+        func pictureModes() throws -> PictureModes { Self.pictureModes }
+        func preparePicture(
+            rgba: Data, width: Int, height: Int, mode: PictureMode, framing: PictureFraming
+        ) throws -> PreparedPicture {
+            PreparedPicture(
+                width: mode.width, height: mode.height,
+                rgb: Self.testImage(width: mode.width, height: mode.height))
+        }
+        /// Takes the picture and does nothing with it; `picture` says what
+        /// the states pretend became of it.
+        func sendPicture() throws {}
+        func cancelPicture() throws {}
+        func discardPicture() throws {}
+        func pictureState() throws -> PictureSendState {
+            PictureSendState(phase: picture, pending: false, allowed: true)
+        }
         func connectYSF(host: String, callsign: String, options: String?) throws {}
         func ysfDisconnect() throws {}
         func ysfState() throws -> YSFState? { nil }
@@ -137,7 +202,7 @@
         func echolinkDisconnect() throws {}
         func echolinkSendChat(_ text: String) throws {}
         func echolinkSetLocation(_ text: String) throws {}
-        func echolinkState() throws -> EchoLinkState? { nil }
+        func echolinkState() throws -> EchoLinkState? { echolink }
         func echolinkStations() throws -> [EchoLinkStationEntry] { [] }
         func echolinkRefreshList() throws -> Bool { false }
         func listInputs() throws -> [String] { Self.inputs }

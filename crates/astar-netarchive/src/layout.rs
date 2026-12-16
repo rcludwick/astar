@@ -15,14 +15,14 @@ pub fn net_dir_name(net_name: &str) -> String {
 
 /// The folder for a session, in local time: `2026-11-03 1855`.
 #[must_use]
-pub fn session_dir_name(local_start: &jiff::Zoned) -> String {
+pub fn session_dir_name(local_start: &jiff::ZonedDateTime) -> String {
     local_start.strftime("%Y-%m-%d %H%M").to_string()
 }
 
 /// `001 19-00-12 NC0NTL.flac`; the talker is named by its base callsign, and
 /// no talker reads `unknown`.
 #[must_use]
-pub fn over_file_name(seq: u32, local_start: &jiff::Zoned, talker: Option<&str>) -> String {
+pub fn over_file_name(seq: u32, local_start: &jiff::ZonedDateTime, talker: Option<&str>) -> String {
     let who = key_component(&talker.and_then(base_call).unwrap_or_default());
     format!("{seq:03} {} {who}.flac", local_start.strftime("%H-%M-%S"))
 }
@@ -32,7 +32,7 @@ pub fn over_file_name(seq: u32, local_start: &jiff::Zoned, talker: Option<&str>)
 #[must_use]
 pub fn image_file_name(
     seq: u32,
-    local_start: &jiff::Zoned,
+    local_start: &jiff::ZonedDateTime,
     mode_token: &str,
     talker: Option<&str>,
 ) -> String {
@@ -48,7 +48,7 @@ pub fn image_file_name(
 mod tests {
     use super::*;
 
-    fn at(s: &str) -> jiff::Zoned {
+    fn at(s: &str) -> jiff::ZonedDateTime {
         s.parse().unwrap()
     }
 

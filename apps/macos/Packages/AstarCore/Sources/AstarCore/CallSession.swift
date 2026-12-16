@@ -908,6 +908,22 @@ public final class CallSession {
     @ObservationIgnored var sstvConfigureFailure: String?
     /// Counts configures, so only the latest one's answer is published.
     @ObservationIgnored var sstvConfigureToken = 0
+    /// Whether this build's engine can send pictures at all. Tests set it
+    /// through the initialiser, because init pushes once before a property
+    /// could be assigned.
+    @ObservationIgnored public internal(set) var pictureSendingCompiled: Bool
+    /// The picture going out, or for a few seconds the one that just ended.
+    /// The logic is in CallSession+SstvSend.swift.
+    public internal(set) var sstvOutgoing: SstvOutgoing?
+    /// The last time Send was pressed and the picture did not go.
+    public internal(set) var lastPictureRefusal: SstvSendRefusal?
+    /// The send behind `sstvOutgoing`, until it ends.
+    @ObservationIgnored var pictureSend: PictureSend?
+    /// When `pictureState()` was last read; `nil` reads on the next step.
+    @ObservationIgnored var lastPictureStateRead: Date?
+    /// Runs what takes a moment with a picture, sending included: its own
+    /// serial queue in the app; tests step it by hand.
+    @ObservationIgnored var runPictureWork: (@escaping () -> Void) -> Void
     /// Frame reads that threw for the picture now being fetched, so a
     /// transient failure is retried but a broken one is given up on.
     @ObservationIgnored var sstvFrameFailures = 0
@@ -931,6 +947,12 @@ public final class CallSession {
     /// A runner that sends SSTV work to its own serial queue.
     static func backgroundSstvWork() -> (@escaping () -> Void) -> Void {
         let queue = DispatchQueue(label: "astar.sstv", qos: .userInitiated)
+        return { queue.async(execute: $0) }
+    }
+
+    /// A runner that sends picture work to its own serial queue.
+    static func backgroundPictureWork() -> (@escaping () -> Void) -> Void {
+        let queue = DispatchQueue(label: "astar.picture", qos: .userInitiated)
         return { queue.async(execute: $0) }
     }
 
@@ -1036,10 +1058,18 @@ public final class CallSession {
     /// `disconnect()` has since bumped past it — the caller's
     /// just-established session is stale and must be torn down rather than
     /// published.
-    private func isDialGenerationCurrent(_ generation: Int) -> Bool {
+    func isDialGenerationCurrent(_ generation: Int) -> Bool {
         dialGenerationLock.lock()
         defer { dialGenerationLock.unlock() }
         return _dialGeneration == generation
+    }
+
+    /// The generation as it stands, for work that belongs to the call that
+    /// is up now and must not outlive it.
+    var dialGeneration: Int {
+        dialGenerationLock.lock()
+        defer { dialGenerationLock.unlock() }
+        return _dialGeneration
     }
 
     /// Claim exclusive dialing rights (astar-dialrace, single-flight): throws
@@ -1406,6 +1436,7 @@ public final class CallSession {
         userDefaults: UserDefaults = ProcessStorage.defaults,
         recordingStore: RecordingSettingsStore = UserDefaultsRecordingSettingsStore(),
         sstvStore: SstvSettingsStore? = nil,
+        pictureSendingCompiled: Bool = Station.pictureSendingCompiled,
         now: @escaping () -> Date = Date.init
     ) {
         self.station = station
@@ -1415,6 +1446,8 @@ public final class CallSession {
         self.sstvStore = sstvStore
         self.sstvSettings = sstvStore.load()
         self.runSstvWork = CallSession.backgroundSstvWork()
+        self.runPictureWork = CallSession.backgroundPictureWork()
+        self.pictureSendingCompiled = pictureSendingCompiled
         self.now = now
         self.runRecordingWork = CallSession.backgroundRecordingWork()
         self.hasCredentials = hasCredentials
@@ -1465,6 +1498,7 @@ public final class CallSession {
         try? station.setP25Vocoder(p25Vocoder)
         // SSTV decoding starts at launch, on by default, off the main thread.
         configureSstv()
+        pushPictureAllowed()
     }
 
     /// Hand the station a new vocoder trust list (Settings → Vocoders added
@@ -3265,9 +3299,12 @@ public final class CallSession {
     /// session forwards can key the radio. The UI says "won't transmit" from it.
     public var transmitBlocked: Bool { txDisabled || !canTransmit }
 
-    /// True while a source other than `.manual` holds: a press of the on-screen
-    /// button or Space then stops instead of keying.
-    public var manualPressStops: Bool { !pttSources.subtracting(.manual).isEmpty }
+    /// True while a source other than `.manual` holds, or a picture is starting
+    /// or going out: a press of the on-screen button or Space then stops
+    /// instead of keying.
+    public var manualPressStops: Bool {
+        !pttSources.subtracting(.manual).isEmpty || pictureInProgress
+    }
 
     /// The on-screen button and Space: the `.manual` source. A press made while
     /// any other source holds the key is the universal stop instead — the one
@@ -3275,9 +3312,18 @@ public final class CallSession {
     /// set is read fresh from the station (the published one can be a poll
     /// stale), falling back to the published set only if the read fails.
     /// Listen-only and receive-only networks turn a press into a release.
+    ///
+    /// A press on a picture is the same stop, and is used up by it. The
+    /// holder set alone cannot decide that: it does not name a picture the
+    /// engine has not taken yet.
     public func setPTT(_ on: Bool) throws {
         guard on else {
             try station.pttSource(.manual, on: false)
+            return
+        }
+        if pressMeetsPicture() {
+            stopPicture()
+            try station.pttStopAll()
             return
         }
         let holding = (try? station.readSnapshot().pttSources) ?? pttSources
@@ -3290,7 +3336,9 @@ public final class CallSession {
 
     /// Release every source and latch every one that was holding. Each must
     /// release before it keys again. Best-effort: the engine never refuses it.
+    /// A picture the engine does not have yet is stopped here too.
     public func stopAllTransmit() {
+        stopPicture()
         try? station.pttStopAll()
     }
 
@@ -3302,7 +3350,16 @@ public final class CallSession {
         // PTT key without anyone pressing anything, so a network that cannot
         // transmit has to be refused at the choke point rather than only by
         // hiding a control.
-        try? station.pttSource(source, on: on && !txDisabled && canTransmit)
+        let press = on && !txDisabled && canTransmit
+        // The engine stops a picture it has on a serial press, uses the press
+        // up, and ignores VOX. Until it has the picture, the same rules are
+        // kept here, because a press it was handed now would key the mic.
+        if press, pictureUnknownToEngine {
+            if source != .vox { stopPicture() }
+            return
+        }
+        try? station.pttSource(source, on: press)
+        if press { readPictureState(callUp: status == .answered) }
     }
 
     /// The serial PTT source is going away (unplug, disable, config switch).
@@ -3391,6 +3448,8 @@ public final class CallSession {
             // mid-dial regardless of whether one is in flight; only the
             // dial that claimed it ever releases it.
             bumpDialGeneration()
+            // A picture ends with its call, the engine's half of it or not.
+            stopPicture(as: .callEnded)
             // A hangup finishes the file, and nothing resumes one after it.
             endRecordingForHangup()
             // Pictures from here on belong to no call.

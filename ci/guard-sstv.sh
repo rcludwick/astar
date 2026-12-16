@@ -3,11 +3,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 #
-# Keeps SSTV sending out of every shipped build, and astar-sstv a leaf.
+# Says where SSTV picture sending may be built, and keeps astar-sstv a leaf.
 #
 # The `sstv` crate can encode (send) SSTV as well as decode it. astar carries
 # a patched fork of it at vendor/sstv (MIT), and only astar-station's
-# `sstv-tx` feature, which no shipped build turns on, may use its encoder.
+# `sstv-tx` feature may use its encoder. Sending a picture keys a transmitter,
+# so the feature is in no cargo default, and exactly one shipped build names
+# it: the app's engine, in bindings/astar-station/build-xcframework.sh
+# (ASTAR_SSTV_TX=0 leaves it out). In the app it stays off until a person
+# turns it on in Settings. The bench (astar-nodebench) and the sender's own
+# tests may build it too. astar-server, astar-netrec, astar-cli, the Python
+# binding and the Iced client never do.
 # Each rule prints a tag, so a failure says which rule it broke:
 #
 # [published]  The published `sstv` crate is named nowhere. Every dependency
@@ -23,51 +29,95 @@
 #              and astar-sstv's, which uses the fork's de-jitter to decode)
 #              turns default features off, since they include `encode`, and
 #              no `[features]` table enables `sstv/encode` or `sstv/default`.
-# [sstv-tx]    `sstv-tx` is in no default feature set, and only
-#              astar-nodebench (the bench) may turn it on: no other manifest
-#              names it, which keeps it out of astar-sys (the app's engine),
-#              astar-server's `release` and astar-netrec. The one exception
-#              is astar-sys declaring its own non-default
+# [sstv-tx]    `sstv-tx` is in no default feature set, and astar-nodebench's
+#              (the bench's) is the only manifest that may turn it on. The one
+#              other mention is astar-sys declaring its own non-default
 #              `sstv-tx = ["astar-station/sstv-tx"]` (the bodies of its
 #              picture functions) and a `[[test]]` requiring it; anything
-#              else there naming it, `default` included, fails. Neither the
-#              justfile's xcframework recipe nor
-#              bindings/astar-station/build-xcframework.sh names it.
+#              else there naming it, `default` included, fails. In
+#              astar-station no other feature may list `sstv-tx`, so the
+#              sender has no second name a build could ask for.
+#              bindings/astar-station/build-xcframework.sh has exactly one
+#              line of code naming it, `codec_features+=(--features sstv-tx)`,
+#              alone inside `if [ "${ASTAR_SSTV_TX:-1}" = "1" ]; then`, and
+#              mentions ASTAR_SSTV_TX in code nowhere else. The justfile's
+#              xcframework recipe does not name `sstv-tx`.
 # [recipes]    A feature can also be asked for on a cargo command line, which
 #              no manifest shows. So `sstv-tx` appears, outside `#` comments,
-#              in no build recipe: the justfile, .gitlab-ci.yml, and the
-#              scripts, workflows and container files under .github/,
-#              deploy/, scripts/, bindings/ and apps/macos/Tools/. The
-#              allowed lines are one that names astar-nodebench (the bench),
-#              a `cargo test` / `cargo clippy` of `-p astar-station` (its own
-#              sstv-tx tests), and exactly `cargo test -p astar-sys
-#              --features sstv-tx --target-dir target/picture-ffi` (the
-#              picture C interface's tests), which may add test-name filters
-#              and arguments after `--` but no other package, feature or
-#              flag, nothing chained after it, no line continuation and no
-#              just `{{...}}` interpolation. The `--target-dir` is required:
-#              without it the test build leaves a static library with
-#              working picture functions in target/debug, which the Swift
-#              package's fallback path links.
-#              Lines are read one at a time.
+#              in no build recipe anywhere in the tree: justfiles, makefiles,
+#              container files, YAML, Python, shell and other scripts. The
+#              folders not read hold build output or other people's code:
+#              target, .build, build, node_modules and *.xcframework at any
+#              depth, and .git, .worktrees, .claude/worktrees, .nodebench and
+#              vendor at the top. This script is not read either.
+#              Besides the xcframework script's line above, three shapes of
+#              line are allowed, and only in recipes that ship nothing:
+#              1. The bench: `cargo run|build|check|test|clippy|nextest run`
+#                 where every package is astar-nodebench.
+#              2. astar-station's own tests: `cargo test|clippy|nextest run`
+#                 where every package is astar-station or astar-nodebench.
+#              3. The picture C interface's tests: exactly `cargo test -p
+#                 astar-sys --features sstv-tx --target-dir
+#                 target/picture-ffi`, plus test-name filters. The
+#                 `--target-dir` is required: without it the test build
+#                 leaves a static library with working picture functions in
+#                 target/debug, which the Swift package's fallback path links.
+#              Each must be one plain cargo command alone on its line (after
+#              `--` come the program's own arguments): nothing chained after
+#              it, no substitution, no redirection, no line continuation and
+#              no just `{{...}}` interpolation. A flag the guard does not know
+#              fails. Lines are read one at a time.
+# [shipped]    The next three rules read the recipes that feed a shipped
+#              artifact by name, so a renamed or deleted one would go
+#              unread. Each must exist and have something in it: every
+#              recipe, job and script [workspace] lists, and at least one
+#              recipe file under deploy/. Rename one, and its name here has
+#              to change too.
 # [workspace]  A recipe that feeds a shipped artifact never builds with
 #              `--workspace` (or `--all`): a workspace build unifies features
 #              across members, so the bench's `sstv-tx` would reach the
 #              shipped crate. Those recipes are the justfile's xcframework,
-#              server-release, app and dmg, .gitlab-ci.yml's `server` job,
-#              both build-xcframework.sh scripts, apps/macos/Tools/build.sh
-#              and make-dmg.sh, and every recipe file under deploy/. A
-#              workspace-wide test, clippy or check (`just ci`) ships
-#              nothing and stays allowed. The flag is matched as a token
-#              anywhere on a line outside a comment, so a bash array
-#              (`flags=("--workspace")`) counts.
+#              server-release, app, dmg and dmg-intel, .gitlab-ci.yml's
+#              `server` job, both build-xcframework.sh scripts,
+#              apps/macos/Tools/build.sh and make-dmg.sh, and every recipe
+#              file under deploy/. A workspace-wide test, clippy or check
+#              (`just ci`) ships nothing and stays allowed. The flag is
+#              matched as a token anywhere on a line outside a comment, so a
+#              bash array (`flags=("--workspace")`) counts.
+# [package]    At the top of this repository, cargo with no `-p` builds the
+#              whole workspace, just as `--workspace` does. So every cargo
+#              command in those same shipped recipes (other than ones that
+#              build nothing, such as `cargo fmt`) names its packages, each
+#              spelled out: no pattern (`astar-*`), no variable, and never
+#              astar-nodebench, whose manifest turns `sstv-tx` on. In
+#              bindings/astar-station/build-xcframework.sh the package is
+#              astar-sys and no other, so the feature list that carries the
+#              sender reaches nothing else.
 # [all-features] Those same shipped recipes never pass `--all-features`
 #              either: it names no feature, so [recipes] cannot see it, yet
 #              on astar-sys it turns `sstv-tx` and the fork's encoder on.
 #              It is matched as a token anywhere on a line outside a comment,
 #              so a bash array (`codec_features=("--all-features")`) counts.
-#              Lint and test runs (`ci/feature-matrix.sh`'s clippy per crate,
-#              `just ci`) are not on that list, so they may keep using it.
+#              Every other recipe may use it on one package at a time,
+#              never with two or more `-p` (or a package pattern): features
+#              are unified across the packages of one build, so one would
+#              switch the sender on for the others. On astar-sys, or on a
+#              package held in a variable, which could be astar-sys, only
+#              clippy and check may use it, as `ci/feature-matrix.sh` does:
+#              they leave no library behind. Anything else must say
+#              `--target-dir target/picture-ffi`, or a library that can send
+#              would land in target/debug, where the Python binding and the
+#              Swift package's fallback path look for one.
+# [alias]      A cargo config file (.cargo/config.toml or .cargo/config) could
+#              hide all of this behind a short name, so none has an `[alias]`
+#              with `--all-features` or `--workspace` (or `--all`), and none
+#              names `sstv-tx` at all.
+# [no-sender]  The programs that must never send a picture do not mention the
+#              functions that do: `iax_station_picture_*`, `send_picture`,
+#              `prepare_picture` and `picture_sending_allowed` appear in no
+#              file, comments included, under crates/astar-server,
+#              crates/astar-netrec, crates/astar-cli, bindings/python or
+#              apps/gui.
 # [leaf]      crates/astar-sstv's normal dependencies name no astar-* crate
 #              except astar-record, so the decoder never reaches anything
 #              that could key a radio.
@@ -84,11 +134,11 @@
 #              features, since `sstv-tx` is its own feature and all
 #              features would turn it on; astar-sys is checked with every
 #              feature but its own `sstv-tx` (its defaults and everything
-#              the xcframework script adds); astar-nodebench is not checked,
-#              since it is the bench, turns `sstv-tx` on by design and
-#              ships nothing. When the check cannot run (the self-test
-#              trees under SSTV_ROOT, no cargo, no Cargo.lock) it prints a
-#              SKIP line saying why.
+#              the xcframework script adds but the sender); astar-nodebench
+#              is not checked, since it is the bench, turns `sstv-tx` on by
+#              design and ships nothing. When the check cannot run (the
+#              self-test trees under SSTV_ROOT, no cargo, no Cargo.lock) it
+#              prints a SKIP line saying why.
 # [manifest]   A Cargo.toml the guard cannot parse fails, so nothing hides
 #              behind a syntax the guard does not read.
 #
@@ -237,14 +287,31 @@ ffi-example:
 
 server-release target="x86_64-unknown-linux-musl":
     cargo zigbuild --release -p astar-server --no-default-features --features release --target {{target}}
+
+app *args:
+    apps/macos/Tools/build.sh {{args}}
+
+dmg:
+    apps/macos/Tools/make-dmg.sh
+
+dmg-intel:
+    ASTAR_DMG_ARCH=x86_64 apps/macos/Tools/make-dmg.sh
 JUST
-    printf '#!/usr/bin/env bash\ncodec_features=(--features codec2-static)\ncargo build -p astar-sys "${codec_features[@]}"\n' \
-      > "$t/bindings/astar-station/build-xcframework.sh"
+    cat > "$t/bindings/astar-station/build-xcframework.sh" <<'SH'
+#!/usr/bin/env bash
+codec_features=(--features codec2-static)
+# Picture sending (sstv-tx), in a comment.
+if [ "${ASTAR_SSTV_TX:-1}" = "1" ]; then
+  codec_features+=(--features sstv-tx)
+fi
+( cd "$REPO" && env "${dep_env[@]}" cargo build -p astar-sys "${codec_features[@]}" )
+SH
     mkdir -p "$t/bindings/swift-serial" "$t/deploy" "$t/.github/workflows" "$t/apps/macos/Tools"
     printf '#!/usr/bin/env bash\ncargo build -p astar-serial-sys\n' \
       > "$t/bindings/swift-serial/build-xcframework.sh"
     printf '#!/usr/bin/env bash\n# never sstv-tx here\njust server-release "$TARGET"\n' > "$t/deploy/build.sh"
     printf '#!/usr/bin/env bash\nxcodebuild -scheme astar\n' > "$t/apps/macos/Tools/make-dmg.sh"
+    printf '#!/usr/bin/env bash\nxcodebuild -scheme astar\n' > "$t/apps/macos/Tools/build.sh"
     cat > "$t/.gitlab-ci.yml" <<'YML'
 rust:
   script:
@@ -398,7 +465,136 @@ astar-station = { path = "../astar-station", features = ["sstv-tx"] }
   swap "$t/crates/astar-sys/Cargo.toml" 'required-features = ["sstv-tx"]' 'required-features = ["sstv-tx", "dstar"]'
   expect fail "an astar-sys test requiring more than sstv-tx" "$t" "[sstv-tx]"
 
+  # [sstv-tx] in build-xcframework.sh: one line, inside the ASTAR_SSTV_TX check.
+  xc=bindings/astar-station/build-xcframework.sh
+  t=$(clean); cp "$here/../$xc" "$t/$xc"
+  expect pass "the real build-xcframework.sh" "$t"
+  t=$(clean)
+  swap "$t/$xc" 'if [ "${ASTAR_SSTV_TX:-1}" = "1" ]; then
+  codec_features+=(--features sstv-tx)
+fi' 'codec_features+=(--features sstv-tx)'
+  expect fail "build-xcframework.sh adding sstv-tx outside the ASTAR_SSTV_TX check" "$t" "[sstv-tx]"
+  t=$(clean)
+  swap "$t/$xc" '  codec_features+=(--features sstv-tx)
+fi' '  :
+fi
+codec_features+=(--features sstv-tx)'
+  expect fail "build-xcframework.sh adding sstv-tx after the ASTAR_SSTV_TX check" "$t" "[sstv-tx]"
+  t=$(clean); swap "$t/$xc" 'ASTAR_SSTV_TX:-1' 'ASTAR_SSTV_TX:-0'
+  expect fail "ASTAR_SSTV_TX defaulting to 0" "$t" "[sstv-tx]"
+  t=$(clean); swap "$t/$xc" 'if [ "${ASTAR_SSTV_TX:-1}" = "1" ]' 'if [ "${ASTAR_SSTV_TX:-1}" != "2" ]'
+  expect fail "ASTAR_SSTV_TX=0 not leaving the sender out" "$t" "[sstv-tx]"
+  t=$(clean); swap "$t/$xc" 'codec_features=(--features codec2-static)' 'codec_features=(--features codec2-static)
+ASTAR_SSTV_TX=1'
+  expect fail "build-xcframework.sh setting ASTAR_SSTV_TX itself" "$t" "[sstv-tx]"
+  t=$(clean); swap "$t/$xc" '  codec_features+=(--features sstv-tx)' '  codec_features+=(--features sstv-tx)
+  codec_features+=(--features sstv-tx)'
+  expect fail "build-xcframework.sh naming sstv-tx twice" "$t" "[sstv-tx]"
+  t=$(clean); swap "$t/$xc" '  codec_features+=(--features sstv-tx)' '  :'
+  expect fail "build-xcframework.sh without its sstv-tx line" "$t" "[sstv-tx]"
+
+  # [sstv-tx]: astar-station may not offer the sender under another name.
+  t=$(clean)
+  swap "$t/crates/astar-station/Cargo.toml" 'sstv = []' 'sstv = []
+pictures = ["sstv-tx"]'
+  swap "$t/justfile" '--features release --target' '--features release,astar-station/pictures --target'
+  expect fail "another astar-station feature turning sstv-tx on" "$t" "[sstv-tx]"
+
+  # [shipped]: a recipe the guard reads by name cannot go missing.
+  t=$(clean)
+  swap "$t/justfile" 'server-release target=' 'server-dist target='
+  swap "$t/justfile" 'cargo zigbuild --release -p astar-server' 'cargo zigbuild --release --workspace'
+  expect fail "server-release renamed" "$t" "[shipped]"
+  for name in xcframework app dmg dmg-intel; do
+    t=$(clean)
+    python3 -I -c 'import re, sys
+path, name = sys.argv[1:]
+text, n = re.subn(rf"(?m)^{name}(?=[ :])", "renamed", open(path).read())
+assert n == 1, name
+open(path, "w").write(text)' "$t/justfile" "$name"
+    expect fail "the $name recipe renamed" "$t" "[shipped]"
+  done
+  t=$(clean); swap "$t/justfile" '    ASTAR_DMG_ARCH=x86_64 apps/macos/Tools/make-dmg.sh' '    # nothing here'
+  expect fail "a shipped recipe with no lines" "$t" "[shipped]"
+  t=$(clean); swap "$t/.gitlab-ci.yml" 'server:' 'node:'
+  expect fail "the gitlab server job renamed" "$t" "[shipped]"
+  for gone in justfile .gitlab-ci.yml "$xc" bindings/swift-serial/build-xcframework.sh \
+    apps/macos/Tools/build.sh apps/macos/Tools/make-dmg.sh deploy/build.sh; do
+    t=$(clean); rm "$t/$gone"
+    expect fail "$gone missing" "$t" "[shipped]"
+  done
+  t=$(clean); printf '#!/usr/bin/env bash\n' > "$t/apps/macos/Tools/make-dmg.sh"
+  expect fail "make-dmg.sh with nothing in it" "$t" "[shipped]"
+
   # [recipes]
+  t=$(clean)
+  swap "$t/justfile" '    ./bindings/astar-station/build-xcframework.sh' '    ASTAR_FEATURES=sstv-tx ./bindings/astar-station/build-xcframework.sh'
+  expect fail "sstv-tx in the xcframework recipe, as a recipe line" "$t" "[recipes]"
+  for tool in build.sh make-dmg.sh; do
+    t=$(clean)
+    swap "$t/apps/macos/Tools/$tool" 'xcodebuild -scheme astar' 'cargo build -p astar-sys --features sstv-tx'
+    expect fail "sstv-tx in $tool" "$t" "[recipes]"
+    t=$(clean)
+    swap "$t/apps/macos/Tools/$tool" 'xcodebuild -scheme astar' 'cargo test -p astar-station --features sstv-tx'
+    expect fail "astar-station's sstv-tx tests in $tool" "$t" "[recipes]"
+  done
+  t=$(clean)
+  printf 'FROM rust\nRUN cargo build -p astar-nodebench --features astar-station/sstv-tx\n' > "$t/deploy/Containerfile.app"
+  expect fail "the bench's line in a deploy file" "$t" "[recipes]"
+  t=$(clean)
+  swap "$t/justfile" 'cargo zigbuild --release -p astar-server' 'cargo zigbuild --release -p astar-server -p astar-nodebench --features astar-station/sstv-tx'
+  expect fail "a shipped recipe naming astar-server and the bench with sstv-tx" "$t" "[recipes]"
+  t=$(clean)
+  swap "$t/justfile" '    cargo zigbuild' '    cargo run -p astar-nodebench --features astar-station/sstv-tx -- run
+    cargo zigbuild'
+  expect fail "the bench's own line in a shipped recipe" "$t" "[recipes]"
+  t=$(clean)
+  swap "$t/justfile" '    cargo zigbuild' '    cargo test -p astar-sys --features sstv-tx --target-dir target/picture-ffi
+    cargo zigbuild'
+  expect fail "astar-sys's picture tests in a shipped recipe" "$t" "[recipes]"
+  # One bad line each, in a recipe that ships nothing.
+  bad_line() { # NAME LINE
+    t=$(clean)
+    swap "$t/justfile" '    cargo build --release -p astar-sys' "    $2"
+    expect fail "$1" "$t" "[recipes]"
+  }
+  good_line() { # NAME LINE
+    t=$(clean)
+    swap "$t/justfile" '    cargo build --release -p astar-sys' "    $2"
+    expect pass "$1" "$t"
+  }
+  bad_line "the bench and astar-server in one run" 'cargo run -p astar-nodebench -p astar-server --features astar-station/sstv-tx'
+  bad_line "a build chained after astar-station's tests" 'cargo test -p astar-station --features sstv-tx && cargo build -p astar-sys --features sstv-tx'
+  bad_line "a build chained after the bench" 'cargo run -p astar-nodebench --features astar-station/sstv-tx; cargo build -p astar-sys --features sstv-tx'
+  bad_line "astar-station's tests with another package" 'cargo test -p astar-station --package=astar-server --features sstv-tx'
+  bad_line "astar-station's tests with a glued package" 'cargo test -p astar-station -pastar-server --features sstv-tx'
+  bad_line "a build of astar-station with sstv-tx" 'cargo build -p astar-station --features sstv-tx'
+  bad_line "a build of the bench and astar-station with sstv-tx" 'cargo build -p astar-nodebench -p astar-station --features astar-station/sstv-tx'
+  bad_line "astar-station's tests with the whole workspace" 'cargo test -p astar-station --workspace --features sstv-tx'
+  bad_line "astar-station's tests with a substitution" 'cargo test -p astar-station --features sstv-tx $(extra)'
+  bad_line "the bench with just interpolation" 'cargo run -p astar-nodebench --features astar-station/sstv-tx {{args}}'
+  bad_line "the bench with a line continuation" 'cargo run -p astar-nodebench --features astar-station/sstv-tx \'
+  bad_line "the bench only mentioned" 'cargo build -p astar-cli --features astar-station/sstv-tx --example astar-nodebench'
+  bad_line "sstv-tx after a quoted hash" 'echo "build # 1" && cargo build -p astar-sys --features sstv-tx'
+  good_line "the bench's own tests" 'cargo test -p astar-nodebench --features astar-station/sstv-tx --release sstv -- --nocapture'
+  good_line "the bench's and astar-station's tests together" 'cargo clippy -p astar-nodebench -p astar-station --all-targets --features astar-station/sstv-tx -- -D warnings'
+  good_line "one of astar-station's own tests" 'cargo nextest run -p astar-station --features sstv-tx,echolink --test sstv_tx_echolink'
+  for where in tools/x.sh ci/x.sh harness/nodebench/x.sh apps/gui/x.sh crates/astar-cli/x.py x.just tools/vendor/x.sh; do
+    t=$(clean)
+    mkdir -p "$t/$(dirname "$where")"
+    printf 'cargo build -p astar-sys --features sstv-tx\n' > "$t/$where"
+    expect fail "sstv-tx in $where" "$t" "[recipes]"
+  done
+  t=$(clean)
+  mkdir -p "$t/tools"
+  printf '#!/usr/bin/env bash\ncargo build -p astar-sys --features sstv-tx\n' > "$t/tools/send"
+  expect fail "sstv-tx in a script with no file extension" "$t" "[recipes]"
+  for where in .worktrees/other/x.sh target/x.sh vendor/sstv/x.sh; do
+    t=$(clean)
+    mkdir -p "$t/$(dirname "$where")"
+    printf 'cargo build -p astar-sys --features sstv-tx\n' > "$t/$where"
+    expect pass "sstv-tx in $where, which is not this tree's own" "$t"
+  done
   t=$(clean)
   swap "$t/justfile" '    cargo build --release -p astar-sys' '    cargo build --release -p astar-sys --features astar-station/sstv-tx'
   expect fail "sstv-tx on another justfile recipe's command line" "$t" "[recipes]"
@@ -508,6 +704,107 @@ codec_features+=(--features sstv-tx)'
   t=$(clean)
   swap "$t/justfile" '    cargo clippy --workspace --all-targets -- -D warnings' '    cargo clippy -p astar-sys --all-targets --all-features -- -D warnings'
   expect pass "a lint run with --all-features" "$t"
+
+  t=$(clean)
+  swap "$t/justfile" '    cargo build --release -p astar-sys' '    cargo build --release -p astar-sys -p astar-nodebench --all-features'
+  expect fail "--all-features with two packages in a recipe that ships nothing" "$t" "[all-features]"
+  t=$(clean)
+  swap "$t/justfile" '    cargo build --release -p astar-sys' '    cargo build --release --all-features -p astar-sys \
+        --package=astar-nodebench'
+  expect fail "--all-features with two packages over two lines" "$t" "[all-features]"
+  t=$(clean)
+  mkdir -p "$t/ci"
+  printf 'cargo clippy -p a --all-features; cargo clippy -p b --all-features\n' > "$t/ci/lint.sh"
+  expect pass "two commands with --all-features and one package each" "$t"
+
+  sys_all() { # pass|fail NAME LINE, in a recipe that ships nothing
+    t=$(clean)
+    swap "$t/justfile" '    cargo build --release -p astar-sys' "    $3"
+    expect "$1" "$2" "$t" "[all-features]"
+  }
+  sys_all fail "a build of astar-sys with --all-features" 'cargo build -p astar-sys --all-features'
+  sys_all fail "astar-sys's tests with --all-features" 'cargo test -p astar-sys --all-features'
+  sys_all fail "a build of astar-sys by its manifest with --all-features" 'cargo build --manifest-path crates/astar-sys/Cargo.toml --all-features'
+  sys_all fail "a build of a package held in a variable with --all-features" 'cargo build -p "$crate" --all-features'
+  sys_all fail "a build of astar-sys that mentions clippy" 'cargo build -p astar-sys --all-features --example clippy'
+  sys_all fail "astar-sys with --all-features into another target directory" 'cargo test -p astar-sys --all-features --target-dir target'
+  sys_all fail "astar-sys with the target directory given to the program" 'cargo test -p astar-sys --all-features -- --target-dir target/picture-ffi'
+  sys_all pass "clippy on astar-sys with --all-features" 'cargo clippy -p astar-sys --all-targets --all-features -- -D warnings'
+  sys_all pass "cargo check on astar-sys with --all-features" 'cargo +stable check -p astar-sys --all-features'
+  sys_all pass "the feature matrix's clippy helper" 'add "all-features $crate" "$(clippy -p "$crate" --all-features)"'
+  sys_all pass "astar-sys's tests with --all-features in their own target directory" 'cargo test -p astar-sys --all-features --target-dir target/picture-ffi'
+  sys_all pass "another crate's tests with --all-features" 'cargo test -p astar-http --all-features'
+
+  # [package]
+  package_line() { # NAME COMMAND, in place of server-release's cargo line
+    t=$(clean)
+    swap "$t/justfile" 'cargo zigbuild --release -p astar-server --no-default-features --features release --target {{target}}' "$2"
+    expect fail "$1" "$t" "[package]"
+  }
+  package_line "server-release naming no package" 'cargo build --release'
+  package_line "server-release building two things, one with no package" 'cargo build -p astar-server && cargo build --release'
+  package_line "server-release with a -p that is the program's" 'cargo run --release -- -p astar-server'
+  package_line "server-release building the bench alongside" 'cargo zigbuild --release -p astar-server -p astar-nodebench'
+  package_line "server-release with a package pattern" "cargo zigbuild --release -p 'astar-*'"
+  t=$(clean)
+  swap "$t/apps/macos/Tools/make-dmg.sh" 'xcodebuild -scheme astar' 'cargo build --release'
+  expect fail "make-dmg.sh naming no package" "$t" "[package]"
+  t=$(clean)
+  swap "$t/.gitlab-ci.yml" 'cargo build --release -p astar-server --locked' 'cargo build --release --locked'
+  expect fail "the gitlab server job naming no package" "$t" "[package]"
+  t=$(clean)
+  swap "$t/justfile" 'dmg-intel:
+' 'dmg-intel:
+    cargo build --release
+'
+  expect fail "dmg-intel naming no package" "$t" "[package]"
+  t=$(clean)
+  swap "$t/$xc" 'cargo build -p astar-sys' 'cargo build -p astar-sys -p astar-server'
+  expect fail "build-xcframework.sh building another package with the sender's features" "$t" "[package]"
+  t=$(clean)
+  swap "$t/$xc" 'cargo build -p astar-sys' 'cargo build -p astar-cli'
+  expect fail "build-xcframework.sh handing its features to another package" "$t" "[package]"
+  t=$(clean)
+  swap "$t/justfile" 'cargo zigbuild --release -p astar-server' 'cargo zigbuild --release \
+        --package=astar-server'
+  expect pass "a shipped package named on the next line" "$t"
+  good_line "a recipe that ships nothing naming no package" 'cargo build --release'
+
+  # [alias]
+  alias_case() { # pass|fail NAME FILE TEXT
+    t=$(clean)
+    mkdir -p "$t/$(dirname "$3")"
+    printf '%s\n' "$4" > "$t/$3"
+    expect "$1" "$2" "$t" "[alias]"
+  }
+  alias_case fail "a cargo alias naming sstv-tx" .cargo/config.toml '[alias]
+send = "build -p astar-sys --features sstv-tx"'
+  alias_case fail "a cargo alias with --all-features, as a list" .cargo/config '[alias]
+every = ["build", "-p", "astar-sys", "--all-features"]'
+  alias_case fail "a cargo alias with --workspace, in a crate's folder" crates/astar-server/.cargo/config.toml '[alias]
+b = "build --workspace"'
+  alias_case fail "compiler flags naming sstv-tx" .cargo/config.toml '[build]
+rustflags = ["--cfg", "feature=\"sstv-tx\""]'
+  alias_case pass "a harmless cargo alias" .cargo/config.toml '[alias]
+t = "test -p astar-station --all-targets"'
+
+  # [no-sender]
+  for pair in \
+    "bindings/python/astarstation.py:lib.iax_station_picture_send" \
+    "crates/astar-server/src/main.rs:station.send_picture(p)" \
+    "crates/astar-netrec/src/main.rs:station.prepare_picture(p)" \
+    "crates/astar-cli/src/main.rs:station.set_picture_sending_allowed(true)" \
+    "crates/astar-cli/README.txt:send_picture" \
+    "apps/gui/src/main.rs:station.send_picture(p)"; do
+    t=$(clean)
+    mkdir -p "$t/$(dirname "${pair%%:*}")"
+    printf '%s\n' "${pair#*:}" > "$t/${pair%%:*}"
+    expect fail "${pair#*:} in ${pair%%:*}" "$t" "[no-sender]"
+  done
+  t=$(clean)
+  mkdir -p "$t/crates/astar-sys/src"
+  echo 'fn f() { station.send_picture(p); }' > "$t/crates/astar-sys/src/ffi.rs"
+  expect pass "astar-sys calling send_picture" "$t"
 
   # [leaf]
   t=$(clean)
@@ -727,6 +1024,11 @@ def names_sstv_tx(node):
     return False
 
 
+# No second name for it inside astar-station, whose manifest is not read below.
+for name, values in ((parsed.get(station) or {}).get("features") or {}).items():
+    if name != "sstv-tx" and names_sstv_tx(values):
+        bad("[sstv-tx]", station, f"feature {name!r} turns sstv-tx on; only its own name may")
+
 sys_manifest = os.path.join(root, "crates", "astar-sys", "Cargo.toml")
 
 
@@ -756,7 +1058,7 @@ for m, doc in parsed.items():
     if m == sys_manifest:
         rest = without_sys_declaration(rest)
     if names_sstv_tx(rest):
-        bad("[sstv-tx]", m, "names sstv-tx; only astar-nodebench may turn it on "
+        bad("[sstv-tx]", m, "names sstv-tx; astar-nodebench's is the only manifest that may turn it on "
             "(astar-sys may only declare its own non-default sstv-tx)")
 
 justfile = os.path.join(root, "justfile")
@@ -772,23 +1074,41 @@ if os.path.exists(justfile):
             recipe.append(line)
     if any("sstv-tx" in l for l in recipe):
         bad("[sstv-tx]", justfile, "the xcframework recipe names sstv-tx")
-script = os.path.join(root, "bindings", "astar-station", "build-xcframework.sh")
-if os.path.exists(script) and "sstv-tx" in open(script, encoding="utf-8").read():
-    bad("[sstv-tx]", script, "names sstv-tx; the app's engine never sends pictures")
 
 
-# [recipes] and [workspace]: what the cargo command lines ask for.
+# What the recipes ask cargo for: [sstv-tx] in the xcframework script,
+# [recipes], [workspace], [package] and [all-features].
 def is_recipe(path):
-    base = os.path.basename(path)
-    if base in ("justfile", "Justfile", "Makefile") or base.startswith(("Containerfile", "Dockerfile")):
+    base = os.path.basename(path).lower()
+    if base in ("justfile", ".justfile") or re.match(r"(gnu)?makefile|containerfile|dockerfile", base):
         return True
-    if os.path.splitext(base)[1] in (".sh", ".bash", ".yml", ".yaml", ".py"):
+    if os.path.splitext(base)[1] in (".sh", ".bash", ".zsh", ".fish", ".yml", ".yaml", ".py", ".just",
+                                     ".mk", ".ps1", ".bat", ".cmd", ".containerfile", ".dockerfile"):
         return True
     try:
         with open(path, "rb") as f:
             return f.read(2) == b"#!"
     except OSError:
         return False
+
+
+def without_comment(text):
+    """`text` up to its `#` comment. A `#` inside quotes starts no comment."""
+    quote, i = None, 0
+    while i < len(text):
+        c = text[i]
+        if c == "\\" and quote != "'":
+            i += 2
+            continue
+        if quote:
+            if c == quote:
+                quote = None
+        elif c in "'\"":
+            quote = c
+        elif c == "#" and (i == 0 or text[i - 1].isspace()):
+            return text[:i].rstrip()
+        i += 1
+    return text
 
 
 def code_lines(path):
@@ -799,18 +1119,34 @@ def code_lines(path):
             text = line.rstrip("\n")
             if text.lstrip().startswith("#"):
                 continue
-            out.append((i, re.split(r"\s#", text, maxsplit=1)[0]))
+            out.append((i, without_comment(text)))
+    return out
+
+
+def joined(lines):
+    """The same lines with each `\\` continuation joined onto its first line."""
+    out, open_ = [], False
+    for i, text in lines:
+        if open_:
+            out[-1] = (out[-1][0], out[-1][1] + " " + text.strip())
+        else:
+            out.append((i, text))
+        open_ = out[-1][1].endswith("\\")
+        if open_:
+            out[-1] = (out[-1][0], out[-1][1][:-1])
     return out
 
 
 def block(path, header):
-    """The (number, text) lines of a justfile recipe or a top-level YAML job."""
+    """The (number, text) lines of a justfile recipe or a top-level YAML job,
+    its header included (a just recipe's dependencies are on it)."""
     lines, inside = [], False
     if not os.path.exists(path):
         return lines
     for i, text in code_lines(path):
-        if re.match(rf"^{re.escape(header)}(\s[^:]*)?:", text):
+        if re.match(rf"^@?{re.escape(header)}(\s[^:]*)?:", text):
             inside = True
+            lines.append((i, text))
             continue
         if inside:
             if text.strip() and not text[0].isspace():
@@ -819,98 +1155,281 @@ def block(path, header):
     return lines
 
 
-recipes = [p for p in (os.path.join(root, "justfile"), os.path.join(root, ".gitlab-ci.yml"))
-           if os.path.exists(p)]
-for sub in (".github", "deploy", "scripts", "bindings", os.path.join("apps", "macos", "Tools")):
-    for dirpath, dirnames, filenames in os.walk(os.path.join(root, sub)):
-        dirnames[:] = sorted(
-            d for d in dirnames
-            if d not in {"target", ".build", "build", "node_modules"} and not d.endswith(".xcframework")
-        )
-        recipes.extend(os.path.join(dirpath, f) for f in sorted(filenames)
-                       if is_recipe(os.path.join(dirpath, f)))
+# Every recipe and cargo config file in the tree. The folders skipped by name
+# at any depth hold build output; the ones skipped only at the top hold git's
+# own files, other checkouts, the bench's run output and vendored code.
+SKIP_ANYWHERE = {"target", ".build", "build", "node_modules"}
+SKIP_AT_TOP = {os.path.join(root, *p) for p in (
+    (".git",), (".worktrees",), (".claude", "worktrees"), (".nodebench",), ("vendor",))}
+this_guard = os.path.join(root, "ci", "guard-sstv.sh")
+recipes, cargo_configs = [], []
+for dirpath, dirnames, filenames in os.walk(root):
+    dirnames[:] = sorted(
+        d for d in dirnames
+        if d not in SKIP_ANYWHERE and not d.endswith(".xcframework")
+        and os.path.join(dirpath, d) not in SKIP_AT_TOP
+    )
+    for name in sorted(filenames):
+        path = os.path.join(dirpath, name)
+        if os.path.basename(dirpath) == ".cargo" and name in ("config", "config.toml"):
+            cargo_configs.append(path)
+        if path != this_guard and is_recipe(path):
+            recipes.append(path)
 
-STATION_TESTS = re.compile(r"\bcargo\s+(?:\+\S+\s+)?(?:test|clippy|nextest\s+run)\b.*-p\s+astar-station\b")
+# The recipes that feed a shipped artifact: (path, what it is, its lines).
+app_script = os.path.join(root, "bindings", "astar-station", "build-xcframework.sh")
+shipped = [(justfile, name, block(justfile, name))
+           for name in ("xcframework", "server-release", "app", "dmg", "dmg-intel")]
+gitlab = os.path.join(root, ".gitlab-ci.yml")
+shipped.append((gitlab, "server", block(gitlab, "server")))
+shipped_files = [app_script] + [os.path.join(root, *p) for p in (
+    ("bindings", "swift-serial", "build-xcframework.sh"),
+    ("apps", "macos", "Tools", "build.sh"),
+    ("apps", "macos", "Tools", "make-dmg.sh"),
+)]
+deploy = os.path.join(root, "deploy")
+deploy_files = [p for p in recipes if p.startswith(deploy + os.sep)]
+
+# [shipped]: one that is missing or empty fails here, since the rules below
+# would find nothing wrong with it. A block's first line is its header.
+for path, name, lines in shipped:
+    if not any(text.strip() for _, text in lines[1:]):
+        bad("[shipped]", path, f"{name!r} is missing or empty, so what it ships cannot be checked")
+for path in shipped_files:
+    if not os.path.exists(path) or not any(text.strip() for _, text in code_lines(path)):
+        bad("[shipped]", path, "is missing or empty, so what it ships cannot be checked")
+if not deploy_files:
+    bad("[shipped]", deploy, "has no recipe files, so what it ships cannot be checked")
+
+shipped += [(p, os.path.basename(p), code_lines(p))
+            for p in shipped_files + deploy_files if os.path.exists(p)]
+shipped_lines = {(path, i) for path, _, lines in shipped for i, _ in lines}
+
+# [sstv-tx]: the app's engine carries the sender through one line, inside the
+# check that lets ASTAR_SSTV_TX=0 leave it out.
+APP_CHECK = 'if [ "${ASTAR_SSTV_TX:-1}" = "1" ]; then'
+APP_LINE = "codec_features+=(--features sstv-tx)"
+app_allowed = None
+if os.path.exists(app_script):
+    code = [(i, t.strip()) for i, t in code_lines(app_script) if t.strip()]
+    naming = [n for n, (_, t) in enumerate(code) if "sstv-tx" in t]
+    checks = [n for n, (_, t) in enumerate(code) if "ASTAR_SSTV_TX" in t]
+    if (len(naming) == 1 and checks == [naming[0] - 1]
+            and [t for _, t in code[checks[0]:checks[0] + 3]] == [APP_CHECK, APP_LINE, "fi"]):
+        app_allowed = (app_script, code[naming[0]][0])
+    else:
+        bad("[sstv-tx]", app_script,
+            f"must name sstv-tx in exactly one line of code, `{APP_LINE}`, alone inside "
+            f"`{APP_CHECK}`, and mention ASTAR_SSTV_TX in no other")
 
 
-def sys_picture_tests(text):
-    """True only for `cargo test -p astar-sys --features sstv-tx`, with
-    optional test-name filters and `--` arguments, alone on its line."""
+def lone_cargo_command(text):
+    """The words of a line that is one plain cargo command, without `cargo`,
+    a `+toolchain` and everything from `--` on; None for any other line."""
     t = re.sub(r"^\s*(?:-\s+)?(?:run:\s*)?@?", "", text).strip()
     # No chaining or substitution, no line continuation (the next line would
     # go unchecked), and no just `{{...}}` interpolation.
     if re.search(r"[;&|`$()<>\\{}]", t):
-        return False
+        return None
     toks = t.split()
     if toks[:1] != ["cargo"]:
-        return False
+        return None
     toks = toks[1:]
     if toks and toks[0].startswith("+"):
         toks = toks[1:]
-    if toks[:1] != ["test"]:
-        return False
-    toks = toks[1:]
     if "--" in toks:
         toks = toks[: toks.index("--")]
-    values = {"-p": [], "--features": [], "--target-dir": []}
-    alias = {"-p": "-p", "--package": "-p", "-F": "--features", "--features": "--features",
-             "--target-dir": "--target-dir"}
+    return toks
+
+
+def read_flags(toks, with_value, plain=()):
+    """{flag: [values]} for a cargo command's words, or None when one is a
+    flag the caller does not list. `with_value` maps each spelling of a flag
+    that takes a value to the name to file it under."""
+    values = {name: [] for name in with_value.values()}
     i = 0
     while i < len(toks):
         tok = toks[i]
-        if tok in alias:
+        if tok in with_value:
             if i + 1 >= len(toks):
-                return False
-            values[alias[tok]].append(toks[i + 1])
+                return None
+            values[with_value[tok]].append(toks[i + 1])
             i += 2
             continue
         key, eq, value = tok.partition("=")
-        if eq and key in alias:
-            values[alias[key]].append(value)
-        elif tok.startswith("-"):
-            return False
+        if eq and key in with_value:
+            values[with_value[key]].append(value)
+        elif tok.startswith("-") and tok not in plain:
+            return None
         i += 1
-    return (values["-p"] == ["astar-sys"] and values["--features"] == ["sstv-tx"]
-            and values["--target-dir"] == ["target/picture-ffi"])
+    return values
 
 
+PACKAGE_FLAGS = {"-p": "-p", "--package": "-p", "-F": "--features", "--features": "--features",
+                 "--target-dir": "--target-dir"}
+
+
+def sys_picture_tests(text):
+    """True only for `cargo test -p astar-sys --features sstv-tx --target-dir
+    target/picture-ffi`, with optional test-name filters and `--` arguments,
+    alone on its line."""
+    toks = lone_cargo_command(text)
+    if not toks or toks[0] != "test":
+        return False
+    return read_flags(toks[1:], PACKAGE_FLAGS) == {
+        "-p": ["astar-sys"], "--features": ["sstv-tx"], "--target-dir": ["target/picture-ffi"]}
+
+
+def bench_or_station_tests(text):
+    """True for a lone cargo command whose every package is the bench, or a
+    test or lint run whose every package is astar-station or the bench."""
+    toks = lone_cargo_command(text)
+    if not toks or any(c in t for t in toks for c in "'\""):
+        return False
+    verb, rest = toks[0], toks[1:]
+    if toks[:2] == ["nextest", "run"]:
+        verb, rest = "nextest run", toks[2:]
+    flags = read_flags(
+        rest,
+        {**PACKAGE_FLAGS, "--target": "--target", "--test": "--test", "--bin": "--bin",
+         "--example": "--example", "--profile": "--profile", "-j": "-j", "--jobs": "-j"},
+        {"--release", "-r", "-q", "--quiet", "-v", "--verbose", "--locked", "--offline", "--frozen",
+         "--all-targets", "--lib", "--bins", "--tests", "--no-run", "--no-default-features"},
+    )
+    if flags is None or not flags["-p"]:
+        return False
+    tests = {"test", "clippy", "nextest run"}
+    if set(flags["-p"]) == {"astar-nodebench"}:
+        return verb in tests | {"run", "build", "check"}
+    return set(flags["-p"]) <= {"astar-nodebench", "astar-station"} and verb in tests
+
+
+# [recipes]
 for path in recipes:
     for i, text in code_lines(path):
-        if ("sstv-tx" in text and "astar-nodebench" not in text
-                and not STATION_TESTS.search(text) and not sys_picture_tests(text)):
+        if "sstv-tx" not in text or (path, i) == app_allowed:
+            continue
+        if (path, i) in shipped_lines:
             bad("[recipes]", path,
-                f"line {i} names sstv-tx; only the bench and astar-station's own tests may: {text.strip()}")
+                f"line {i} names sstv-tx in a recipe that feeds a shipped artifact: {text.strip()}")
+        elif not bench_or_station_tests(text) and not sys_picture_tests(text):
+            bad("[recipes]", path,
+                f"line {i} names sstv-tx; only the bench, astar-station's own tests and the picture "
+                f"C interface's tests may, each alone on its line: {text.strip()}")
 
 WORKSPACE = re.compile(r"(?<![\w-])--(workspace|all)(?![\w-])")
 ALL_FEATURES = re.compile(r"(?<![\w-])--all-features(?![\w-])")
-shipped = [(os.path.join(root, "justfile"), name)
-           for name in ("xcframework", "server-release", "app", "dmg")]
-shipped.append((os.path.join(root, ".gitlab-ci.yml"), "server"))
-for path, name in shipped:
-    for i, text in block(path, name):
+PACKAGE = re.compile(r"(?<![\w-])(?:--package(?![\w-])|-p)[=\s\"']*([^\s\"')]*)")
+PLAIN_PACKAGE = re.compile(r"[A-Za-z0-9_-]+")
+# A cargo command, or ci/vocals-overlay.sh, which passes its words to cargo.
+CARGO = re.compile(r"""(?:^|[\s"'/@=])(?:cargo|\$\{?CARGO\}?|vocals-overlay\.sh)["']?(\s.*|$)""")
+BUILDS_NOTHING = {"fmt", "tree", "metadata", "fetch", "clean", "version", "help", "install"}
+
+
+def commands(text):
+    """The commands chained on one line."""
+    return re.split(r"&&|\|\||[;|&()`]", text)
+
+
+def packages(command):
+    """The packages a command names, without the program's own arguments."""
+    return PACKAGE.findall(re.split(r"\s--(?=\s|$)", command, maxsplit=1)[0])
+
+
+def builds(command):
+    """True when the command runs cargo on something it would compile."""
+    m = CARGO.search(command)
+    if not m:
+        return False
+    words = [w for w in m.group(1).split() if not w.startswith(("-", "+", ">", "<", "2>"))]
+    return bool(words) and words[0] not in BUILDS_NOTHING
+
+
+# [workspace], [all-features] and [package] in the shipped recipes.
+for path, name, lines in shipped:
+    for i, text in lines:
         if WORKSPACE.search(text):
             bad("[workspace]", path,
                 f"line {i}: {name!r} feeds a shipped artifact and may not build the whole workspace")
         if ALL_FEATURES.search(text):
             bad("[all-features]", path,
-                f"line {i}: {name!r} feeds a shipped artifact and may not use --all-features")
-shipped_files = [os.path.join(root, *p) for p in (
-    ("bindings", "astar-station", "build-xcframework.sh"),
-    ("bindings", "swift-serial", "build-xcframework.sh"),
-    ("apps", "macos", "Tools", "build.sh"),
-    ("apps", "macos", "Tools", "make-dmg.sh"),
-)]
-shipped_files += [p for p in recipes if p.startswith(os.path.join(root, "deploy") + os.sep)]
-for path in shipped_files:
-    if not os.path.exists(path):
+                f"line {i}: {name!r} feeds a shipped artifact and may not use --all-features, "
+                "which turns sstv-tx on")
+    for i, text in joined(lines):
+        for command in commands(text):
+            named = packages(command)
+            if path == app_script and (builds(command) or "{codec_features" in command):
+                if named != ["astar-sys"]:
+                    bad("[package]", path,
+                        f"line {i}: this script's feature list carries the picture sender, so it "
+                        f"builds astar-sys and nothing else: {command.strip()}")
+            elif builds(command) and (
+                not named or any(not PLAIN_PACKAGE.fullmatch(p) or p == "astar-nodebench" for p in named)
+            ):
+                bad("[package]", path,
+                    f"line {i}: {name!r} feeds a shipped artifact, so cargo must be given each package "
+                    f"by name (-p), and never the bench: {command.strip()}")
+
+def leaves_no_sender(command):
+    """True for a command that puts no astar-sys library where anything looks
+    for one: a clippy or check run (ci/feature-matrix.sh has a shell function
+    named clippy), or a build in the picture tests' own target directory."""
+    own = re.split(r"\s--(?=\s|$)", command, maxsplit=1)[0]
+    cargo = CARGO.search(own)
+    if cargo:
+        lint = re.match(r"\s+(?:\+\S+\s+)?(?:clippy|check)\s", cargo.group(1))
+    else:
+        lint = re.match(r"\s*clippy\s", own)
+    return bool(lint) or re.findall(r"\s--target-dir[=\s]+(\S+)", own) == ["target/picture-ffi"]
+
+
+# [all-features] everywhere else: one package at a time, and no astar-sys
+# library that can send.
+for path in recipes:
+    for i, text in joined(code_lines(path)):
+        for command in commands(text):
+            named = packages(command)
+            if ALL_FEATURES.search(command) and (len(named) > 1 or any(re.search(r"[*?\[]", p) for p in named)):
+                bad("[all-features]", path,
+                    f"line {i} uses --all-features on several packages at once, which can turn "
+                    f"sstv-tx on for all of them: {command.strip()}")
+            elif (ALL_FEATURES.search(command) and not leaves_no_sender(command)
+                  and ("astar-sys" in command or any(not PLAIN_PACKAGE.fullmatch(p) for p in named))):
+                bad("[all-features]", path,
+                    f"line {i} builds astar-sys (or a package that could be it) with --all-features, "
+                    "which turns sstv-tx on; only clippy, check or --target-dir target/picture-ffi "
+                    f"may: {command.strip()}")
+
+# [alias]
+for path in cargo_configs:
+    try:
+        with open(path, "rb") as f:
+            config = tomllib.load(f)
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+        bad("[manifest]", path, f"cannot be parsed, so it cannot be checked: {e}")
         continue
-    for i, text in code_lines(path):
-        if WORKSPACE.search(text):
-            bad("[workspace]", path,
-                f"line {i} builds the whole workspace; a shipped artifact is built with -p")
-        if ALL_FEATURES.search(text):
-            bad("[all-features]", path,
-                f"line {i} uses --all-features, which turns sstv-tx on; name a shipped build's features")
+    if names_sstv_tx(config):
+        bad("[alias]", path, "names sstv-tx; no cargo config file may")
+    for name, value in (config.get("alias") or {}).items():
+        words = " ".join(value) if isinstance(value, list) else str(value)
+        if ALL_FEATURES.search(words) or WORKSPACE.search(words):
+            bad("[alias]", path, f"alias {name!r} hides --all-features or --workspace: {words}")
+
+# [no-sender]
+SENDER = re.compile(rb"iax_station_picture_|send_picture|prepare_picture|picture_sending_allowed")
+for sub in (("crates", "astar-server"), ("crates", "astar-netrec"), ("crates", "astar-cli"),
+            ("bindings", "python"), ("apps", "gui")):
+    for dirpath, dirnames, filenames in os.walk(os.path.join(root, *sub)):
+        dirnames[:] = sorted(d for d in dirnames if d not in {"target", "node_modules", "__pycache__"})
+        for name in sorted(filenames):
+            path = os.path.join(dirpath, name)
+            if not os.path.isfile(path):
+                continue
+            with open(path, "rb") as f:
+                for i, line in enumerate(f, 1):
+                    if m := SENDER.search(line):
+                        bad("[no-sender]", path,
+                            f"line {i} mentions {m.group().decode()}; this program never sends pictures")
 
 # [leaf]
 leaf = os.path.join(root, "crates", "astar-sstv", "Cargo.toml")
@@ -989,7 +1508,7 @@ print("\n".join(sorted(p["name"] for p in d["packages"] if p["id"] in ids)))'); 
         astar-station) check_tree "$crate" ;;
         # astar-sys declares its own non-default sstv-tx: check it with
         # every other feature, which covers its defaults and the
-        # xcframework script's additions.
+        # xcframework script's other additions.
         astar-sys)
           if sys_features=$(python3 -I -c 'import sys, tomllib
 f = tomllib.load(open(sys.argv[1], "rb")).get("features", {})

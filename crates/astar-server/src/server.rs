@@ -463,7 +463,7 @@ mod tests {
     #[test]
     fn nodebench_reads_the_event_stream_from_the_new_server() {
         // Review Focus #5: close-delimited SSE, read by nodebench's own
-        // client (ureq 2 and its SSE reader) the way the bench reads it.
+        // client (a plain socket and its SSE reader) the way the bench reads it.
         let ctrl = test_controller();
         let server = bind_control(&ctrl, "127.0.0.1:0").unwrap();
         let client =

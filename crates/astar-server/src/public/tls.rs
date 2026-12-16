@@ -472,6 +472,8 @@ mod tests {
         for der in rustls_pki_types::CertificateDer::pem_slice_iter(&root) {
             roots.add(der.unwrap()).unwrap();
         }
+        #[allow(deprecated)]
+        // ring on purpose: aws-lc-rs needs cmake, and the musl release does not.
         let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
         ))

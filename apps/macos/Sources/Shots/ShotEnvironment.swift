@@ -37,6 +37,14 @@
         /// The clock every injectable `now` reads: 2026-01-01 12:00:00 UTC.
         static let frozenNow = Date(timeIntervalSince1970: 1_767_268_800)
 
+        /// The session's clock: `frozenNow`, until a change check moves it on.
+        /// The session reads a picture's progress at most every half second,
+        /// so on a clock that never moves it would read it only once.
+        let sessionClock = ShotClock()
+        /// The Send Picture sheet's model, for the states that draw the sheet
+        /// and the ones that send with it.
+        var pictureSheet: SstvSendSheet?
+
         let suiteName: String
         let defaults: UserDefaults
         let station = ShotStation()
@@ -100,7 +108,8 @@
                 station: station, hasCredentials: true,
                 dmrPasswords: InMemoryDmrPasswordStore(),
                 echolinkPasswords: InMemoryEchoLinkCredentialStore(),
-                userDefaults: defaults, now: clock)
+                userDefaults: defaults, pictureSendingCompiled: true,
+                now: { [sessionClock] in sessionClock.now })
             settingsDisclosure = SettingsDisclosure(defaults: defaults)
             vocoders = VocoderSettings(
                 store: UserDefaultsVocoderTrustStore(defaults), enroller: NoVocoderEnroller(),
@@ -224,6 +233,13 @@
             // before the preferences daemon would get round to it.
             CFPreferencesAppSynchronize(suiteName as CFString)
         }
+    }
+
+    /// A clock that stands still until it is told to move.
+    final class ShotClock {
+        private(set) var now = ShotEnvironment.frozenNow
+
+        func advance(by seconds: TimeInterval) { now += seconds }
     }
 
     /// A Bluetooth central that does nothing at all. It never builds a

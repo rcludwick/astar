@@ -472,6 +472,88 @@ final class FakeStation: StationDriving {
         sstvStateReads += 1
         return sstvStateValue
     }
+    // MARK: Picture sending
+
+    /// Every value `setPictureSendingAllowed` was given, in order.
+    private(set) var pictureAllowedCalls: [Bool] = []
+    private var pictureAllowedValue = false
+    func setPictureSendingAllowed(_ allowed: Bool) throws {
+        pictureAllowedCalls.append(allowed)
+        pictureAllowedValue = allowed
+    }
+    func pictureSendingAllowed() throws -> Bool { pictureAllowedValue }
+    var pictureModesValue = PictureModes(defaultIndex: 0, leadSecs: 0, modes: [])
+    func pictureModes() throws -> PictureModes { pictureModesValue }
+    func preparePicture(
+        rgba: Data, width: Int, height: Int, mode: PictureMode, framing: PictureFraming
+    ) throws -> PreparedPicture {
+        pictureLock.withLock { _pictureLog.append("prepare") }
+        picturePrepares.append(
+            PicturePrepare(
+                rgba: rgba, width: width, height: height, mode: mode.name, framing: framing))
+        if let preparePictureError { throw preparePictureError }
+        var rgb = Data(repeating: 0x80, count: mode.width * mode.height * 3)
+        rgb.replaceSubrange((rgb.count - 3)..., with: Self.preparedCorner)
+        return PreparedPicture(width: mode.width, height: mode.height, rgb: rgb)
+    }
+    /// The red, green and blue of a prepared picture's bottom-right pixel.
+    /// Every other pixel is grey.
+    static let preparedCorner: [UInt8] = [200, 100, 20]
+    struct PicturePrepare: Equatable {
+        var rgba: Data
+        var width: Int
+        var height: Int
+        var mode: String
+        var framing: PictureFraming
+    }
+    /// What every `preparePicture` was given, in order.
+    private(set) var picturePrepares: [PicturePrepare] = []
+    /// When set, `preparePicture` throws (after recording the call).
+    var preparePictureError: Error?
+    /// The picture calls that make, start, stop or drop one, in order:
+    /// "prepare", "send", "cancel", "discard". Behind a lock, because a send runs on the
+    /// session's picture queue while a stop runs on the main thread.
+    var pictureLog: [String] { pictureLock.withLock { _pictureLog } }
+    /// The station took a picture and no cancel has followed. Like the
+    /// engine, it files the picture only as `sendPicture()` returns, so a
+    /// cancel that lands before that stops nothing.
+    var pictureOnAir: Bool { pictureLock.withLock { _pictureOnAir } }
+    private let pictureLock = NSLock()
+    private var _pictureLog: [String] = []
+    private var _pictureOnAir = false
+    /// Runs inside `sendPicture()`, as if something else happened while the
+    /// engine was starting the picture.
+    var duringSendPicture: (() -> Void)?
+    var sendPictureError: Error?
+    func sendPicture() throws {
+        pictureLock.withLock { _pictureLog.append("send") }
+        duringSendPicture?()
+        if let sendPictureError { throw sendPictureError }
+        pictureLock.withLock { _pictureOnAir = true }
+    }
+    var cancelPictureError: Error?
+    /// What the engine's state reads once a picture has been cancelled, when
+    /// the test wants the cancel to take effect.
+    var pictureStateAfterCancel: PictureSendState?
+    func cancelPicture() throws {
+        pictureLock.withLock { _pictureLog.append("cancel") }
+        if let cancelPictureError { throw cancelPictureError }
+        pictureLock.withLock { _pictureOnAir = false }
+        if let after = pictureStateAfterCancel { pictureStateValue = after }
+    }
+    func discardPicture() throws { pictureLock.withLock { _pictureLog.append("discard") } }
+    var pictureStateValue: PictureSendState?
+    /// Thrown by every `pictureState()` while set, as a state word the app
+    /// does not know would be.
+    var pictureStateError: Error?
+    private(set) var pictureStateReads = 0
+    func pictureState() throws -> PictureSendState {
+        pictureStateReads += 1
+        if let pictureStateError { throw pictureStateError }
+        return pictureStateValue
+            ?? PictureSendState(phase: .idle, pending: false, allowed: pictureAllowedValue)
+    }
+
     func sstvFrame() throws -> SstvFrame? {
         sstvFrameReads += 1
         if let sstvFrameError { throw sstvFrameError }
@@ -747,6 +829,16 @@ private struct ThrowingStation: StationDriving {
     func sstvSetContext(network: String, target: String, talker: String?) throws { throw Boom() }
     func sstvState() throws -> SstvState { throw Boom() }
     func sstvFrame() throws -> SstvFrame? { throw Boom() }
+    func setPictureSendingAllowed(_ allowed: Bool) throws { throw Boom() }
+    func pictureSendingAllowed() throws -> Bool { throw Boom() }
+    func pictureModes() throws -> PictureModes { throw Boom() }
+    func preparePicture(
+        rgba: Data, width: Int, height: Int, mode: PictureMode, framing: PictureFraming
+    ) throws -> PreparedPicture { throw Boom() }
+    func sendPicture() throws { throw Boom() }
+    func cancelPicture() throws { throw Boom() }
+    func discardPicture() throws { throw Boom() }
+    func pictureState() throws -> PictureSendState { throw Boom() }
     func recordState() throws -> RecordState { throw Boom() }
     func setCodecDirs(_ dirs: [String]) throws { throw Boom() }
     func setVocoderTrust(_ serials: [String]) throws { throw Boom() }

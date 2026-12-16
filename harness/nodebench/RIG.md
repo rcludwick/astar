@@ -1297,7 +1297,8 @@ without the hop WAVs).
   installation, not registration.
 - `key_refusal` and the transmit time-out are untouched by the bench and
   by every fix above.
-- **SSTV sending stays out of shipped builds.** astar-nodebench turns on
+- **The bench puts SSTV sending in no shipped build.** The app's engine is the
+  one shipped build that has it, and asks for it by name. astar-nodebench turns on
   `astar-station`'s `sstv-tx`, so a workspace-wide `cargo build --workspace`
   (or `cargo test --workspace`, or `just build-release`, which ships
   nothing) now compiles the picture sender into every member that uses

@@ -32,4 +32,33 @@ final class SstvSettingsTests: XCTestCase {
         XCTAssertEqual(defaults.object(forKey: "sstv.enabled") as? Bool, false)
         XCTAssertEqual(defaults.string(forKey: "sstv.folder"), "/tmp/sstv pics")
     }
+
+    func testSendingIsHiddenAndScottie2ByDefault() {
+        let stored = UserDefaultsSstvSettingsStore(scratchDefaults()).load()
+        for settings in [SstvSettings(), stored] {
+            XCTAssertFalse(settings.sendShown)
+            XCTAssertEqual(settings.sendMode, "Scottie 2")
+        }
+    }
+
+    func testAnOlderDomainWithOnlyEnabledLeavesSendingOff() {
+        let defaults = scratchDefaults()
+        defaults.set(false, forKey: "sstv.enabled")
+        let loaded = UserDefaultsSstvSettingsStore(defaults).load()
+        XCTAssertFalse(loaded.enabled)
+        XCTAssertFalse(loaded.sendShown)
+        XCTAssertEqual(loaded.sendMode, "Scottie 2")
+    }
+
+    func testSendSettingsRoundTrip() {
+        let defaults = scratchDefaults()
+        var chosen = SstvSettings()
+        chosen.sendShown = true
+        chosen.sendMode = "Martin 1"
+        UserDefaultsSstvSettingsStore(defaults).save(chosen)
+
+        XCTAssertEqual(UserDefaultsSstvSettingsStore(defaults).load(), chosen)
+        XCTAssertEqual(defaults.object(forKey: "sstv.send.shown") as? Bool, true)
+        XCTAssertEqual(defaults.string(forKey: "sstv.send.mode"), "Martin 1")
+    }
 }

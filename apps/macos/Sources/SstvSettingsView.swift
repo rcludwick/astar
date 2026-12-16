@@ -19,6 +19,7 @@
         /// Why Show in Finder could not make the folder, shown under the
         /// folder row until the next attempt or a new folder.
         @State private var folderError: String?
+        @AppStorage("sstv.advanced.expanded") private var advancedExpanded = false
 
         var body: some View {
             @Bindable var session = session
@@ -60,7 +61,56 @@
                 }
                 .font(.callout)
                 .listRowSeparator(.hidden)
+
+                // Sending is all there is under Advanced, so a build without
+                // the sender has no Advanced either. The header and what it
+                // opens are separate rows of the Settings `List`, as in
+                // Recording: one row would keep its folded height.
+                if session.pictureSendingCompiled {
+                    advancedHeader
+                        .listRowSeparator(.hidden)
+                    if advancedExpanded {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Toggle("Show Send Picture", isOn: $session.sstvSettings.sendShown)
+                            Text(
+                                "Adds a Send Picture button during AllStarLink and EchoLink calls. Sending keys your transmitter for the whole picture, which can be over two minutes."
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .font(.callout)
+                        .padding(.leading, 18)
+                        .listRowSeparator(.hidden)
+                    }
+                }
             }
+        }
+
+        /// The "Advanced" row, drawn like the one in Recording.
+        private var advancedHeader: some View {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) { advancedExpanded.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(advancedExpanded ? 90 : 0))
+                        .frame(width: 12)
+                    Text("Advanced")
+                    Spacer(minLength: 8)
+                }
+                .font(.callout)
+                .frame(minHeight: 20)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(advancedExpanded ? "Hide the advanced settings" : "Show the Send Picture switch")
+            .accessibilityLabel("Advanced")
+            .accessibilityValue(advancedExpanded ? "expanded" : "collapsed")
+            .accessibilityHint(
+                advancedExpanded ? "Hides the advanced settings" : "Shows the advanced settings")
         }
 
         /// The folder's Finder name, with Choose… and Show in Finder beside

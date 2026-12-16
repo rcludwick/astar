@@ -103,7 +103,7 @@ moved or a portal that answered something the API grammar does not cover.
 | Method / URL | `POST /portal/login.php` |
 | Body | `application/x-www-form-urlencoded`: `user=<callsign>&pass=<portal password>` |
 | What the portal expects | the **allstarlink.org account** callsign and its **account** password — not a node's IAX secret, not an ASL admin password |
-| Redirects | **not followed** (`ureq` `redirects(0)`). The live portal answers a good login with a `302` to `/portal/`, and the cookies ride on that `302`. Following it would drop them. A direct `200` is accepted the same way. |
+| Redirects | **not followed** (`ureq` `max_redirects(0)`). The live portal answers a good login with a `302` to `/portal/`, and the cookies ride on that `302`. Following it would drop them. A direct `200` is accepted the same way. |
 | Success signal | a `Set-Cookie` for **`PHPSESSID`**. No `PHPSESSID` → `Asl3Error::Login` ("portal login failed"). |
 | Cookies kept | every `Set-Cookie` name=value pair the response carries, **except** ones the server is expiring (`Max-Age=0` or `expires=Thu, 01 Jan 1970`). Live login sets `PHPSESSID` **and** an `allstar_token` JWT, and expires a stale `allstar_become`. Forwarding only `PHPSESSID` renders the next page unauthenticated — the portal authenticates on the whole jar. |
 | Timeout | 15 s per request |

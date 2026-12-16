@@ -711,6 +711,39 @@ mod tests {
         const IS_DEBUG: bool = true;
     }
 
+    /// The store holds webauthn-rs's own JSON, so a webauthn-rs upgrade that
+    /// stopped reading it would lock everyone out. The fixtures were written
+    /// by webauthn-rs 0.5.5, with its software authenticators.
+    #[test]
+    fn credentials_saved_by_webauthn_rs_0_5_still_load() {
+        let saved = include_str!("../../tests/fixtures/webauthn-0.5-passkey.json");
+        let before: serde_json::Value = serde_json::from_str(saved).unwrap();
+        let passkey: Passkey = serde_json::from_str(saved).expect("a 0.5 passkey loads");
+        let after = serde_json::to_value(&passkey).unwrap();
+        for field in ["cred_id", "cred", "counter", "user_verified"] {
+            assert_eq!(after["cred"][field], before["cred"][field], "{field}");
+        }
+
+        // Windows Hello makes RSA keys, which the authenticators here cannot.
+        let mut rsa = before;
+        rsa["cred"]["cred"] = serde_json::json!({
+            "type_": "RS256", "key": { "RSA": { "n": "AQIDBA", "e": [1, 0, 1] } }
+        });
+        let passkey: Passkey = serde_json::from_value(rsa.clone()).expect("a 0.5 RSA key loads");
+        assert_eq!(
+            serde_json::to_value(&passkey).unwrap()["cred"]["cred"],
+            rsa["cred"]["cred"]
+        );
+
+        let saved = include_str!("../../tests/fixtures/webauthn-0.5-security-key.json");
+        let before: serde_json::Value = serde_json::from_str(saved).unwrap();
+        let key: SecurityKey = serde_json::from_str(saved).expect("a 0.5 security key loads");
+        let after = serde_json::to_value(&key).unwrap();
+        for field in ["cred_id", "cred", "counter"] {
+            assert_eq!(after["cred"][field], before["cred"][field], "{field}");
+        }
+    }
+
     /// Checked at compile time: deriving `Debug` on any of these breaks the
     /// test build.
     #[test]

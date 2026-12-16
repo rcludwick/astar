@@ -117,7 +117,10 @@ Preconditions:
   carry exactly the tag's files;
 * it is not Monday–Friday between 7 AM and 5 PM MST (UTC−7 all year). No
   push goes to the public repo in those hours (Rob's rule). A dry run only
-  says whether a push would be allowed right now;
+  says whether a push would be allowed right now. Rob can waive the rule for
+  a span of dates: `HOURS_WAIVED_FROM` / `HOURS_WAIVED_UNTIL` in
+  `ci/publish.sh` (today 2026-11-30 up to 2027-01-01), after which it is
+  back by itself;
 * `CHANGELOG.md`'s **newest** heading is the version being published. Anything
   below the top is a release that is already out, and publishing its notes as
   `--latest` would put stale notes on the release the docs link to;

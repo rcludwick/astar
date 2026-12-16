@@ -951,6 +951,8 @@ fn tls_config() -> Arc<rustls::ClientConfig> {
         let roots = rustls::RootCertStore {
             roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
         };
+        #[allow(deprecated)]
+        // ring on purpose: aws-lc-rs needs cmake, and the musl release does not.
         let config = rustls::ClientConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
         ))
@@ -1020,6 +1022,8 @@ pub(crate) mod tests {
             .unwrap();
         let der = CertificateDer::from(cert.der().to_vec());
         let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(kp.serialize_der()));
+        #[allow(deprecated)]
+        // ring on purpose: aws-lc-rs needs cmake, and the musl release does not.
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let server = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
             .with_safe_default_protocol_versions()

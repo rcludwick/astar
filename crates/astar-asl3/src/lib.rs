@@ -19,6 +19,19 @@ mod error;
 mod mint;
 mod resolve;
 
+/// The one HTTP client shape this crate uses: 15 s for the whole request, and
+/// a 4xx/5xx handed back as a response, because the API explains itself in the
+/// body. `max_redirects` of `Some(0)` returns a 3xx itself, unfollowed.
+fn http_agent(max_redirects: Option<u32>) -> ureq::Agent {
+    let mut config = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(15)))
+        .http_status_as_error(false);
+    if let Some(n) = max_redirects {
+        config = config.max_redirects(n);
+    }
+    config.build().into()
+}
+
 pub use appauth::{
     APPAUTH_API, PortalAuth, is_client_id, mint_app_token, mint_app_token_at, mint_caller_name,
     mint_caller_name_at, new_client_id,

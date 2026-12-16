@@ -24,6 +24,7 @@ pub fn client_config(roots: &[&CertificateDer<'static>]) -> Arc<rustls::ClientCo
     for r in roots {
         store.add((*r).clone()).unwrap();
     }
+    #[allow(deprecated)] // ring on purpose: aws-lc-rs needs cmake, and the musl release does not.
     let mut cfg = rustls::ClientConfig::builder_with_provider(Arc::new(
         rustls::crypto::ring::default_provider(),
     ))

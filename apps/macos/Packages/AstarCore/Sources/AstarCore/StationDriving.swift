@@ -200,6 +200,31 @@ public protocol StationDriving {
     /// The last finished picture's pixels, or `nil` when none has finished.
     func sstvFrame() throws -> SstvFrame?
 
+    // MARK: SSTV picture sending
+    //
+    // Mirror `Station`'s picture calls (StationPicture.swift) 1:1. Whether
+    // the station may send at all is one switch, pushed by
+    // `CallSession.pushPictureAllowed()`.
+
+    /// Allow or stop allowing the station to send pictures. Turning it off
+    /// stops a picture going out. Cheap.
+    func setPictureSendingAllowed(_ allowed: Bool) throws
+    func pictureSendingAllowed() throws -> Bool
+    /// The modes a picture can be sent in.
+    func pictureModes() throws -> PictureModes
+    /// Fit an image to `mode` and keep it as the pending picture. Slow for a
+    /// big photo: call off the main thread.
+    func preparePicture(
+        rgba: Data, width: Int, height: Int, mode: PictureMode, framing: PictureFraming
+    ) throws -> PreparedPicture
+    /// Send the pending picture on the current call.
+    func sendPicture() throws
+    /// Stop the picture going out and unkey.
+    func cancelPicture() throws
+    /// Drop the pending picture without sending it.
+    func discardPicture() throws
+    func pictureState() throws -> PictureSendState
+
     // MARK: System Fusion
 
     /// Link to a YSFReflector and decode the audio on it, mutually exclusive

@@ -16,6 +16,14 @@ public struct SstvSettings: Equatable {
     /// Where the PNGs and their `pictures.jsonl` index go. Created by the
     /// engine if missing.
     public var folder: URL
+    /// Whether the app offers to send pictures, and lets the engine do it.
+    /// Off by default, and the only thing that ever allows sending.
+    public var sendShown: Bool
+    /// The mode a picture is sent in, by name, which survives the engine
+    /// renumbering its modes.
+    public var sendMode: String
+
+    public static let defaultSendMode = "Scottie 2"
 
     /// `~/Pictures/astar SSTV`.
     public static var defaultFolder: URL {
@@ -24,9 +32,14 @@ public struct SstvSettings: Equatable {
             .appendingPathComponent("astar SSTV", isDirectory: true)
     }
 
-    public init(enabled: Bool = true, folder: URL = SstvSettings.defaultFolder) {
+    public init(
+        enabled: Bool = true, folder: URL = SstvSettings.defaultFolder,
+        sendShown: Bool = false, sendMode: String = SstvSettings.defaultSendMode
+    ) {
         self.enabled = enabled
         self.folder = folder
+        self.sendShown = sendShown
+        self.sendMode = sendMode
     }
 }
 
@@ -41,6 +54,8 @@ public final class UserDefaultsSstvSettingsStore: SstvSettingsStore {
     private enum Key {
         static let enabled = "sstv.enabled"
         static let folder = "sstv.folder"
+        static let sendShown = "sstv.send.shown"
+        static let sendMode = "sstv.send.mode"
     }
 
     private let defaults: UserDefaults
@@ -57,11 +72,19 @@ public final class UserDefaultsSstvSettingsStore: SstvSettingsStore {
         if let path = defaults.string(forKey: Key.folder), !path.isEmpty {
             settings.folder = URL(fileURLWithPath: path, isDirectory: true)
         }
+        if let shown = defaults.object(forKey: Key.sendShown) as? Bool {
+            settings.sendShown = shown
+        }
+        if let mode = defaults.string(forKey: Key.sendMode), !mode.isEmpty {
+            settings.sendMode = mode
+        }
         return settings
     }
 
     public func save(_ settings: SstvSettings) {
         defaults.set(settings.enabled, forKey: Key.enabled)
         defaults.set(settings.folder.path, forKey: Key.folder)
+        defaults.set(settings.sendShown, forKey: Key.sendShown)
+        defaults.set(settings.sendMode, forKey: Key.sendMode)
     }
 }

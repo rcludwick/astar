@@ -117,6 +117,15 @@ build_slice() {
   if [ "${ASTAR_P25_SOFT_IMBE:-1}" = "1" ]; then
     codec_features+=(--features p25)
   fi
+  # Sending SSTV pictures (astar-station's `sstv-tx`), which keys a
+  # transmitter. Built in by default, and off until Settings → SSTV →
+  # Advanced → Show Send Picture is on. Every slice gets it, iOS included,
+  # though there is no control for it there yet. ASTAR_SSTV_TX=0 leaves it
+  # out, and the app then hides Advanced. This is the only shipped build that
+  # carries it, and ci/guard-sstv.sh checks these three lines word for word.
+  if [ "${ASTAR_SSTV_TX:-1}" = "1" ]; then
+    codec_features+=(--features sstv-tx)
+  fi
   # EXPERIMENTAL, NOT SHIPPED: ASTAR_VOCALS=1 builds the vocals vocoder in
   # (Gregg Wonderly's, no licence for redistribution), through
   # ci/vocals-overlay.sh, which swaps the committed stub crate for the real

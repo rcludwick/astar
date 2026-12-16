@@ -76,8 +76,10 @@ SSTV picture sender), so a workspace build compiles that code into every crate
 depending on `astar-station`, including `astar-server` and the app engine. Using
 `-p` resolves features for that single crate only. All shipped artifacts are
 built with `-p` (`just xcframework`, `just server-release`), and
-`ci/guard-sstv.sh` verifies this invariant. Workspace builds remain the right
-choice for local development (`just build`, `just test`, `just clippy`).
+`ci/guard-sstv.sh` verifies this invariant. The app's engine is the one shipped
+build meant to have the sender, and it asks for `sstv-tx` by name. Workspace
+builds remain the right choice for local development (`just build`, `just test`,
+`just clippy`).
 
 ## Feature flags
 
@@ -93,6 +95,7 @@ license-sensitive features:
 | `dstar` | `astar-cli`, `astar-station`, `astar-console` | **off** | D-Star support (pulls in `ambe-hw`). Uses the hardware dongle unless the software vocoder is built and explicitly selected; there is no automatic fallback between them. |
 | `dstar` | `astar-sys` | **on** | D-Star over the C ABI, used when generating the Swift bindings. |
 | `dstar-soft-ambe` | `astar-codec`, `astar-console`, `astar-station`, `astar-sys`, `astar-server` | **off**² | Software D-Star vocoder (Bruce Perens' AMBE 3600×2400, vendored at `vendor/ham-digital-modes-ambe`, LGPL-3.0-or-later). Applies to D-Star only; System Fusion, NXDN, and DMR use AMBE+2 and require a dongle. Must be selected explicitly by the operator. |
+| `sstv-tx` | `astar-station`, `astar-sys` | **off**³ | Sends SSTV pictures on AllStarLink and EchoLink calls. Keys the transmitter, so a new `Station` refuses to send until `set_picture_sending_allowed(true)` is called. Without the feature, the `iax_station_picture_*` C functions still exist and return `IAX_ERR_UNSUPPORTED`. |
 
 ¹ Off in `astar-codec` itself, but enabled transitively by the default `m17`
 feature in `astar-station` and `astar-console`.
@@ -101,6 +104,10 @@ feature in `astar-station` and `astar-console`.
 Enabled in shipped builds: `just xcframework` (opt out with
 `ASTAR_DSTAR_SOFT_AMBE=0`) and `astar-server`'s `release` feature set.
 `ci/guard-dstar-soft-ambe.sh` checks both configurations.
+
+³ Enabled in one shipped build, the app's engine: `just xcframework` (opt out
+with `ASTAR_SSTV_TX=0`). `astar-server`, `astar-netrec`, `astar-cli`, and the
+Windows/Linux client never enable it, and `ci/guard-sstv.sh` checks that.
 
 !!! warning "`astar-sys` turns D-Star on for the whole workspace build"
 
@@ -145,8 +152,10 @@ All transmit state decisions live in the engine, not in clients.
 
 **The arbiter.** `astar-station`'s `PttArbiter` sits between all keying sources
 and the console session. Sources are `Manual` (on-screen button and Space),
-`Vox`, `Serial`, `Bluetooth`, and `Legacy` (`Station::set_ptt`, used by
-`astar-server`, the Python binding, the Windows/Linux client, and `dstar-listen`).
+`Vox`, `Serial`, `Bluetooth`, `Legacy` (`Station::set_ptt`, used by
+`astar-server`, the Python binding, the Windows/Linux client, and `dstar-listen`),
+and `Picture` (an SSTV picture being sent, which only `Station::send_picture` can
+press).
 `astar-cli dial` and `parrot` key the IAX2 call manager directly and bypass the
 arbiter.
 
@@ -163,6 +172,8 @@ arbiter.
   `astar-server`'s next `/key` works on the next call.
 * `Bluetooth` uses a lease: `ptt_lease_press` sets a TTL (1.5 s from macOS) and
   `ptt_lease_renew` extends it (every 250 ms). Renew never initiates a press.
+* While `Picture` holds the key, a press from any other source except `Vox`
+  stops the picture and is latched until released. A `Vox` press does nothing.
 * The transmit timeout tracks continuous on-air time on the combined state.
   `Station::set_tx_timeout` accepts 60–600 s and keeps the previous value if out
   of range; a new `Station` defaults to 120 s. When the timeout expires, every
