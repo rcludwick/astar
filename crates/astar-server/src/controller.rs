@@ -312,7 +312,7 @@ pub struct NodeController {
     /// routers read it through [`NodeController::auth`]; nothing in it ever
     /// reaches a snapshot, an event or the `Station`.
     #[cfg(feature = "auth")]
-    auth: std::sync::OnceLock<Arc<crate::auth::AuthService>>,
+    auth: std::sync::OnceLock<Arc<crate::auth::Auth>>,
     /// The node logger, once `serve` has started one (`[recording]`). No
     /// feature gate: recording needs neither `auth` nor `stream`.
     recordings: std::sync::OnceLock<Arc<crate::recording::logger::NodeLogger>>,
@@ -3104,14 +3104,14 @@ impl NodeController {
 
     /// Install the sign-in service. Once only; a second call is ignored.
     #[cfg(feature = "auth")]
-    pub fn set_auth(&self, auth: Arc<crate::auth::AuthService>) {
+    pub fn set_auth(&self, auth: Arc<crate::auth::Auth>) {
         let _ = self.auth.set(auth);
     }
 
     /// The sign-in service, when `serve` installed one.
     #[cfg(feature = "auth")]
     #[must_use]
-    pub fn auth(&self) -> Option<&Arc<crate::auth::AuthService>> {
+    pub fn auth(&self) -> Option<&Arc<crate::auth::Auth>> {
         self.auth.get()
     }
 

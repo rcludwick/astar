@@ -110,12 +110,12 @@ struct ConnectionIdentity {
 
 /// How long after a source's key was last seen its cushioned audio may still
 /// hold the links keyed (iax-confjb). The bridge plays a member's frames up
-/// to [`astar_audio::conference::MAX_CUSHION_DRAIN`] (140 ms) after they
+/// to [`astar_audio::conference::MAX_CUSHION_DRAIN`] (260 ms) after they
 /// arrive, and the pump that notices the key fall runs every 50 ms, so the
-/// last frames of an over are out within 190 ms of the last pump that saw the
-/// key up; 200 ms rounds that up. The tail only ever extends a key that was
+/// last frames of an over are out within 310 ms of the last pump that saw the
+/// key up; 320 ms rounds that up. The tail only ever extends a key that was
 /// really there: voice from a source that never keyed keys nothing.
-const KEY_TAIL: std::time::Duration = std::time::Duration::from_millis(200);
+const KEY_TAIL: std::time::Duration = std::time::Duration::from_millis(320);
 
 /// One pooled connection: the canonical [`Call`] handle (dialed OR adopted),
 /// its event stream, and the routing facts the `Manager` owns.

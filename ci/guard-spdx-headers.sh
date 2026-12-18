@@ -16,7 +16,8 @@
 #
 # Two directories are DELIBERATELY exempt because they are not ours to relabel:
 #   vendor/                                       ambe-thumbdv, MIT OR Apache-2.0;
-#                                                 codec2, LGPL-2.1-only AND MIT
+#                                                 codec2, LGPL-2.1-only AND MIT;
+#                                                 touchgate, AGPL-3.0-or-later
 #   harness/asterisk_parity/c_iaxclient/vendored/ the historical C libiax2, GPL/LGPL
 # Stamping an AGPL header on either would misstate someone else's terms — even
 # though Rob wrote ambe-thumbdv, it is permissively licensed on purpose.

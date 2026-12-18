@@ -193,7 +193,11 @@ fn dispatch(
         };
         #[cfg(feature = "auth")]
         let access = ctrl.auth().map_or(astar_netarchive::Access::Admin, |auth| {
-            crate::access::nets_access(auth.principal(&control_req(req, &seen)).as_ref())
+            let headers = control_headers(req, &seen);
+            crate::access::nets_access(
+                auth,
+                auth.principal(&control_req(req, &headers, &seen)).as_ref(),
+            )
         });
         // No sign-in in this build: the port's open policy, as everywhere.
         #[cfg(not(feature = "auth"))]
@@ -299,25 +303,36 @@ struct Seen<'a> {
     host: Option<&'a str>,
 }
 
-/// The request as the sign-in code reads it.
+/// The headers the sign-in code reads, joined, with `Host` as `dispatch`
+/// normalised it.
 #[cfg(feature = "auth")]
-fn control_req<'a>(request: &'a astar_http::Request<'_>, seen: &Seen<'a>) -> crate::auth::Req<'a> {
-    crate::auth::Req {
-        method: seen.method,
-        path: seen.original_path,
-        query: seen.url.split_once('?').map_or("", |(_, q)| q),
-        body: seen.body,
-        host: seen.host,
-        origin: request.header("Origin"),
-        content_type: request.header("Content-Type"),
-        sec_fetch_site: request.header("Sec-Fetch-Site"),
-        cookie: request.header("Cookie"),
-        user_agent: request.header("User-Agent"),
-        peer: Some(request.peer()),
-        forwarded: request.forwarded(),
-        surface: crate::auth::Surface::Control,
-        tls: request.tls(),
-    }
+fn control_headers(
+    request: &astar_http::Request<'_>,
+    seen: &Seen<'_>,
+) -> crate::auth::adapter::Headers {
+    crate::auth::adapter::Headers::of(request.headers()).with_host(seen.host)
+}
+
+/// The request as the sign-in code reads it: the control bind is
+/// touchgate's local listener.
+#[cfg(feature = "auth")]
+fn control_req<'a>(
+    request: &astar_http::Request<'_>,
+    headers: &'a crate::auth::adapter::Headers,
+    seen: &Seen<'a>,
+) -> crate::auth::Req<'a> {
+    crate::auth::adapter::req_from(
+        headers,
+        crate::auth::adapter::Line {
+            method: seen.method,
+            path: seen.original_path,
+            query: seen.url.split_once('?').map_or("", |(_, q)| q),
+            body: seen.body,
+            peer: Some(request.peer()),
+            listener: crate::auth::Listener::Local,
+            tls: request.tls(),
+        },
+    )
 }
 
 /// The sign-in routes and pages, then the gate: `Some` is the answer
@@ -325,11 +340,12 @@ fn control_req<'a>(request: &'a astar_http::Request<'_>, seen: &Seen<'a>) -> cra
 /// the event stream or the router.
 #[cfg(feature = "auth")]
 fn sign_in_or_gate(
-    auth: &crate::auth::AuthService,
+    auth: &crate::auth::Auth,
     request: &astar_http::Request<'_>,
     seen: &Seen<'_>,
 ) -> Option<HttpResponse> {
-    let req = control_req(request, seen);
+    let headers = control_headers(request, seen);
+    let req = control_req(request, &headers, seen);
     if let Some(resp) = crate::auth::handle(auth, &req) {
         return Some(resp);
     }
@@ -619,9 +635,9 @@ mod tests {
     #[test]
     fn control_port_loopback_console_sees_everything_with_sign_in_on() {
         let dir = tempfile::tempdir().unwrap();
-        let auth = Arc::new(crate::auth::AuthService::open(
-            crate::auth::AuthSettings::defaults(dir.path()),
-        ));
+        let auth = Arc::new(crate::auth::Auth::from(crate::auth::AuthService::open(
+            crate::auth::defaults(dir.path()),
+        )));
         let ctrl = test_controller();
         ctrl.set_auth(auth);
         let (_nets, f) = mount_nets_fixture(&ctrl, true);
@@ -722,15 +738,17 @@ mod tests {
     #[cfg(feature = "auth")]
     fn strict_nets_port() -> (
         ControlServer,
-        Arc<crate::auth::AuthService>,
+        Arc<crate::auth::Auth>,
         tempfile::TempDir,
         tempfile::TempDir,
         astar_netarchive::fixture::Fixture,
     ) {
         let dir = tempfile::tempdir().unwrap();
-        let mut settings = crate::auth::AuthSettings::defaults(dir.path());
-        settings.loopback_login = true;
-        let auth = Arc::new(crate::auth::AuthService::open(settings));
+        let mut settings = crate::auth::defaults(dir.path());
+        settings.local_peer_login = true;
+        let auth = Arc::new(crate::auth::Auth::from(crate::auth::AuthService::open(
+            settings,
+        )));
         let ctrl = test_controller();
         ctrl.set_auth(Arc::clone(&auth));
         let (nets, f) = mount_nets_fixture(&ctrl, true);
@@ -746,7 +764,7 @@ mod tests {
     ) -> String {
         format!(
             "Cookie: astar_session={}\r\n",
-            auth.test_sign_in(name, role)
+            crate::auth::testing::sign_in(auth, name, role)
         )
     }
 
@@ -756,9 +774,9 @@ mod tests {
         // Anonymous two ways: a proxied request on a node with the console
         // bypass, and any cookieless request with `loopback_login`.
         let dir = tempfile::tempdir().unwrap();
-        let auth = Arc::new(crate::auth::AuthService::open(
-            crate::auth::AuthSettings::defaults(dir.path()),
-        ));
+        let auth = Arc::new(crate::auth::Auth::from(crate::auth::AuthService::open(
+            crate::auth::defaults(dir.path()),
+        )));
         let ctrl = test_controller();
         ctrl.set_auth(auth);
         let (_nets, f) = mount_nets_fixture(&ctrl, true);
@@ -793,7 +811,7 @@ mod tests {
             assert!(r.contains("/admin/signin?next=/nets/"), "{r}");
         }
         // A viewer's session sees it.
-        let viewer = cookie_for(&strict_auth, "V1EW", crate::auth::store::Role::Viewer);
+        let viewer = cookie_for(&strict_auth, "V1EW", crate::auth::viewer_role());
         let r = nets_get(
             strict.local_addr(),
             &format!("/nets/{NETS_PRIVATE_NET}/{}/data.json", f.private_session),
@@ -807,13 +825,12 @@ mod tests {
     #[cfg(feature = "auth")]
     #[test]
     fn control_port_nets_delete_passes_the_gate_and_the_mutating_guards() {
-        use crate::auth::store::Role;
         let (server, auth, _d, nets, f) = strict_nets_port();
         let addr = server.local_addr();
         let body = delete_body(NETS_PRIVATE_NET, &f.private_session);
         let exists = || nets_session_exists(nets.path(), NETS_PRIVATE_NET, &f.private_session);
-        let admin = cookie_for(&auth, "A1DM", Role::Admin);
-        let viewer = cookie_for(&auth, "V1EW", Role::Viewer);
+        let admin = cookie_for(&auth, "A1DM", crate::auth::admin_role());
+        let viewer = cookie_for(&auth, "V1EW", crate::auth::viewer_role());
         let origin = format!("Origin: http://127.0.0.1:{}\r\n", addr.port());
         let json = "Content-Type: application/json\r\n";
 
@@ -857,12 +874,14 @@ mod tests {
     #[cfg(feature = "auth")]
     fn auth_roundtrip(
         raw: &str,
-        tweak: impl FnOnce(&mut crate::auth::AuthSettings),
-    ) -> (String, Arc<crate::auth::AuthService>, tempfile::TempDir) {
+        tweak: impl FnOnce(&mut crate::auth::Settings),
+    ) -> (String, Arc<crate::auth::Auth>, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
-        let mut settings = crate::auth::AuthSettings::defaults(dir.path());
+        let mut settings = crate::auth::defaults(dir.path());
         tweak(&mut settings);
-        let auth = Arc::new(crate::auth::AuthService::open(settings));
+        let auth = Arc::new(crate::auth::Auth::from(crate::auth::AuthService::open(
+            settings,
+        )));
         let ctrl = test_controller();
         ctrl.set_auth(Arc::clone(&auth));
         let raw = raw.replace("{cookie}", &auth_cookie(&auth));
@@ -883,7 +902,7 @@ mod tests {
     fn auth_cookie(auth: &crate::auth::AuthService) -> String {
         format!(
             "astar_session={}",
-            auth.test_sign_in("A1DM", crate::auth::store::Role::Admin)
+            crate::auth::testing::sign_in(auth, "A1DM", crate::auth::admin_role())
         )
     }
 
@@ -931,7 +950,7 @@ mod tests {
     #[cfg(feature = "auth")]
     #[test]
     fn loopback_login_needs_a_session_for_every_route_and_the_stream() {
-        let strict = |s: &mut crate::auth::AuthSettings| s.loopback_login = true;
+        let strict = |s: &mut crate::auth::Settings| s.local_peer_login = true;
         for path in ["/status", "/events", "/admin/settings/state"] {
             let (r, _, _d) = auth_roundtrip(
                 &format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"),

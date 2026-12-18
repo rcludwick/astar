@@ -75,6 +75,23 @@
         let deviceSource = ShotAudioDeviceSource()
         let setups: SetupController
         let micAnalyzer: MicAnalyzerController
+        /// The setup wizard's state. Made on first use, so it reads the
+        /// vocoder list a state's setup may have replaced.
+        lazy var wizard = SetupWizardModel(
+            session: session, setups: setups, vocoders: vocoders, bluetooth: bluetooth,
+            serial: serial, builtInAudio: builtInAudio, microphone: microphone,
+            credentials: KeychainCredentialStore(), dmrPasswords: dmrPasswords,
+            defaults: defaults, navigation: navigation, dialer: dialer)
+        /// The session's DMR passwords, in memory. The wizard saves to and
+        /// reads the same one, as the app's both reach the one Keychain.
+        let dmrPasswords = InMemoryDmrPasswordStore()
+        /// This Mac's own devices as the wizard sees them: a MacBook's, until
+        /// a state says otherwise. Read from nothing real.
+        let builtInAudio = ShotBuiltInAudio()
+        /// Microphone permission as the wizard sees it. Never asks macOS.
+        let microphone = ShotMicrophone()
+        /// What the serial port listing answers. Lists nothing real.
+        let serialPorts = ShotSerialPortListing()
         var micCharacterization: MicCharacterization { micAnalyzer.vm }
         /// The level graph's history: 120 fixed samples through the graph's
         /// own 40-sample window. A change check appends to it.
@@ -106,7 +123,7 @@
             let clock = { ShotEnvironment.frozenNow }
             session = CallSession(
                 station: station, hasCredentials: true,
-                dmrPasswords: InMemoryDmrPasswordStore(),
+                dmrPasswords: dmrPasswords,
                 echolinkPasswords: InMemoryEchoLinkCredentialStore(),
                 userDefaults: defaults, pictureSendingCompiled: true,
                 now: { [sessionClock] in sessionClock.now })
@@ -146,7 +163,7 @@
             serial = SerialController(
                 store: UserDefaultsSerialSettingsStore(defaults),
                 profileStore: UserDefaultsHardwareProfileStore(defaults),
-                opener: nil, ports: ShotSerialPortListing())
+                opener: nil, ports: serialPorts)
             deviceMonitor = AudioDeviceMonitor(session: session, source: deviceSource)
             setups = SetupController(store: UserDefaultsSetupStore(defaults))
             micAnalyzer = MicAnalyzerController(session: session, navigation: navigation)
@@ -189,6 +206,34 @@
             vocoders.refresh()
         }
 
+        /// Pretend an AMBE-class USB device nobody has added yet is plugged
+        /// in, so the Add a vocoder sheet has one to offer. The serial is made
+        /// up and the listing is a fixed answer: nothing is opened.
+        func pretendNewStickPluggedIn() {
+            let stick = VocoderCandidate(serial: "SHOTSTICK2", port: "/dev/cu.usbserial-SHOTSTICK2")
+            vocoders = VocoderSettings(
+                store: UserDefaultsVocoderTrustStore(defaults),
+                enroller: ListedVocoderEnroller(listed: [stick]),
+                now: { ShotEnvironment.frozenNow }, dstarDefaults: defaults, vocalsCompiled: false)
+            vocoders.refresh()
+        }
+
+        /// Pretend a UCI150 is in the USB list. The path is made up and the
+        /// controller has no opener, so nothing can be opened.
+        func pretendUCI150PluggedIn() {
+            serialPorts.detected = "/dev/cu.usbmodem-shots"
+        }
+
+        /// Pretend this is a Mac with no microphone of its own, like a Mac
+        /// mini, with a headset plugged in. Call it before the wizard opens.
+        func pretendNoBuiltInMicrophone() {
+            builtInAudio.builtInInput = nil
+            builtInAudio.builtInOutput = "Mac mini Speakers"
+            deviceSource.replace(
+                inputs: ["Jabra Evolve2 65", "USB Audio Device"],
+                outputs: ["Mac mini Speakers", "Jabra Evolve2 65", "USB Audio Device"])
+        }
+
         /// `content` with every environment object the app hands its views,
         /// the throwaway preferences behind `@AppStorage`, `scheme`, and no
         /// animation anywhere.
@@ -207,6 +252,7 @@
                     .environment(deviceMonitor)
                     .environment(navigation)
                     .environment(vocoders)
+                    .environment(wizard)
                     .environment(settingsDisclosure)
                     .environment(\.levelGraphFixedHistory, levelHistory)
                     .environment(\.signInAdvancedOpen, signInAdvancedOpen)
@@ -280,10 +326,25 @@
         func speak(_ text: String) {}
     }
 
-    /// No serial ports, and no autodetected one.
-    struct ShotSerialPortListing: SerialPortListing {
-        func autodetect() -> String? { nil }
-        func usbSerialPorts() -> [String] { [] }
+    /// No serial ports, and no autodetected one unless a state sets
+    /// `detected` to a made-up path.
+    final class ShotSerialPortListing: SerialPortListing {
+        var detected: String?
+        func autodetect() -> String? { detected }
+        func usbSerialPorts() -> [String] { detected.map { [$0] } ?? [] }
+    }
+
+    /// A MacBook's own microphone and speakers, by the fixed device names.
+    final class ShotBuiltInAudio: BuiltInAudioDevices {
+        var builtInInput: String? = ShotStation.inputs[0]
+        var builtInOutput: String? = ShotStation.outputs[0]
+    }
+
+    /// Microphone permission with a fixed answer. Asking changes nothing and
+    /// shows no prompt.
+    final class ShotMicrophone: MicrophoneAuthorizing {
+        var status: MicrophoneAccess = .granted
+        func request() async -> Bool { status == .granted }
     }
 
     /// The fixed device lists, every device ready, and no CoreAudio
@@ -292,10 +353,11 @@
     final class ShotAudioDeviceSource: AudioDeviceSource, @unchecked Sendable {
         private let lock = NSLock()
         private var inputs = ShotStation.inputs
+        private var outputs = ShotStation.outputs
         private var watcher: (queue: DispatchQueue, onChange: @Sendable () -> Void)?
 
         func devices() -> (inputs: [String], outputs: [String]) {
-            lock.withLock { (inputs, ShotStation.outputs) }
+            lock.withLock { (inputs, outputs) }
         }
 
         func watchDeviceList(on queue: DispatchQueue, _ onChange: @escaping @Sendable () -> Void)
@@ -312,6 +374,16 @@
         func plugIn(input name: String) {
             let watcher = lock.withLock {
                 inputs.append(name)
+                return self.watcher
+            }
+            if let watcher { watcher.queue.async { watcher.onChange() } }
+        }
+
+        /// Swap both lists, as plugging a different set of devices would.
+        func replace(inputs newInputs: [String], outputs newOutputs: [String]) {
+            let watcher = lock.withLock {
+                inputs = newInputs
+                outputs = newOutputs
                 return self.watcher
             }
             if let watcher { watcher.queue.async { watcher.onChange() } }

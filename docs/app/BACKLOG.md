@@ -12,7 +12,7 @@ inline. All 129 issues (107 of them closed) were exported to
 `docs/issues-archive.jsonl`, which is gitignored and local-only; a committed copy of the
 tracker's final state survives in git history at the migration commit.
 
-## Open items (57)
+## Open items (58)
 
 ### astar-acctcall — saving or clearing the AllStarLink account hangs up a live call
 *P2 medium · bug · labels: macos, settings, cx:2*
@@ -960,3 +960,20 @@ carries the sender's callsign. Left out of the first version on purpose:
 None of this changes the rules for sending: only the sheet's Send button sends,
 and the transmit time-out covers it. The iOS, Android and `astar-uiclone`
 clients owe Send Picture itself, and this after it.
+
+### astar-wizard-windows — the setup wizard on the Windows/Linux client
+
+`docs/FEATURES.md` marks the setup wizard "paused" for Windows/Linux, which is a
+parity defect owed to the `astar-uiclone` replacement rather than to Iced. The
+wizard's rules (which steps, what each page saves, what the Ready page says,
+which networks are offered) already live in AstarCore's `SetupWizard` folder,
+so the replacement client needs views over them and no new logic.
+
+### astar-wizard-ios — the setup wizard's iPhone views
+
+The wizard's logic is in AstarCore and is shared with iOS. What is missing is
+the iPhone views: the macOS ones in `apps/macos/Sources/SetupWizard/` rely on
+the menu-bar window, the UCI150 and Bluetooth button steps, and the dongle
+page, none of which an iPhone has. The iPhone version drops those steps, keeps
+callsign, sound, networks and the per-network pages, and shares the same
+Keychain stores and the "never connects, never transmits" rule.

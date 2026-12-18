@@ -435,6 +435,16 @@ the default graph through `astar-asl3`.
 astar-server's admin sign-in (passkeys, security keys, authenticator apps)
 is the opt-in `auth` feature, which the single static release turns on.
 
+**`touchgate`** (`vendor/touchgate`) is the sign-in itself: the crate was
+extracted from astar-server's own `auth` module into its own repository,
+and is vendored back here at a tag (see `vendor/touchgate/VENDORED.md`).
+It is **AGPL-3.0-or-later**, Rob Ludwick's own code. Its "or later" lets it
+be used under AGPL-3.0, so it combines with the rest of astar
+(AGPL-3.0-only) under exactly astar's terms; the vendored files keep their
+own `AGPL-3.0-or-later` headers rather than astar's, which is why `vendor/`
+is exempt from `ci/guard-spdx-headers.sh`. Section 1's App Store permission
+covers it as it covers the rest of Rob's code.
+
 **`webauthn-rs`, `webauthn-rs-core`, `webauthn-rs-proto` and
 `webauthn-attestation-ca`** 0.5 (Kanidm project,
 <https://github.com/kanidm/webauthn-rs>) are **MPL-2.0**. The MPL is a
@@ -457,10 +467,15 @@ Copyright (c) 1998-2025 The OpenSSL Project Authors.
 Licensed under the Apache License, Version 2.0.
 ```
 
-The rest of `auth` is permissive: `totp-rs` (MIT), `qrcodegen` (MIT),
-`sha2`, `getrandom`, `base64`, `uuid` (MIT/Apache-2.0). The tests use
+The rest of `auth` (touchgate's dependencies) is permissive: `totp-rs`
+(MIT), `qrcodegen` (MIT), `sha2`, `getrandom`, `base64`, `uuid`, `ipnet`
+(MIT/Apache-2.0). The tests use
 `webauthn-authenticator-rs` (MPL-2.0) as a software authenticator; it is a
-dev-dependency and in no shipped build.
+dev-dependency and in no shipped build. touchgate's own tests use its
+`soft-authenticator` feature instead, which brings `p256` (MIT/Apache-2.0),
+`ciborium` (Apache-2.0) and `zeroize` (MIT/Apache-2.0); astar never turns
+that feature on, so `p256` and `ciborium` are in no shipped build (`zeroize`
+already is, through other dependencies).
 
 ## 8. GSM 06.10 via `oxideav-gsm` (MIT) — notices and patent reasoning
 

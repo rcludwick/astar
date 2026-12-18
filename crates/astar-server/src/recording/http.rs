@@ -1523,7 +1523,6 @@ mod tests {
 
     #[cfg(feature = "auth")]
     fn public_bind(ctrl: &Arc<NodeController>) -> PublicBind {
-        use crate::auth::store::Role;
         use crate::public::guard::{Guard, Limits};
         use crate::public::http::PublicCtx;
         use crate::public::status::Activity;
@@ -1531,12 +1530,18 @@ mod tests {
         use std::sync::atomic::AtomicBool;
 
         let state = tempfile::tempdir().unwrap();
-        let auth = Arc::new(crate::auth::AuthService::open(
-            crate::auth::AuthSettings::defaults(state.path()),
-        ));
+        let auth = Arc::new(crate::auth::Auth::from(crate::auth::AuthService::open(
+            crate::auth::defaults(state.path()),
+        )));
         ctrl.set_auth(Arc::clone(&auth));
-        let admin = format!("astar_session={}", auth.test_sign_in("A1DM", Role::Admin));
-        let viewer = format!("astar_session={}", auth.test_sign_in("V1EW", Role::Viewer));
+        let admin = format!(
+            "astar_session={}",
+            crate::auth::testing::sign_in(&auth, "A1DM", crate::auth::admin_role())
+        );
+        let viewer = format!(
+            "astar_session={}",
+            crate::auth::testing::sign_in(&auth, "V1EW", crate::auth::viewer_role())
+        );
         let ctx = Arc::new(PublicCtx {
             ctrl: Arc::clone(ctrl),
             hub: None,

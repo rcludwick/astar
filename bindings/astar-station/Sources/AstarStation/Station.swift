@@ -1682,6 +1682,22 @@ public enum PortalAuth: Int32, CaseIterable, Sendable {
     }
 }
 
+/// The networks compiled into the engine (the `ASTAR_NET_*` bits). A build
+/// made without a network's feature leaves its bit out.
+public struct CompiledNetworks: OptionSet, Sendable {
+    public let rawValue: UInt32
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
+    public static let m17 = CompiledNetworks(rawValue: UInt32(ASTAR_NET_M17))
+    /// The D-Star network itself, not a dongle.
+    public static let dstar = CompiledNetworks(rawValue: UInt32(ASTAR_NET_DSTAR))
+    public static let ysf = CompiledNetworks(rawValue: UInt32(ASTAR_NET_YSF))
+    public static let nxdn = CompiledNetworks(rawValue: UInt32(ASTAR_NET_NXDN))
+    public static let dmr = CompiledNetworks(rawValue: UInt32(ASTAR_NET_DMR))
+    public static let p25 = CompiledNetworks(rawValue: UInt32(ASTAR_NET_P25))
+    public static let echolink = CompiledNetworks(rawValue: UInt32(ASTAR_NET_ECHOLINK))
+    public static let all: CompiledNetworks = [.m17, .dstar, .ysf, .nxdn, .dmr, .p25, .echolink]
+}
+
 /// What ``Station/testSignIn(_:)`` found. Raw values are the `IAX_SIGN_IN_*`
 /// constants.
 public enum SignInTestOutcome: Int32, CaseIterable, Sendable {
@@ -1981,6 +1997,21 @@ public final class Station {
     /// NOTE: performs blocking network I/O (HTTPS); call it off any UI thread.
     public func testSignIn(_ mode: PortalAuth) throws -> SignInTestOutcome {
         try outcome(iax_station_test_sign_in(handle, mode.rawValue))
+    }
+
+    /// ``testSignIn(_:)`` with a callsign and password the caller typed, for
+    /// this one call. The engine copies them for the call and stores them
+    /// nowhere: not on the station, not in a snapshot, error or log. Nothing
+    /// is read from the credentials given at init.
+    ///
+    /// A refused or failed sign-in is an outcome. This throws only when nothing
+    /// was tested.
+    ///
+    /// NOTE: performs blocking network I/O (HTTPS); call it off any UI thread.
+    public func testSignIn(
+        _ mode: PortalAuth, user: String, password: String
+    ) throws -> SignInTestOutcome {
+        try outcome(iax_station_test_sign_in_with(handle, mode.rawValue, user, password))
     }
 
     /// Tear down any active call. Idempotent (no-op while idle).
@@ -3183,6 +3214,18 @@ public final class Station {
         }
         if rc < 0 { throw StationError.from(rc, detail: lastErrorDetail()) }
         return P25State(json: String(cString: buf))
+    }
+
+    /// The networks this build of the engine carries, whatever hardware is
+    /// attached. AllStarLink is always present and has no entry.
+    public static var compiledNetworks: CompiledNetworks {
+        CompiledNetworks(rawValue: astar_networks_compiled())
+    }
+
+    /// The same answer as the static ``Station/compiledNetworks``, for code
+    /// that holds a station (or a `StationDriving`) rather than the type.
+    public var compiledNetworks: CompiledNetworks {
+        CompiledNetworks(rawValue: astar_networks_compiled())
     }
 
     /// Whether this build of the engine carries P25 Phase 1 receive. Shipped

@@ -152,11 +152,22 @@ later frame plays at the tick its timestamp puts it on, so a frame up to
 40 ms later than the spurt's first one still makes its tick, and the delay it
 adds is 40–60 ms. A frame that misses its tick anyway is a tick of silence;
 when it then arrives with nothing queued behind it, the schedule slips back
-a tick to play it and the hold deepens by one, to at most four ticks (80 ms),
-and relaxes a tick after a spurt with no late frame. A lost frame is one tick
-of silence in its place, never an invented waveform. Five empty ticks end the
-spurt, and the next frame anchors a new one, so delay never carries from one
-over to the next. Only frames with a sender clock go through it; bare PCM
+as many ticks as the frame is late, so it and everything behind it play, and
+the hold deepens by as much, to at most ten ticks (200 ms, the receive side's
+`max_jitterbuf`). A spurt with no late frame halves how far the hold sits
+above the base. A lost frame is one tick of silence in its place, never an
+invented waveform. Five empty ticks end the spurt, and the next frame anchors
+a new one, so delay never carries from one over to the next. The ended
+spurt's timeline is kept for a second, though: a frame that is late on it is
+the end of a stall, not a new over, and resumes it.
+
+The ceiling was four ticks (80 ms) until nodebench Finding 9. A path that
+stalls 150–265 ms and then delivers what it held in one burst ended the spurt
+after 100 ms, and the burst then started a fresh one whose trim threw away
+all but its newest frames: 180–260 ms of a picture lost at each stall, where
+a stock node's jitter buffer only delayed it. Now a stall costs one silence
+the length of the stall, the hold grows to cover it, and the next stall of
+that size costs nothing. Only frames with a sender clock go through it; bare PCM
 (the local mic, M17, EchoLink, Discord) is read as before. The parrot reads
 its caller without it: it records what the caller sent, and has no listener
 whose timing a cushion would protect.
@@ -174,7 +185,7 @@ Two things outside the queue had to change with it, both found by the rig:
   frame, so the link unkeyed and closed its TX on the over's last 40–60 ms.
   A member that was keyed now counts as talking while the bridge still holds
   audio of its over (`Conference::member_holds_audio`), for at most
-  `KEY_TAIL` (200 ms: the cushion's 140 ms worst-case drain plus one 50 ms
+  `KEY_TAIL` (320 ms: the cushion's 260 ms worst-case drain plus one 50 ms
   pump) after a pump last saw it keyed. The tail only extends a key that was
   really there. A source whose voice passes without `RADIO_KEY` (a plain
   IAX2 client, or an `app_rpt` node in NEWKEY mode, which keys by voice and

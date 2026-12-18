@@ -84,30 +84,8 @@
         /// directory does not list at all — never disappears from the UI that
         /// wrote it).
         private var passwordSystems: [DmrPasswordView.SystemChoice] {
-            var seen = Set<String>()
-            var out: [DmrPasswordView.SystemChoice] = []
-            for group in DmrSystemCatalog.grouped(
-                reflectors.entries, consented: session.brandmeisterConsent)
-            {
-                for system in group.systems where seen.insert(system.slug).inserted {
-                    out.append(
-                        DmrPasswordView.SystemChoice(
-                            slug: system.slug,
-                            name: DmrSystemCatalog.label(forSlug: system.slug),
-                            group: group.title))
-                }
-            }
-            // TGIF is astar's first and recommended target and is in nobody's
-            // directory — no row's `system` contains it — so it is offered by
-            // name rather than left unreachable.
-            if seen.insert(DmrPasswordView.tgifSlug).inserted {
-                out.append(
-                    DmrPasswordView.SystemChoice(
-                        slug: DmrPasswordView.tgifSlug,
-                        name: DmrSystemCatalog.label(forSlug: DmrPasswordView.tgifSlug),
-                        group: DmrFamily.tgif.displayName))
-            }
-            return out
+            DmrPage.choices(entries: reflectors.entries, consented: session.brandmeisterConsent)
+                .map { DmrPasswordView.SystemChoice(slug: $0.slug, name: $0.name, group: $0.group) }
         }
     }
 
@@ -138,7 +116,7 @@
         /// TGIF's directory slug. The network publishes talkgroups to DVRef but
         /// no servers, so it never appears in a directory row — and it is still
         /// the network astar recommends first.
-        static let tgifSlug = "tgif"
+        static let tgifSlug = DmrPage.tgifSlug
 
         @Environment(CallSession.self) private var session
         @Environment(ReflectorDirectory.self) private var reflectors
@@ -289,7 +267,9 @@
             let secret = password
             guard !secret.isEmpty else { return false }
             do {
-                try store.save(secret, system: system)
+                try AccountSaving.saveDMR(
+                    radioID: nil, system: system, password: secret,
+                    session: session, store: store)
                 saved.insert(system)
                 message = "Saved ✓"
                 AccessibilityAnnouncer.post("DMR password saved for \(system)", priority: .medium)

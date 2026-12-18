@@ -39,6 +39,26 @@ public enum FirstRunPresentation {
     public static func raisesWindowAtLaunch(hasCredentials: Bool, hasShownWelcome: Bool) -> Bool {
         !hasCredentials && !hasShownWelcome
     }
+
+    /// What the launch raises, if anything.
+    public enum LaunchWindow: Equatable, Sendable {
+        case none
+        /// The window, opened on the setup wizard.
+        case setupWizard
+    }
+
+    /// The first launch with no account opens the setup wizard, once. Someone
+    /// who already saw the old first-run Settings page is not interrupted:
+    /// they can open the wizard from Settings. A wizard already finished is
+    /// not offered again by itself.
+    public static func launchWindow(
+        hasCredentials: Bool, hasShownWelcome: Bool, wizardFinished: Bool
+    ) -> LaunchWindow {
+        guard !wizardFinished,
+            raisesWindowAtLaunch(hasCredentials: hasCredentials, hasShownWelcome: hasShownWelcome)
+        else { return .none }
+        return .setupWizard
+    }
 }
 
 /// Remembers whether the first-run window has been shown, so it happens once.

@@ -1,0 +1,57 @@
+[package]
+name = "touchgate"
+version = "0.1.5"
+edition = "2024"
+rust-version = "1.89"
+authors = ["Rob Ludwick <rcludw@gmail.com>"]
+license = "AGPL-3.0-or-later"
+publish = false
+
+[features]
+# Build OpenSSL (which webauthn-rs links) from source, so a static musl
+# build needs no system library. Off by default; astar's release turns it on.
+vendored-openssl = ["dep:openssl"]
+# A synchronous software authenticator (ES256, "none" attestation) for an
+# app's tests: `touchgate::soft_authenticator`. No tokio.
+soft-authenticator = ["dep:p256", "dep:ciborium", "dep:zeroize"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+# WebAuthn ceremonies (no attestation CA lists, so no default features;
+# `conditional-ui` is the discoverable sign-in), TOTP (RFC 6238; its `qr`
+# feature is not used, it pulls `image`), QR matrices drawn by the page,
+# hashing, randomness and Base64url tokens. The versions match astar's.
+webauthn-rs = { version = "0.5", default-features = false, features = ["conditional-ui"] }
+openssl = { version = "0.10", features = ["vendored"], optional = true }
+totp-rs = { version = "6", features = ["otpauth"] }
+qrcodegen = "1.8"
+sha2 = "0.11"
+getrandom = "0.4"
+base64 = "0.23"
+ipnet = "2"
+# The soft authenticator's keys and CBOR (the `soft-authenticator` feature).
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"], optional = true }
+ciborium = { version = "0.2", optional = true }
+zeroize = { version = "1", optional = true }
+tracing = "0.1"
+
+[dev-dependencies]
+tempfile = "3"
+# tests_secrets captures every log line the flows write.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+# The crate's own software authenticator for the end-to-end tests: a
+# passkey with user verification and a security key without. No hardware,
+# and no tokio anywhere in the tree, dev-dependencies included.
+touchgate = { path = ".", features = ["soft-authenticator"] }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+unused_must_use = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"

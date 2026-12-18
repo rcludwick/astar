@@ -590,7 +590,7 @@ The fix is a jitter cushion on each member's input
 `docs/design/rx-jitter-buffer.md`). Frames that carry the sender's clock are
 held two ticks (40 ms) and played one per tick by their timestamps; a lost
 frame is one tick of silence in its place; a late one slips the schedule
-once and deepens the hold, to at most 80 ms; each talk spurt lines up
+once and deepens the hold, to at most 80 ms (200 ms since finding 9's fix); each talk spurt lines up
 afresh on its own first frame. Loopback test:
 `conference::tests::bridge_output_has_no_stall_repeat_or_gap_under_arrival_jitter`
 (frames 3–15 ms late, two pairs arriving together, one lost; it failed
@@ -1214,7 +1214,7 @@ tick, and frames reached the node at most 27 ms late.
 - On `harsh`, Robot 36 and PD120 passed slowrx with little to spare (11.18
   of 11.5, 12.65 of 12.9), with 46 and 110 rows repaired.
 
-### Finding 9: astar-server's bridge turns late audio into silence
+### Finding 9: astar-server's bridge turns late audio into silence (fixed)
 
 **`harsh` passes `sstv_station_to_node` (slowrx 12 of 12, 5.45–7.14) and
 fails here in 3 of 6 runs (16.79, 17.81, 15.12; the others 9.5–9.8).** By the
@@ -1266,12 +1266,51 @@ A 150–265 ms stall followed by a burst does all of those: silence for the
 stall, then a fresh anchor and dropped frames. That matches the silences of
 180–260 ms followed by offsets of ±20–60 ms.
 
-Not fixed here (fixing the bridge is outside this task). The artifacts for
-the failed cells are local, not in git:
+The artifacts for the failed cells are local, not in git:
 `.nodebench/20261120T080040Z/sstv_station_via_server/` (`harsh-Robot-36.wav`,
 `.to-server.wav`, `.to-node.wav`, `.frames.txt`) and
 `.nodebench/20261120T073921Z/sstv_station_via_server/` (the first failure,
 without the hop WAVs).
+
+**Fixed on `work/bridge-late` (2026-12-15, commit f81a7f0d).** The cushion
+was the cause. It now treats a stall followed by a burst as late audio,
+not as a new talk spurt:
+
+- A late frame with nothing queued behind it moves the playout schedule
+  back by as much as it is late, up to 200 ms (the same ceiling as the
+  receive jitter buffer's `max_jitterbuf`), and the hold grows by the same
+  amount (`MAX_HOLD_TICKS` is now 10).
+- A spurt that has just ended keeps its timeline for a second, so a late
+  frame on it carries on the same spurt instead of starting a fresh one
+  that trims away everything but the newest frames.
+- A spurt with no late frames halves the extra hold again.
+- The cushion can now take up to 260 ms to drain, so the link's key tail
+  grows to 320 ms.
+
+Four runs on 2026-12-15, each started with the Mac's 1-minute load below 12
+(`.nodebench/20261216T034012Z`, `034541Z`, `034910Z`, `035255Z`):
+
+| Cell | Input to astar-server, missing | Hop to the node, missing | Pictures |
+|---|---|---|---|
+| `harsh`, before the fix | 24–25 | 66–67 | slowrx failed 3 runs in 6 |
+| `harsh`, with the fix | 25–27 | 23–24 | every decoder passed, 4 runs in 4 |
+| `net-1118`, with the fix | 4–6 | 0 | every decoder passed, 4 runs in 4 |
+
+The hop now loses no audio of its own: it is missing fewer timestamps than
+its input, because the relay's single dropped frames are covered.
+
+**What it does not cover: stalls of the Mac itself.** In two of those runs
+(and in two earlier runs while another agent's `just ci` held the load
+average at 72–78), the `clean` cell, which has no jitter at all, reached
+astar-server up to 401–639 ms late with nothing missing. The containers had
+been starved of CPU. A stall that long is past the 200 ms ceiling, and the
+hop then went on losing audio well after it (141 and 386 timestamps
+missing), so that cell's picture failed. Real network paths do not deliver
+audio 0.6 s late in one piece, so this is a bench limit more than a bridge
+bug, but the slow recovery after the stall is tracked as backlog
+`astar-server-bridge-host-stall`. Run the scenario on a quiet Mac. In the
+other two quiet runs `clean` passed (one outside-decoder miss, 47.84
+against 43.1, after the node itself dropped 10 ms and made up 20 ms).
 
 ## Safety
 

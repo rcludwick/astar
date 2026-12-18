@@ -234,6 +234,18 @@
             return setup
         }
 
+        /// Carry out a Sound step plan: save the config it makes or updates,
+        /// make it the launch config when the plan says so, and apply it.
+        /// Nothing is saved for a plan that keeps the person's own config.
+        func apply(plan: SoundApplyPlan) {
+            if let config = plan.upsert {
+                store.save(config)
+                refresh()
+            }
+            if plan.makeLaunch { setDefault(plan.select) }
+            apply(id: plan.select)
+        }
+
         /// Set (or clear, passing nil) the launch-default config. Persisted.
         func setDefault(_ id: String?) {
             defaultID = id

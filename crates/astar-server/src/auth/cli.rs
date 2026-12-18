@@ -18,6 +18,10 @@
 //! counts. When it is not running, the CLI writes `auth.json` itself under
 //! the store lock. Console access is already root-equivalent on a node, so
 //! this is no new door: it is the way in when every credential is lost.
+//!
+//! The server's side of `/auth/cli/*` is touchgate's (`routes::cli_route`);
+//! the parsing, `node.toml`, the loopback call and the offline write are
+//! astar's, here.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -25,29 +29,19 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use serde::Deserialize;
 use serde_json::{Value, json};
+use touchgate::flows::{default_lifetime, invite_record, valid_name};
 
 use crate::config::NodeFileConfig;
-use crate::http::HttpResponse;
 
-use super::flows::{body, default_lifetime, invite_record, valid_name};
-use super::ok_json;
-use super::service::{AuthService, Refusal, Req, Surface};
+pub use super::admin::CliTarget;
+use super::admin::resolve;
 use super::session;
-use super::store::{self, AuditEntry, InviteTarget, Loaded, Role};
+use super::store::{self, AuditEntry, Loaded};
 
 /// Where `node.toml` is looked for when `--config` is not given: the
 /// container's path, then the systemd unit's.
 pub const DEFAULT_CONFIGS: &[&str] = &["/etc/iaxnode/node.toml", "/etc/astar/node.toml"];
-
-/// Who an invite from the console is for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CliTarget {
-    Role(Role),
-    /// Re-enrol the named user.
-    User(String),
-}
 
 /// A parsed `admin` command.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,9 +120,11 @@ pub fn parse(args: &[String]) -> Result<(Command, Option<PathBuf>), String> {
         "invite" => {
             let target = match (role.as_deref(), user) {
                 (None, Some(u)) => CliTarget::User(u),
-                (Some(r), None) => {
-                    CliTarget::Role(Role::parse(r).ok_or("admin: --role is admin or viewer")?)
-                }
+                (Some(r), None) => CliTarget::Role(
+                    super::roles()
+                        .parse(r)
+                        .ok_or("admin: --role is admin or viewer")?,
+                ),
                 (Some(_), Some(_)) => return Err("admin: give --role or --user, not both".into()),
                 (None, None) => {
                     return Err(
@@ -343,7 +339,7 @@ pub fn invite_offline(
     let mut d = load_for_cli(dir)?;
     let target = resolve(&d, target).map_err(|r| r.message)?;
     let now = now();
-    let lifetime = lifetime.unwrap_or_else(|| default_lifetime(&target));
+    let lifetime = lifetime.unwrap_or_else(|| default_lifetime(&target, super::ADMIN));
     d.invites.push(invite_record(
         hash.to_string(),
         target,
@@ -363,18 +359,6 @@ pub fn invite_offline(
         since: None,
     });
     store::write_locked(dir, &d)
-}
-
-fn resolve(d: &store::AuthData, target: &CliTarget) -> Result<InviteTarget, Refusal> {
-    Ok(match target {
-        CliTarget::Role(role) => InviteTarget::NewUser { role: *role },
-        CliTarget::User(name) => InviteTarget::User {
-            user_id: d
-                .user_by_name(name)
-                .ok_or_else(|| Refusal::new(404, "unknown_user", format!("no user named {name}")))?
-                .id,
-        },
-    })
 }
 
 /// `admin users`: from the file, which every change is written to at once.
@@ -441,133 +425,10 @@ pub fn revoke_sessions(node: &Node, user: &str) -> Result<usize, String> {
     }
 }
 
-// ---- the server's side ----------------------------------------------------------
-
-/// The CLI's way in: a loopback peer on the control port, with no proxy
-/// header, whatever `loopback_login` says (it is the recovery path). Absent
-/// everywhere else, as a 404.
-fn from_the_console(req: &Req<'_>) -> Result<(), Refusal> {
-    if req.surface == Surface::Control
-        && crate::access::is_trusted_loopback_peer(req.peer, req.forwarded)
-    {
-        Ok(())
-    } else {
-        Err(Refusal::new(404, "not_found", "not found"))
-    }
-}
-
-#[derive(Deserialize)]
-struct CliInvite {
-    hash: String,
-    #[serde(default)]
-    role: Option<String>,
-    #[serde(default)]
-    user: Option<String>,
-    #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
-    lifetime: Option<u64>,
-}
-
-/// `POST /auth/cli/invite` and `POST /auth/cli/revoke-sessions`.
-///
-/// # Errors
-/// 404 off the console; the refusal otherwise.
-pub fn server_route(svc: &AuthService, req: &Req<'_>) -> Result<HttpResponse, Refusal> {
-    from_the_console(req)?;
-    match req.path {
-        "/auth/cli/invite" => cli_invite(svc, req),
-        "/auth/cli/revoke-sessions" => cli_revoke(svc, req),
-        _ => Err(Refusal::new(404, "not_found", "not found")),
-    }
-}
-
-fn cli_invite(svc: &AuthService, req: &Req<'_>) -> Result<HttpResponse, Refusal> {
-    let b: CliInvite = body(req)?;
-    let bad = |m: &str| Refusal::new(400, "bad_request", m.to_string());
-    if b.hash.len() != 64 || !b.hash.bytes().all(|c| c.is_ascii_hexdigit()) {
-        return Err(bad("hash is a hex SHA-256"));
-    }
-    let target = match (b.role.as_deref(), b.user) {
-        (Some(r), None) => {
-            CliTarget::Role(Role::parse(r).ok_or_else(|| bad("role is admin or viewer"))?)
-        }
-        (None, Some(u)) => CliTarget::User(u),
-        _ => return Err(bad("role or user")),
-    };
-    if let Some(n) = &b.name
-        && !valid_name(n)
-    {
-        return Err(bad("bad name"));
-    }
-    let now = svc.now();
-    let ip = req.ip();
-    let expires = svc.mutate(|d| {
-        let target = resolve(d, &target)?;
-        let lifetime = b.lifetime.unwrap_or_else(|| default_lifetime(&target));
-        let inv = invite_record(
-            b.hash.to_ascii_lowercase(),
-            target,
-            b.name.clone(),
-            "console",
-            store::CONSOLE_CREATOR,
-            now,
-            lifetime,
-        );
-        let expires = inv.expires;
-        d.invites.push(inv);
-        d.audit(AuditEntry {
-            at: now,
-            event: "invite_create".into(),
-            user: Some("console".into()),
-            detail: "from the command line".into(),
-            ip,
-            times: 0,
-            since: None,
-        });
-        Ok(expires)
-    })?;
-    Ok(ok_json(&json!({ "ok": true, "expires": expires })))
-}
-
-#[derive(Deserialize)]
-struct CliRevoke {
-    user: String,
-}
-
-fn cli_revoke(svc: &AuthService, req: &Req<'_>) -> Result<HttpResponse, Refusal> {
-    let b: CliRevoke = body(req)?;
-    let now = svc.now();
-    let ip = req.ip();
-    let n = svc.mutate(|d| {
-        let id = d
-            .user_by_name(&b.user)
-            .ok_or_else(|| Refusal::new(404, "unknown_user", format!("no user named {}", b.user)))?
-            .id;
-        let before = d.sessions.len();
-        d.sessions.retain(|s| s.user_id != id);
-        let n = before - d.sessions.len();
-        let invites = d.withdraw_invites_by(id, false);
-        d.audit(AuditEntry {
-            at: now,
-            event: "session_revoke".into(),
-            user: Some("console".into()),
-            detail: format!(
-                "{}: everywhere ({n}), {invites} pending invite(s) withdrawn",
-                b.user
-            ),
-            ip,
-            times: 0,
-            since: None,
-        });
-        Ok(n)
-    })?;
-    Ok(ok_json(&json!({ "ok": true, "revoked": n })))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::{AuthService, Listener, Req, admin_role, viewer_role};
     use std::sync::Arc;
 
     fn args(s: &str) -> Vec<String> {
@@ -583,7 +444,7 @@ mod tests {
         assert_eq!(
             c,
             Command::Invite {
-                target: CliTarget::Role(Role::Admin),
+                target: CliTarget::Role(admin_role()),
                 name: Some("W1ABC".into()),
                 lifetime: Some(7200)
             }
@@ -639,7 +500,7 @@ mod tests {
         let node = node(&cfg).unwrap();
         let (link, hint) = invite(
             &node,
-            &CliTarget::Role(Role::Admin),
+            &CliTarget::Role(admin_role()),
             Some("W1ABC".into()),
             None,
         )
@@ -682,7 +543,7 @@ mod tests {
         let cfg = write_node(dir.path(), &format!("127.0.0.1:{port}"), "");
         let (link, note) = invite(
             &node(&cfg).unwrap(),
-            &CliTarget::Role(Role::Viewer),
+            &CliTarget::Role(viewer_role()),
             None,
             None,
         )
@@ -701,8 +562,8 @@ mod tests {
     fn a_running_server_gets_only_the_hash() {
         let dir = tempfile::tempdir().unwrap();
         let state = dir.path().join("state");
-        let svc = Arc::new(AuthService::open(super::super::AuthSettings::defaults(
-            &state,
+        let svc = Arc::new(crate::auth::Auth::from(AuthService::open(
+            crate::auth::defaults(&state),
         )));
         let station = astar_station::Station::with_backend_factory(
             astar_station::StationConfig::default(),
@@ -720,7 +581,7 @@ mod tests {
             control_bind: bind,
             public_origin: None,
         };
-        let (link, _) = invite(&node, &CliTarget::Role(Role::Admin), None, None).unwrap();
+        let (link, _) = invite(&node, &CliTarget::Role(admin_role()), None, None).unwrap();
         let token = link.split_once('#').unwrap().1.to_string();
         let hashes: Vec<String> = svc.read(|d| d.invites.iter().map(|i| i.hash.clone()).collect());
         assert_eq!(
@@ -729,7 +590,7 @@ mod tests {
             "the server holds it, hashed"
         );
         // Revoking sessions also goes through the server.
-        svc.test_sign_in("W1ABC", Role::Admin);
+        crate::auth::testing::sign_in(&svc, "W1ABC", admin_role());
         assert_eq!(revoke_sessions(&node, "W1ABC").unwrap(), 1);
         assert!(revoke_sessions(&node, "NOBODY").is_err());
         server.stop();
@@ -738,41 +599,12 @@ mod tests {
     #[test]
     fn the_cli_route_is_only_for_a_loopback_peer_on_the_control_port() {
         let dir = tempfile::tempdir().unwrap();
-        let svc = AuthService::open(super::super::AuthSettings::defaults(dir.path()));
+        let svc = AuthService::open(crate::auth::defaults(dir.path()));
         let body = json!({ "hash": "a".repeat(64), "role": "admin" }).to_string();
-        let req = |surface: Surface, peer: &str, forwarded: bool| {
-            let r = Req {
-                method: "POST",
-                path: "/auth/cli/invite",
-                query: "",
-                body: body.as_bytes(),
-                host: Some("localhost"),
-                origin: None,
-                content_type: Some("application/json"),
-                sec_fetch_site: None,
-                cookie: None,
-                user_agent: None,
-                peer: Some(peer.parse().unwrap()),
-                forwarded,
-                surface,
-                tls: false,
-            };
-            super::super::handle(&svc, &r).unwrap().status
-        };
-        assert_eq!(req(Surface::Public, "127.0.0.1:1", false), 404);
-        assert_eq!(req(Surface::Control, "192.168.1.2:1", false), 404);
-        assert_eq!(req(Surface::Control, "127.0.0.1:1", true), 404);
-        assert_eq!(req(Surface::Control, "127.0.0.1:1", false), 200);
-        // And it still works with loopback_login on: it is the recovery path.
-        let strict = AuthService::open({
-            let mut s = super::super::AuthSettings::defaults(dir.path());
-            s.loopback_login = true;
-            s
-        });
-        let r = Req {
+        let mk = |listener: Listener, peer: &str, forwarded: bool| Req {
             method: "POST",
             path: "/auth/cli/invite",
-            query: "",
+            query: None,
             body: body.as_bytes(),
             host: Some("localhost"),
             origin: None,
@@ -780,11 +612,33 @@ mod tests {
             sec_fetch_site: None,
             cookie: None,
             user_agent: None,
-            peer: Some("127.0.0.1:1".parse().unwrap()),
-            forwarded: false,
-            surface: Surface::Control,
+            peer: Some(peer.parse().unwrap()),
+            forwarded_for: forwarded.then_some("198.51.100.7"),
+            forwarded_proto: None,
+            forwarded: None,
+            listener,
             tls: false,
         };
-        assert_eq!(super::super::handle(&strict, &r).unwrap().status, 200);
+        let status = |svc: &AuthService, r: Req<'_>| crate::auth::handle(svc, &r).unwrap().status;
+        assert_eq!(
+            status(&svc, mk(Listener::Public, "127.0.0.1:1", false)),
+            404
+        );
+        assert_eq!(
+            status(&svc, mk(Listener::Local, "192.168.1.2:1", false)),
+            404
+        );
+        assert_eq!(status(&svc, mk(Listener::Local, "127.0.0.1:1", true)), 404);
+        assert_eq!(status(&svc, mk(Listener::Local, "127.0.0.1:1", false)), 200);
+        // And it still works with loopback_login on: it is the recovery path.
+        let strict = AuthService::open({
+            let mut s = crate::auth::defaults(dir.path());
+            s.local_peer_login = true;
+            s
+        });
+        assert_eq!(
+            status(&strict, mk(Listener::Local, "127.0.0.1:1", false)),
+            200
+        );
     }
 }

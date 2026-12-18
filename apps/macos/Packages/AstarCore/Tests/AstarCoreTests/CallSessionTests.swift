@@ -208,6 +208,17 @@ final class FakeStation: StationDriving {
         return signInOutcome
     }
 
+    /// Every typed-credential test: mode and user (the password is not kept).
+    private(set) var typedSignInTests: [(mode: PortalAuth, user: String)] = []
+    func testSignIn(_ mode: PortalAuth, user: String, password: String) throws
+        -> SignInTestOutcome
+    {
+        typedSignInTests.append((mode, user))
+        if let signInTestError { throw signInTestError }
+        return signInOutcome
+    }
+    var compiledNetworks: CompiledNetworks = .all
+
     func listInputs() throws -> [String] { inputsToReturn }
     func listOutputs() throws -> [String] { outputsToReturn }
     func setDevices(input: String?, output: String?) throws {
@@ -782,6 +793,10 @@ private struct ThrowingStation: StationDriving {
     func cancelDTMF() throws { throw Boom() }
     func setSpectrumDecay(dbPerSecond: Float) throws { throw Boom() }
     func testSignIn(_ mode: PortalAuth) throws -> SignInTestOutcome { throw Boom() }
+    func testSignIn(_ mode: PortalAuth, user: String, password: String) throws
+        -> SignInTestOutcome
+    { throw Boom() }
+    var compiledNetworks: CompiledNetworks { .all }
     func testDMRLogin(
         system: String, host: String, port: UInt16, radioID: UInt32, password: String
     ) throws -> DMRLoginOutcome { throw Boom() }

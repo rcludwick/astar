@@ -186,11 +186,9 @@ struct CredentialsView: View {
             advancedSection
         }
         .onAppear(perform: loadExisting)
-        // The callsign lives in another view on this same pane, so editing it
-        // there has to reach the Keychain copy here — otherwise a saved account
-        // keeps signing in under the old one for as long as nobody retypes a
-        // password. `scheduleSave` debounces, so this is not per-keystroke.
-        .onChange(of: session.operatorCallsign) { _ in scheduleSave() }
+        // A callsign change reaches the saved account in `CallSession`, with
+        // or without this pane on screen. Here it only clears what a test found.
+        .onChange(of: session.operatorCallsign) { _ in tests.inputsChanged() }
         .onChange(of: accountPassword) { _ in scheduleSave() }
         // Don't keep the secret in memory once you leave the panel; it's already
         // in the Keychain. Re-entry is required to change it again (we never
@@ -293,30 +291,25 @@ struct CredentialsView: View {
     /// to save or the Keychain refused it.
     @discardableResult
     private func persist() -> Bool {
-        // An empty box means "unchanged", not "blank" — the password is never
-        // pre-filled, so it is read back out of the Keychain and written
-        // straight in again. It reaches no view state on the way through.
-        let password = accountPassword.isEmpty ? (store.load()?.portalPass ?? "") : accountPassword
-        guard !password.isEmpty else {
-            // Only a saved account gets here with an empty box, so the
-            // Keychain no longer gives its password back.
-            message = "Couldn’t read the saved password. Enter it again."
-            announce("Couldn’t read the saved password. Enter it again.")
-            return false
-        }
-        let creds = Credentials(portalUser: loginCallsign, portalPass: password)
+        // An empty box means "unchanged", not "blank": the password is never
+        // pre-filled, so `AccountSaving` keeps the saved one.
         do {
-            try store.save(creds)
-            // Rebuilding the station re-applies construction-time knobs — read
-            // the persisted audio settings so devices + gains survive a
-            // credential save (the codec policy is always prefer_slin16).
-            let (station, hasCredentials) = CallSession.makeStation(
-                credentials: creds, audio: UserDefaultsAudioSettingsStore().load())
-            session.reconfigure(station: station, hasCredentials: hasCredentials)
+            let wrote = try AccountSaving.saveAllStar(
+                password: accountPassword, callsign: loginCallsign, store: store)
+            if wrote || !saved {
+                // Rebuilding the station re-applies construction-time knobs —
+                // read the persisted audio settings so devices + gains survive
+                // a credential save (the codec policy is always prefer_slin16).
+                session.applyAllStarAccount(store.load())
+            }
             saved = true
             message = "Saved ✓"
             announce("Saved")
             return true
+        } catch AccountSaving.SaveError.noPassword {
+            message = "Couldn’t read the saved password. Enter it again."
+            announce("Couldn’t read the saved password. Enter it again.")
+            return false
         } catch {
             message = "Couldn’t save to the Keychain."
             announce("Couldn’t save to the Keychain.")
@@ -360,9 +353,7 @@ struct CredentialsView: View {
 
     private func clear() {
         try? store.clear()
-        let (station, hasCredentials) = CallSession.makeStation(
-            credentials: nil, audio: UserDefaultsAudioSettingsStore().load())
-        session.reconfigure(station: station, hasCredentials: hasCredentials)
+        session.applyAllStarAccount(nil)
         // Not `operatorCallsign`: that is who you are, not an account detail,
         // and clearing an AllStarLink account must not take your M17 and
         // D-Star identity with it.

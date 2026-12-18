@@ -4,7 +4,7 @@ icon: lucide/rocket
 
 # First run: from download to your first contact
 
-This guide covers the steps from downloading `astar.dmg` to hearing a repeater and transmitting back. Setup takes about ten minutes, mostly for configuring audio levels.
+This guide covers the steps from downloading `astar.dmg` to hearing a repeater and transmitting back. A **setup wizard** asks for what astar needs one step at a time. It opens by itself the first time you launch astar with no AllStarLink account saved, and you can open it any time from Settings. The first section below describes it. The numbered sections after that explain the same settings in full, for when you want the detail or prefer to set things by hand. Setup takes about ten minutes, mostly for configuring audio levels.
 
 !!! danger "You must be a licensed amateur"
 
@@ -23,13 +23,43 @@ This guide covers the steps from downloading `astar.dmg` to hearing a repeater a
 
 Download **astar.dmg** from the [releases page](https://github.com/rcludwick/astar/releases/latest), open it, and drag `astar.app` to Applications. The app is signed and notarized, so it opens with a standard double-click without a Gatekeeper override.
 
-On first launch, astar requests **microphone access**. Allow it; without microphone permission, the input reads digital silence and you will transmit dead air. If you dismissed the prompt, enable it in *System Settings → Privacy & Security → Microphone*.
+The setup wizard's Sound step explains why astar needs **microphone access** and asks from its own button, so macOS's prompt never comes as a surprise. Allow it; without microphone permission, the input reads digital silence and you will transmit dead air. If you dismissed the prompt, enable it in *System Settings → Privacy & Security → Microphone*.
 
-Click the **rainbow asterisk** in the menu bar to open the client popover.
+Click the **rainbow asterisk** in the menu bar to open the client popover. On a first launch with no AllStarLink account saved, it opens on the setup wizard.
+
+## The setup wizard
+
+The wizard is a narrow pane inside astar's own window. It shows one question at a time, with **Back**, **Skip** and **Continue** along the bottom. **Continue** saves what is on the page and moves on. **Skip** moves on without saving that page, so every step can be left for later. Return does Continue, ⌘[ does Back, and Escape leaves the wizard. Whatever you have saved stays saved when you leave.
+
+!!! note "The wizard never connects and never transmits"
+
+    Setup does not dial any node, join any network or key your transmitter. The only traffic it sends is from a **Test** button, and only when you click it. Passwords you type go to the macOS Keychain and nowhere else: they are not kept in preferences, not written to logs, and not included when you export your settings.
+
+The steps run in this order.
+
+1. **Callsign.** Type your callsign. You need an amateur radio licence to transmit, but listening needs none, so you can skip this step. Each network that needs a callsign says so on its own page.
+2. **Sound.** Choose what you listen and talk with: this Mac's own speakers and microphone, a headset, or a USB radio interface such as the AllScan UCI150. Pick the microphone and speaker, then speak and check that the level bar moves. **Play a sound** plays a short test tone on the speakers you chose. It is refused while a call is up, and for a USB radio interface, whose speaker output goes to the radio and could send the tone on the air. The step also asks macOS for microphone access if you have not given it.
+3. **Push-to-talk.** Choose how you key up. With a USB radio interface the button on the microphone or the interface does it, and nothing opens on this step: the interface's serial line opens when the Sound step's **Continue** saves it, and only after you press **This is my UCI150** there. A Bluetooth button such as the Inrico B02PTT is set up here too, and Bluetooth is not asked about until you choose one. Some buttons need macOS's **Input Monitoring** permission; the step explains why before it asks. No call is up during setup, so pressing the button here only checks that astar sees it. To talk hands-free, turn on VOX later in Quick settings (see [Choose how you key up](#4-choose-how-you-key-up)).
+4. **Networks.** A list of the networks this build of astar offers, each with one line on what it needs. Tick the ones you want. DMR, System Fusion and NXDN are listen-only, and P25 is marked in testing. A network that already has saved settings shows a **Set up** badge, and unticking it keeps what is saved.
+5. **One page per network you ticked.** These ask for what that network needs:
+    * **AllStarLink**: your account (see [Enter your AllStarLink account](#2-enter-your-allstarlink-account)), with a Test button for each of the two sign-ins. With nothing typed, Test uses the saved account.
+    * **EchoLink**: your callsign and password. EchoLink sends the password unencrypted, and the page warns you of that. It has no Test button.
+    * **DMR**: your network, radio ID and password. A saved password shows as **Saved in the Keychain**, with **Change** if you want a new one.
+    * **D-Star** and **NXDN** have their own short pages. If you have no vocoder dongle, D-Star starts on the software vocoder.
+6. **The dongle page.** When a network you ticked can use a vocoder dongle, such as a ThumbDV, you can add one here. The page lists the dongles astar already trusts and offers **Add a Dongle…** (**Add Another…** once one is trusted). astar never opens or probes a dongle by itself, and the wizard cannot remove one.
+7. **Ready.** A summary with one line per network. A network you set up says what was saved, for example "Signs in as N0CALL." or "Software vocoder, on this Mac." A step you skipped says so, with a **Change** link that takes you back to it. Nothing on this page connects either. **Start using astar** closes setup and shows the dial card.
+
+If you start a call while the wizard is open, it closes to the dial card, where the meters and the push-to-talk controls are.
+
+### Running the wizard again
+
+Open **Settings** (the gear in the lower-left corner of the popover) and press **Set up astar…** at the top. The wizard starts from its first step, and each page shows what you already saved. The button is off while a call or a dial is up, so hang up first. Running it again changes only the pages you press **Continue** on. Quitting part-way keeps everything you already saved, but the wizard does not resume: it opens by itself only once, so run it again from Settings, and it starts at the first step.
+
+The rest of this page explains each setting the wizard sets, and the ones it leaves alone.
 
 ## 2. Enter your AllStarLink account
 
-Settings opens automatically on first launch. You can also open it from the gear icon in the lower-left corner of the popover.
+The wizard's AllStarLink page asks only for your password: it already has your callsign from step 1, and no node number is needed. You can also open Settings at any time from the gear icon in the lower-left corner of the popover.
 
 At the **top** of the Settings page, fill in the *AllStarLink account* section:
 

@@ -40,6 +40,7 @@ pub const ADMIN_ROUTES: &[(&str, &str)] = &[
     ("GET", "/style.css"),
     ("GET", "/auth.js"),
     ("GET", "/auth.css"),
+    ("GET", "/passkey.js"),
     ("GET", "/favicon.ico"),
     ("GET", "/status"),
     ("GET", "/events"),
@@ -115,7 +116,9 @@ pub fn route_class(method: &str, path: &str) -> Option<RouteClass> {
         return None;
     }
     Some(match (method, path) {
-        ("GET", "/style.css" | "/auth.js" | "/auth.css" | "/favicon.ico") => RouteClass::Public,
+        ("GET", "/style.css" | "/auth.js" | "/auth.css" | "/passkey.js" | "/favicon.ico") => {
+            RouteClass::Public
+        }
         (
             "POST",
             "/secrets" | "/settings" | "/settings/credential" | "/settings/restart" | "/shutdown",
@@ -128,10 +131,13 @@ pub fn route_class(method: &str, path: &str) -> Option<RouteClass> {
 /// user is `Admin`, any other user `Viewer`, and nobody `Anonymous`.
 #[cfg(feature = "auth")]
 #[must_use]
-pub fn nets_access(principal: Option<&crate::auth::Principal>) -> astar_netarchive::Access {
+pub fn nets_access(
+    svc: &crate::auth::AuthService,
+    principal: Option<&crate::auth::Principal>,
+) -> astar_netarchive::Access {
     use astar_netarchive::Access;
     match principal {
-        Some(p) if p.is_admin() => Access::Admin,
+        Some(p) if crate::auth::is_admin(svc, p) => Access::Admin,
         Some(_) => Access::Viewer,
         None => Access::Anonymous,
     }

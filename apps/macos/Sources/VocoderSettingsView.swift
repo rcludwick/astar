@@ -360,11 +360,13 @@
 
     /// One trusted stick: connected dot, model, serial, where it is or when it
     /// was last seen, and Remove.
-    private struct TrustedVocoderRow: View {
+    struct TrustedVocoderRow: View {
         let stick: TrustedVocoder
         let connected: Bool
         let port: String?
-        let remove: () -> Void
+        /// Remove, or `nil` where removing is not offered (the setup
+        /// wizard, which removes nothing).
+        let remove: (() -> Void)?
 
         var body: some View {
             HStack(alignment: .center, spacing: 10) {
@@ -393,12 +395,14 @@
                         .truncationMode(.middle)
                 }
                 Spacer(minLength: 8)
-                Button(role: .destructive, action: remove) {
-                    Image(systemName: "trash").foregroundStyle(.red)
+                if let remove {
+                    Button(role: .destructive, action: remove) {
+                        Image(systemName: "trash").foregroundStyle(.red)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Remove this vocoder. astar will no longer open it.")
+                    .accessibilityLabel("Remove \(stick.model ?? "vocoder") \(stick.serial)")
                 }
-                .buttonStyle(.borderless)
-                .help("Remove this vocoder. astar will no longer open it.")
-                .accessibilityLabel("Remove \(stick.model ?? "vocoder") \(stick.serial)")
             }
             .padding(8)
             .background(
@@ -406,7 +410,7 @@
                 in: RoundedRectangle(cornerRadius: 8, style: .continuous)
             )
             .contextMenu {
-                Button("Remove", role: .destructive, action: remove)
+                if let remove { Button("Remove", role: .destructive, action: remove) }
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(
@@ -431,7 +435,7 @@
     /// Nothing is opened until the operator presses Check and Add — the list
     /// comes from USB enumeration alone. The confirmation resets whenever the
     /// selection changes, so it is always about the device being checked.
-    private struct AddVocoderSheet: View {
+    struct AddVocoderSheet: View {
         @Environment(VocoderSettings.self) private var vocoders
         @Binding var isPresented: Bool
 
@@ -453,7 +457,7 @@
                 }
             }
             .padding(20)
-            .frame(width: 400)
+            .frame(minWidth: 290, idealWidth: 400)
             .onAppear {
                 vocoders.refresh()
                 if vocoders.addableCandidates.count == 1 {
@@ -626,7 +630,7 @@
 
     /// One attached, not-yet-trusted device in the add sheet. A whole-row
     /// button so the hit target is the row, with a radio-style mark.
-    private struct CandidateRow: View {
+    struct CandidateRow: View {
         let candidate: VocoderCandidate
         let selected: Bool
         let select: () -> Void

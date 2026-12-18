@@ -6,6 +6,9 @@ members = [
     # like ambe-thumbdv; see vendor/mp3lame-sys/VENDORED.md.
     "vendor/mp3lame-sys",
     "vendor/mp3lame-encoder",
+    # Sign-in for astar-server's opt-in `auth` feature, vendored from Rob's
+    # touchgate (AGPL-3.0-or-later); see vendor/touchgate/VENDORED.md.
+    "vendor/touchgate",
     "crates/astar-iax-core",
     "crates/astar-http",
     "crates/astar-codec",
@@ -77,7 +80,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 edition = "2024"
 # Real floor, verified against the committed Cargo.lock: apps/gui's graph pulls
 # font-types 1.89 (and iced/wgpu/image 1.88, zbus 1.87). The engine crates alone

@@ -75,8 +75,32 @@ const DISCORD_HTML: &str = include_str!("assets/discord.html");
 const DISCORD_JS: &str = include_str!("assets/discord.js");
 const SETTINGS_HTML: &str = include_str!("assets/settings.html");
 const SETTINGS_JS: &str = include_str!("assets/settings.js");
-const AUTH_JS: &str = include_str!("assets/auth.js");
-const AUTH_CSS: &str = include_str!("assets/auth.css");
+/// The sign-in script, stylesheet and WebAuthn script are touchgate's
+/// (`vendor/touchgate/assets`). astar's own pages load them from the root
+/// on the control port; with sign-in running they come from the service
+/// ([`sign_in_asset`]), and without it from here: rendered by touchgate
+/// for astar's settings in an `auth` build (before `serve` installs the
+/// service), and with astar's mounts and touchgate's own words in a build
+/// with no `auth`. They are harmless then: `/auth/me` is a 404, and the
+/// user chip and the first-admin banner stay empty.
+#[cfg(not(feature = "auth"))]
+const AUTH_JS_SRC: &str = include_str!("../../../vendor/touchgate/assets/auth.js");
+const AUTH_CSS: &str = include_str!("../../../vendor/touchgate/assets/auth.css");
+const PASSKEY_JS: &str = include_str!("../../../vendor/touchgate/assets/passkey.js");
+#[cfg(not(feature = "auth"))]
+static AUTH_JS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    AUTH_JS_SRC
+        .replace("{{PAGES}}", "/admin")
+        .replace("{{API}}", "/auth")
+        .replace("{{WORDS}}", "{}")
+});
+#[cfg(feature = "auth")]
+static AUTH_JS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    touchgate::pages::Rendered::new(&crate::auth::defaults(std::path::Path::new(".")))
+        .get("auth.js")
+        .map(|f| f.body.clone())
+        .unwrap_or_default()
+});
 const RECORDINGS_HTML: &str = include_str!("assets/recordings.html");
 const RECORDINGS_JS: &str = include_str!("assets/recordings.js");
 
@@ -125,6 +149,24 @@ fn asset(content_type: &'static str, body: &'static str) -> HttpResponse {
 #[must_use]
 pub fn static_asset(content_type: &'static str, body: &'static str) -> HttpResponse {
     asset(content_type, body)
+}
+
+/// One of touchgate's shared assets at the root: from the sign-in service
+/// when there is one (`touchgate::pages::asset`), else the copy above.
+fn sign_in_asset(ctrl: &NodeController, name: &str) -> HttpResponse {
+    #[cfg(feature = "auth")]
+    if let Some(svc) = ctrl.auth()
+        && let Some(r) = touchgate::pages::asset(svc, name)
+    {
+        return crate::auth::adapter::into_http(r);
+    }
+    #[cfg(not(feature = "auth"))]
+    let _ = ctrl;
+    match name {
+        "auth.js" => asset("application/javascript; charset=utf-8", AUTH_JS.as_str()),
+        "passkey.js" => asset("application/javascript; charset=utf-8", PASSKEY_JS),
+        _ => asset("text/css; charset=utf-8", AUTH_CSS),
+    }
 }
 
 /// What the router needs to know about a request beyond its method, path
@@ -448,10 +490,12 @@ pub fn handle_request_with_headers(
         ("GET", "/app.js") => asset("application/javascript; charset=utf-8", APP_JS),
         ("GET", "/style.css") => asset("text/css; charset=utf-8", STYLE_CSS),
         // The user chip and the "Confirm it's you" sheet, shared with the
-        // sign-in pages. Harmless without sign-in: /auth/me is then a 404
-        // and the chip stays empty.
-        ("GET", "/auth.js") => asset("application/javascript; charset=utf-8", AUTH_JS),
-        ("GET", "/auth.css") => asset("text/css; charset=utf-8", AUTH_CSS),
+        // sign-in pages, and the WebAuthn ceremonies the sheet's key button
+        // runs. Harmless without sign-in: /auth/me is then a 404 and the
+        // chip stays empty.
+        ("GET", "/auth.js") => sign_in_asset(ctrl, "auth.js"),
+        ("GET", "/auth.css") => sign_in_asset(ctrl, "auth.css"),
+        ("GET", "/passkey.js") => sign_in_asset(ctrl, "passkey.js"),
         // Answered rather than 404'd: every page load asks for it, and a
         // 404 per load is noise in the log of a node whose log is what an
         // operator reads when something is wrong. 204 means "there is none"
@@ -1928,6 +1972,37 @@ mod tests {
         let css = handle_request(&ctrl, "GET", "/style.css", b"");
         assert_eq!(css.status, 200);
         assert!(css.content_type.contains("css"));
+    }
+
+    /// touchgate's shared assets at the root, where astar's own pages load
+    /// them on the control port: rendered for astar's mounts, with or
+    /// without a sign-in service installed, and the same bytes either way.
+    #[test]
+    fn the_sign_in_assets_are_served_at_the_root() {
+        let ctrl = test_controller();
+        let plain: Vec<HttpResponse> = ["/auth.js", "/passkey.js", "/auth.css"]
+            .iter()
+            .map(|p| handle_request(&ctrl, "GET", p, b""))
+            .collect();
+        for (r, ct) in plain.iter().zip(["javascript", "javascript", "css"]) {
+            assert_eq!(r.status, 200);
+            assert!(r.content_type.contains(ct), "{}", r.content_type);
+            let body = String::from_utf8(r.body.clone()).unwrap();
+            assert!(!body.contains("{{"), "a placeholder is left");
+        }
+        assert!(String::from_utf8_lossy(&plain[0].body).contains("\"/auth\""));
+        #[cfg(feature = "auth")]
+        {
+            let dir = tempfile::tempdir().unwrap();
+            ctrl.set_auth(std::sync::Arc::new(crate::auth::Auth::from(
+                crate::auth::AuthService::open(crate::auth::defaults(dir.path())),
+            )));
+            for (p, want) in ["/auth.js", "/passkey.js", "/auth.css"].iter().zip(&plain) {
+                let r = handle_request(&ctrl, "GET", p, b"");
+                assert_eq!(r.status, 200);
+                assert_eq!(r.body, want.body, "{p}: the service renders it the same");
+            }
+        }
     }
 
     /// The stylesheet's contract with the system appearance setting: both
@@ -4803,7 +4878,8 @@ mod tests {
             ("settings.js", SETTINGS_JS),
             ("discord.js", DISCORD_JS),
             ("app.js", APP_JS),
-            ("auth.js", AUTH_JS),
+            ("auth.js", AUTH_JS.as_str()),
+            ("passkey.js", PASSKEY_JS),
         ] {
             for sink in [
                 "innerHTML",
@@ -4820,12 +4896,19 @@ mod tests {
             ("discord.html", DISCORD_HTML),
             ("index.html", INDEX_HTML),
         ] {
-            // Two scripts: the sign-in chip's, then the page's own. Each is
+            // Three scripts: the sign-in chip's, the WebAuthn ceremonies the
+            // "Confirm it's you" sheet's key button runs (after it, or the
+            // button is hidden), then the page's own. Each is
             // `<script src="…"></script>`, never a block of inline code.
             assert_eq!(
                 html.matches("<script").count(),
-                2,
-                "{name} has the sign-in script and its own"
+                3,
+                "{name} has the sign-in scripts and its own"
+            );
+            let at = |s: &str| html.find(s).unwrap_or_else(|| panic!("{name} loads {s}"));
+            assert!(
+                at("auth.js\"></script>") < at("passkey.js\"></script>"),
+                "{name} loads passkey.js after auth.js"
             );
             for (i, _) in html.match_indices("<script") {
                 let tag = &html[i..];

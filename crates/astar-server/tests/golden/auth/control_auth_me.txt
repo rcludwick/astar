@@ -6,4 +6,4 @@ header: content-type: application/json
 header: referrer-policy: no-referrer
 header: x-content-type-options: nosniff
 header: x-frame-options: DENY
-body: {"console":true,"name":"console","role":"admin","signin_disabled":null,"stepped_up":true}
+body: {"admin":true,"capped":false,"console":true,"name":"console","role":"admin","signin_disabled":null,"stepped_up":true}

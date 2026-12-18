@@ -57,23 +57,16 @@ dstar-soft-ambe = ["astar-station/dstar-soft-ambe"]
 # Built with `--no-default-features --features release`.
 release = ["stream", "stream-mp3", "codec2-static", "dstar-soft-ambe", "public-tls", "discord", "auth", "dns-providers"]
 # `auth`: admin sign-in with passkeys, security keys and authenticator apps
-# (TOTP), on the public bind and the control port. Opt-in, like public-tls:
-# it brings webauthn-rs (MPL-2.0) and, through it, OpenSSL, built from source
-# (`vendored`, Apache-2.0) so the static musl release needs no system
-# library; perl and make are its only build requirements. Synchronous and
-# runtime-free, which ci/guard-discord-feature.sh checks. Without it the
-# control port is loopback-trusted as before and the public `/admin` says
-# the build has no sign-in. LICENSE-EXCEPTIONS.md carries both notices.
-auth = [
-    "dep:webauthn-rs",
-    "dep:openssl",
-    "dep:totp-rs",
-    "dep:qrcodegen",
-    "dep:sha2",
-    "dep:getrandom",
-    "dep:base64",
-    "dep:uuid",
-]
+# (TOTP), on the public bind and the control port, from the vendored
+# touchgate crate (vendor/touchgate, AGPL-3.0-or-later). Opt-in, like
+# public-tls: it brings webauthn-rs (MPL-2.0) and, through it, OpenSSL, built
+# from source (touchgate's `vendored-openssl`, Apache-2.0) so the static musl
+# release needs no system library; perl and make are its only build
+# requirements. Synchronous and runtime-free, which
+# ci/guard-discord-feature.sh checks. Without it the control port is
+# loopback-trusted as before and the public `/admin` says the build has no
+# sign-in. LICENSE-EXCEPTIONS.md carries the notices.
+auth = ["dep:touchgate", "touchgate/vendored-openssl"]
 # Test-only hooks (the `ASTAR_ACME_DIRECTORY` override, and the EchoLink
 # loopback-only guard: every EchoLink bind, connect, send and lookup refuses
 # a non-loopback address). Never in a release. The dns-update entry is a weak
@@ -114,7 +107,7 @@ codec2-static = ["astar-station/codec2-static"]
 vocoder = ["dep:astar-codec", "astar-codec/ambe-hw"]
 
 [dependencies]
-astar-discord = { path = "../astar-discord", version = "0.1.30-beta", optional = true }
+astar-discord = { path = "../astar-discord", version = "0.1.31-beta", optional = true }
 # SAFETY (iax-2f6b): default features only — deliberately NOT `dstar`.
 # This crate exposes remote PTT (`POST /key`, http.rs; a TUI keystroke),
 # which lands on `Station::set_ptt` and keys whatever network is live.
@@ -129,7 +122,7 @@ astar-discord = { path = "../astar-discord", version = "0.1.30-beta", optional =
 # Keep this line anyway — nothing here needs D-Star, so nothing here asks.
 astar-station = { path = "../astar-station", default-features = false, features = ["m17", "echolink"] }
 # Only for the `vocoder` feature above; see there.
-astar-codec = { path = "../astar-codec", version = "0.1.30-beta", optional = true }
+astar-codec = { path = "../astar-codec", version = "0.1.31-beta", optional = true }
 astar-iax = { path = "../astar-iax", default-features = false, features = ["serde"] }
 astar-wireguard = { path = "../astar-wireguard" }
 serde = { version = "1", features = ["derive"] }
@@ -141,16 +134,16 @@ toml = { workspace = true }
 toml_edit = "0.25"
 # The credentials file's mode check and atomic 0600 writes, and the store
 # behind `SecretProvider`; shared with astar-netrec.
-astar-secrets = { path = "../astar-secrets", version = "0.1.30-beta" }
+astar-secrets = { path = "../astar-secrets", version = "0.1.31-beta" }
 # The public bind's server (and, after the control port moves, the control
 # port's): parsing, deadlines, caps, default headers, the TLS sniff, streams.
-astar-http = { path = "../astar-http", version = "0.1.30-beta" }
+astar-http = { path = "../astar-http", version = "0.1.31-beta" }
 # The node logger (`[recording]`): FLAC, the over splitter, the frame writer.
-astar-record = { path = "../astar-record", version = "0.1.30-beta" }
+astar-record = { path = "../astar-record", version = "0.1.31-beta" }
 # The net recordings pages (`[netrec]`, `/nets/`): read-only over the archive
 # astar-netrec writes, plus the admin's delete. Starts no process and reaches
 # no network.
-astar-netarchive = { path = "../astar-netarchive", version = "0.1.30-beta" }
+astar-netarchive = { path = "../astar-netarchive", version = "0.1.31-beta" }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 ctrlc = { version = "3", features = ["termination"] }
@@ -173,17 +166,9 @@ ureq = { version = "~3.5", default-features = false, features = ["rustls"], opti
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"], optional = true }
 ring = { version = "0.17", optional = true }
 base64 = { workspace = true, optional = true }
-# auth: WebAuthn ceremonies (no attestation CA lists, so no default
-# features; `conditional-ui` is the discoverable sign-in), OpenSSL vendored
-# for it, TOTP (RFC 6238; its `qr` feature is not used, it pulls `image`),
-# QR matrices drawn by the page, hashing, randomness and user ids.
-webauthn-rs = { version = "0.5", default-features = false, features = ["conditional-ui"], optional = true }
-openssl = { version = "0.10", features = ["vendored"], optional = true }
-totp-rs = { version = "6", features = ["otpauth"], optional = true }
-qrcodegen = { version = "1.8", optional = true }
-sha2 = { workspace = true, optional = true }
-getrandom = { version = "0.4", optional = true }
-uuid = { version = "1", features = ["v4", "serde"], optional = true }
+# auth: the sign-in itself (WebAuthn, TOTP, sessions, invites, the pages),
+# vendored; see vendor/touchgate/VENDORED.md.
+touchgate = { path = "../../vendor/touchgate", version = "0.1.5", optional = true }
 # dns-providers: MIT OR Apache-2.0. `ring`, never the default aws-lc-rs.
 dns-update = { version = "0.6", default-features = false, features = ["ring"], optional = true }
 # The dns-update worker's runtime: current-thread, with timers for the
@@ -193,20 +178,25 @@ tokio = { version = "1.52", default-features = false, features = ["rt", "time"],
 [dev-dependencies]
 # `testing::serve`: the Porkbun fake in the public tests; `tls`: the public
 # router's unit tests run over a real TLS connection, whatever the features.
-astar-http = { path = "../astar-http", version = "0.1.30-beta", features = ["testing", "tls"] }
+astar-http = { path = "../astar-http", version = "0.1.31-beta", features = ["testing", "tls"] }
 # A self-signed certificate and a TLS client for those tests.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 rustls-pki-types = { version = "1", features = ["std"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 tempfile = "3"
 # The synthetic archive the `/nets/` tests serve.
-astar-netarchive = { path = "../astar-netarchive", version = "0.1.30-beta", features = ["fixture"] }
+astar-netarchive = { path = "../astar-netarchive", version = "0.1.31-beta", features = ["fixture"] }
 # Unpacks the node logger's download tarballs in its tests.
 tar = "=0.4.46"
 # Software authenticators for the auth tests: a passkey with user
 # verification and a security key without. No hardware is ever opened.
 # Dev-only, so the tokio it pulls is not in any `--edges normal` tree.
 webauthn-authenticator-rs = { version = "0.5", default-features = false, features = ["softpasskey", "softtoken"] }
+# The webauthn-rs 0.5 credential-compatibility test in auth/mod.rs. Same
+# version and features as touchgate's, so it adds nothing to the tree.
+webauthn-rs = { version = "0.5", default-features = false, features = ["conditional-ui"] }
+# Test users' ids, made the way touchgate makes them (auth/testing.rs).
+uuid = { version = "1", features = ["v4"] }
 # It links OpenSSL in every test build, `auth` or not; vendored here too, so
 # no test build ever needs a system OpenSSL.
 openssl = { version = "0.10", features = ["vendored"] }
@@ -218,7 +208,7 @@ astar-server = { path = ".", default-features = false, features = ["test-support
 # Forces the LGPL codec2-static backend on for every TEST build of this crate,
 # as astar-station and astar-console already do, so the M17 controller tests
 # always have a decoder. Never part of any default feature set.
-astar-codec = { path = "../astar-codec", version = "0.1.30-beta", features = ["codec2-static"] }
+astar-codec = { path = "../astar-codec", version = "0.1.31-beta", features = ["codec2-static"] }
 # Self-reference so the controller's Discord tests can install a
 # `Gateway::orphan()` — a gateway that spawns nothing and reaches no
 # network. `#[cfg(test)]` items do not cross a crate boundary, so the
@@ -226,32 +216,32 @@ astar-codec = { path = "../astar-codec", version = "0.1.30-beta", features = ["c
 # a test build ever enables (dev-dependencies are not in `cargo tree
 # --edges normal`, so ci/guard-discord-feature.sh is unaffected). Same
 # shape as astar-audio's `test-backend` above.
-astar-discord = { path = "../astar-discord", version = "0.1.30-beta", features = [
+astar-discord = { path = "../astar-discord", version = "0.1.31-beta", features = [
     "test-support",
 ] }
 # The in-process M17 reflector and packet codec, for the controller's M17
 # tests: every reflector those tests talk to is `astar_m17::Reflector` or a
 # raw recording socket on 127.0.0.1:0. Pure protocol code, no I/O of its own
 # beyond the sockets a test binds.
-astar-m17 = { path = "../astar-m17", version = "0.1.30-beta" }
+astar-m17 = { path = "../astar-m17", version = "0.1.31-beta" }
 # The PTT tests shorten the engine's transmit time-out to 1 s and 200 ms through
 # `Station::set_tx_timeout_for_test`. Dev-only on purpose: the daemon's own
 # `astar-station` line under [dependencies] does not ask for `test-hooks`,
 # and with resolver 2 a dev-dependency's features reach test builds only.
-astar-station = { path = "../astar-station", version = "0.1.30-beta", features = ["test-hooks"] }
+astar-station = { path = "../astar-station", version = "0.1.31-beta", features = ["test-hooks"] }
 # Hand-built IAX2 frames for the loopback caller those tests answer.
-astar-iax-core = { path = "../astar-iax-core", version = "0.1.30-beta" }
+astar-iax-core = { path = "../astar-iax-core", version = "0.1.31-beta" }
 # The fake EchoLink directory and station, for the server's EchoLink tests.
 # Every one of them binds 127.0.0.1, and `test-support` turns on the
 # loopback-only guard, so no test build can reach a real EchoLink host.
-astar-echolink = { path = "../astar-echolink", version = "0.1.30-beta", features = ["loopback-fakes"] }
+astar-echolink = { path = "../astar-echolink", version = "0.1.31-beta", features = ["loopback-fakes"] }
 # `EchoLinkNetwork`, so the controller's EchoLink tests can point the
 # station at the loopback fakes above. No default features: no sound
 # device, and the loopback-only guard on.
-astar-console = { path = "../astar-console", version = "0.1.30-beta", default-features = false, features = ["echolink-loopback-only"] }
+astar-console = { path = "../astar-console", version = "0.1.31-beta", default-features = false, features = ["echolink-loopback-only"] }
 # nodebench's own control-port client (ureq 2 and its SSE reader), so the
 # control port's tests prove the bench still reads the event stream.
-astar-nodebench = { path = "../astar-nodebench", version = "0.1.30-beta" }
+astar-nodebench = { path = "../astar-nodebench", version = "0.1.31-beta" }
 
 [lints]
 workspace = true

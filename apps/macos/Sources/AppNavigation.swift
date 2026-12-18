@@ -26,6 +26,18 @@
         /// Live mic spectrum + the stay-silent characterization that saves a
         /// mic profile.
         case micAnalyzer
+        /// The setup wizard: one question at a time, from the first launch
+        /// or Settings' **Set up astar…**.
+        case setupWizard
+
+        /// A pane that is for setting astar up, so PTT buttons must not
+        /// operate it while it is open (`SetupPaneButtonRule`).
+        var isSetupPane: Bool { self == .settings || self == .setupWizard }
+
+        /// Whether the 20 Hz poll runs on this pane whatever else is going
+        /// on: the call card's meters, and the wizard's level bar and
+        /// push-to-talk indicator (`PollPolicy`).
+        var keepsPolling: Bool { self == .call || self == .setupWizard }
     }
 
     // `SettingsAnchor` lives in AstarCore (SettingsSections.swift) beside the
@@ -45,7 +57,18 @@
     @Observable
     final class AppNavigation {
         /// The pane on screen. Everything else here is a view onto this.
-        var pane: AppPane = .call
+        var pane: AppPane = .call {
+            didSet {
+                if pane.isSetupPane != oldValue.isSetupPane {
+                    onSetupPaneChange?(pane.isSetupPane)
+                }
+            }
+        }
+
+        /// Told when a setup pane (Settings, later the wizard) opens or
+        /// closes. The app points it at `CallSession.setupPaneOpen`, so the
+        /// PTT buttons follow `SetupPaneButtonRule`.
+        @ObservationIgnored var onSetupPaneChange: ((Bool) -> Void)?
 
         /// True while the main window shows Settings instead of the call UI.
         ///

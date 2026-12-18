@@ -593,12 +593,19 @@ fn stream_session(ctx: &PublicCtx, inc: &Incoming<'_>, decision: &Route) -> Opti
         }
         _ => return None,
     };
-    let token = crate::auth::session::cookie_value(
-        inc.head.header("Cookie"),
-        crate::auth::session::session_cookie(inc.tls),
-    )
-    .unwrap_or_default()
-    .to_string();
+    // No sign-in service: an empty token, which the re-check never admits.
+    let headers = crate::auth::adapter::Headers::of(&inc.head.headers);
+    let token = ctx
+        .ctrl
+        .auth()
+        .and_then(|svc| {
+            crate::auth::session::cookie_value(
+                headers.cookie(),
+                crate::auth::session::session_cookie(&svc.settings.cookies, inc.tls),
+            )
+        })
+        .unwrap_or_default()
+        .to_string();
     Some(StreamSession { token, admin })
 }
 
@@ -655,8 +662,10 @@ impl Recheck {
                 .ctrl
                 .auth()
                 .filter(|svc| svc.settings.admin_on_public)
-                .and_then(|svc| svc.session_still_valid(&s.token))
-                .is_some_and(|p| !s.admin || p.is_admin());
+                .is_some_and(|svc| {
+                    svc.session_still_valid(&s.token)
+                        .is_some_and(|p| !s.admin || crate::auth::is_admin(svc, &p))
+                });
         }
         true
     }
@@ -712,7 +721,8 @@ pub fn route_request(ctx: &PublicCtx, inc: &Incoming<'_>) -> Route {
             return r;
         }
         if !ctx.anonymous_status && needs_viewer(path) {
-            let req = auth_req(inc, path);
+            let headers = auth_headers(inc);
+            let req = auth_req(inc, &headers, path);
             if svc.principal(&req).is_none() {
                 return Route::Response(crate::auth::gate::sign_in_needed(
                     &head.method,
@@ -754,7 +764,8 @@ fn nets_route(ctx: &PublicCtx, inc: &Incoming<'_>, path: &str) -> Option<Route> 
     let signin = ctx.ctrl.auth().filter(|svc| svc.settings.admin_on_public);
     #[cfg(feature = "auth")]
     let access = signin.map_or(astar_netarchive::Access::Anonymous, |svc| {
-        crate::access::nets_access(svc.principal(&auth_req(inc, path)).as_ref())
+        let headers = auth_headers(inc);
+        crate::access::nets_access(svc, svc.principal(&auth_req(inc, &headers, path)).as_ref())
     });
     #[cfg(feature = "auth")]
     let offer_sign_in = signin.is_some();
@@ -772,40 +783,48 @@ fn nets_route(ctx: &PublicCtx, inc: &Incoming<'_>, path: &str) -> Option<Route> 
     ))
 }
 
-/// The request as the sign-in code reads it.
+/// The request as the sign-in code reads it: the public bind is
+/// touchgate's public listener. `headers` is [`auth_headers`] of `inc`.
 #[cfg(feature = "auth")]
-fn auth_req<'a>(inc: &Incoming<'a>, path: &'a str) -> crate::auth::Req<'a> {
+fn auth_req<'a>(
+    inc: &Incoming<'a>,
+    headers: &'a crate::auth::adapter::Headers,
+    path: &'a str,
+) -> crate::auth::Req<'a> {
     let head = inc.head;
-    crate::auth::Req {
-        method: &head.method,
-        path,
-        query: head.target.split_once('?').map_or("", |(_, q)| q),
-        body: inc.body,
-        host: head.header("Host"),
-        origin: head.header("Origin"),
-        content_type: head.header("Content-Type"),
-        sec_fetch_site: head.header("Sec-Fetch-Site"),
-        cookie: head.header("Cookie"),
-        user_agent: head.header("User-Agent"),
-        peer: inc.peer,
-        forwarded: head.header("Forwarded").is_some() || head.header("X-Forwarded-For").is_some(),
-        surface: crate::auth::Surface::Public,
-        tls: inc.tls,
-    }
+    crate::auth::adapter::req_from(
+        headers,
+        crate::auth::adapter::Line {
+            method: &head.method,
+            path,
+            query: head.target.split_once('?').map_or("", |(_, q)| q),
+            body: inc.body,
+            peer: inc.peer,
+            listener: crate::auth::Listener::Public,
+            tls: inc.tls,
+        },
+    )
+}
+
+/// The headers the sign-in code reads, joined.
+#[cfg(feature = "auth")]
+fn auth_headers(inc: &Incoming<'_>) -> crate::auth::adapter::Headers {
+    crate::auth::adapter::Headers::of(&inc.head.headers)
 }
 
 /// The sign-in groups: `None` when `path` is in none of them.
 #[cfg(feature = "auth")]
 fn signed_in_route(
     ctx: &PublicCtx,
-    svc: &crate::auth::AuthService,
+    svc: &crate::auth::Auth,
     inc: &Incoming<'_>,
     path: &str,
 ) -> Option<Route> {
     if path == "/admin" {
         return Some(Route::Response(crate::auth::gate::redirect("/admin/")));
     }
-    let req = auth_req(inc, path);
+    let headers = auth_headers(inc);
+    let req = auth_req(inc, &headers, path);
     if let Some(resp) = crate::auth::handle(svc, &req) {
         return Some(Route::Response(resp));
     }
@@ -817,21 +836,22 @@ fn signed_in_route(
     match crate::auth::gate::admit(svc, &admin_req, admin_path, path) {
         crate::auth::gate::Admission::Refuse(resp) => Some(Route::Response(resp)),
         crate::auth::gate::Admission::Allow(_) => {
+            let query = crate::auth::adapter::query(&req);
             if req.method == "GET" && admin_path == "/events" {
                 return Some(Route::AdminSse);
             }
             if let Some(d) =
-                crate::recording::http::download_for(&ctx.ctrl, req.method, admin_path, req.query)
+                crate::recording::http::download_for(&ctx.ctrl, req.method, admin_path, query)
             {
                 return Some(match d {
                     Ok(d) => Route::Download(d, inc.head.header("Range").map(str::to_owned)),
                     Err(refused) => Route::Response(refused),
                 });
             }
-            let target = if req.query.is_empty() {
+            let target = if query.is_empty() {
                 admin_path.to_string()
             } else {
-                format!("{admin_path}?{}", req.query)
+                format!("{admin_path}?{query}")
             };
             let headers = crate::http::RequestHeaders {
                 origin: req.origin,
@@ -1405,21 +1425,21 @@ mod tests {
     #[cfg(feature = "auth")]
     struct SignInRig {
         ctx: Arc<PublicCtx>,
-        svc: Arc<crate::auth::AuthService>,
+        svc: Arc<crate::auth::Auth>,
         wire: Wire,
         _dir: tempfile::TempDir,
     }
 
     #[cfg(feature = "auth")]
-    fn sign_in_rig(
-        tweak: impl FnOnce(&mut crate::auth::AuthSettings, &mut PublicCtx),
-    ) -> SignInRig {
+    fn sign_in_rig(tweak: impl FnOnce(&mut crate::auth::Settings, &mut PublicCtx)) -> SignInRig {
         let dir = tempfile::tempdir().unwrap();
-        let mut settings = crate::auth::AuthSettings::defaults(dir.path());
+        let mut settings = crate::auth::defaults(dir.path());
         let mut ctx = test_ctx(&["node.example.test"]);
         settings.public_hostnames = vec!["node.example.test".into()];
         tweak(&mut settings, &mut ctx);
-        let svc = Arc::new(crate::auth::AuthService::open(settings));
+        let svc = Arc::new(crate::auth::Auth::from(crate::auth::AuthService::open(
+            settings,
+        )));
         ctx.ctrl.set_auth(Arc::clone(&svc));
         let ctx = Arc::new(ctx);
         SignInRig {
@@ -1462,8 +1482,8 @@ mod tests {
     ) -> String {
         format!(
             "{}={}",
-            crate::auth::session::SESSION_COOKIE_TLS,
-            svc.test_sign_in(name, role)
+            "__Host-astar_session",
+            crate::auth::testing::sign_in(svc, name, role)
         )
     }
 
@@ -1472,7 +1492,7 @@ mod tests {
     fn every_admin_route_under_admin_needs_an_admin_session() {
         use crate::access::{ADMIN_ROUTES, RouteClass, route_class};
         let rig = sign_in_rig(|_, _| {});
-        let viewer = session(&rig.svc, "V1EW", crate::auth::store::Role::Viewer);
+        let viewer = session(&rig.svc, "V1EW", crate::auth::viewer_role());
         for &(method, p) in ADMIN_ROUTES {
             let path = format!("/admin{p}");
             let public = route_class(method, p) == Some(RouteClass::Public);
@@ -1509,7 +1529,7 @@ mod tests {
     #[test]
     fn unprefixed_admin_routes_stay_404_with_sign_in_on() {
         let rig = sign_in_rig(|_, _| {});
-        let admin = session(&rig.svc, "A1DM", crate::auth::store::Role::Admin);
+        let admin = session(&rig.svc, "A1DM", crate::auth::admin_role());
         for &(method, p) in crate::access::ADMIN_ROUTES {
             if p == "/" || p == "/style.css" {
                 continue; // the listener's own page and stylesheet
@@ -1529,7 +1549,7 @@ mod tests {
     #[test]
     fn a_signed_in_admin_reaches_the_admin_router() {
         let rig = sign_in_rig(|_, _| {});
-        let admin = session(&rig.svc, "A1DM", crate::auth::store::Role::Admin);
+        let admin = session(&rig.svc, "A1DM", crate::auth::admin_role());
         let r = get(&rig.wire, "/admin/status", Some(&admin));
         assert!(r.starts_with("HTTP/1.1 200"), "{r}");
         assert!(r.contains("listening"), "{r}");
@@ -1595,7 +1615,7 @@ mod tests {
         }
         let r = get(&rig.wire, "/listener.js", None);
         assert!(r.starts_with("HTTP/1.1 200"), "assets stay open: {r}");
-        let viewer = session(&rig.svc, "V1EW", crate::auth::store::Role::Viewer);
+        let viewer = session(&rig.svc, "V1EW", crate::auth::viewer_role());
         let r = get(&rig.wire, "/public/status", Some(&viewer));
         assert!(r.starts_with("HTTP/1.1 200"), "{r}");
     }
@@ -1742,7 +1762,7 @@ mod tests {
     #[test]
     fn the_admin_event_stream_ends_at_sign_out() {
         let rig = sign_in_rig(|_, ctx| quick_recheck(ctx));
-        let admin = session(&rig.svc, "A1DM", crate::auth::store::Role::Admin);
+        let admin = session(&rig.svc, "A1DM", crate::auth::admin_role());
         assert!(stream_ends_after(&rig, "/admin/events", &admin, || {
             let r = post(&rig.wire, "/auth/signout", Some(&admin), "{}");
             assert!(r.starts_with("HTTP/1.1 200"), "{r}");
@@ -1753,13 +1773,13 @@ mod tests {
     #[test]
     fn the_admin_event_stream_ends_at_demotion() {
         let rig = sign_in_rig(|_, ctx| quick_recheck(ctx));
-        let admin = session(&rig.svc, "A1DM", crate::auth::store::Role::Admin);
+        let admin = session(&rig.svc, "A1DM", crate::auth::admin_role());
         let id = user_id(&rig.svc, "A1DM");
         assert!(stream_ends_after(&rig, "/admin/events", &admin, || {
             rig.svc
                 .mutate(|d| {
                     d.users.iter_mut().find(|u| u.id == id).unwrap().role =
-                        crate::auth::store::Role::Viewer;
+                        crate::auth::viewer_role();
                     Ok(())
                 })
                 .unwrap();
@@ -1773,12 +1793,12 @@ mod tests {
             ctx.anonymous_status = false;
             quick_recheck(ctx);
         });
-        let viewer = session(&rig.svc, "V1EW", crate::auth::store::Role::Viewer);
+        let viewer = session(&rig.svc, "V1EW", crate::auth::viewer_role());
         let id = user_id(&rig.svc, "V1EW");
         assert!(stream_ends_after(&rig, "/public/events", &viewer, || {
             rig.svc
                 .mutate(|d| {
-                    crate::auth::service::remove_user(d, id);
+                    touchgate::remove_user(d, id);
                     Ok(())
                 })
                 .unwrap();
@@ -1913,7 +1933,7 @@ mod tests {
         assert!(!r.contains(&f.private_session), "{r}");
         assert!(r.contains("/admin/signin?next=/nets/"), "{r}");
 
-        let viewer = session(&rig.svc, "V1EW", crate::auth::store::Role::Viewer);
+        let viewer = session(&rig.svc, "V1EW", crate::auth::viewer_role());
         let r = nets_get(
             &rig.wire,
             &format!("{private}/data.json"),
@@ -1925,7 +1945,7 @@ mod tests {
             !body_of(&r).contains("/admin/nets/delete"),
             "a viewer may not delete: {r}"
         );
-        let admin = session(&rig.svc, "A1DM", crate::auth::store::Role::Admin);
+        let admin = session(&rig.svc, "A1DM", crate::auth::admin_role());
         let r = nets_get(
             &rig.wire,
             &format!("{private}/data.json"),
@@ -1982,8 +2002,8 @@ mod tests {
                 &f.private_session,
             )
         };
-        let viewer = session(&rig.svc, "V1EW", crate::auth::store::Role::Viewer);
-        let admin = session(&rig.svc, "A1DM", crate::auth::store::Role::Admin);
+        let viewer = session(&rig.svc, "V1EW", crate::auth::viewer_role());
+        let admin = session(&rig.svc, "A1DM", crate::auth::admin_role());
 
         let r = post(&rig.wire, "/admin/nets/delete", None, &body);
         assert!(r.starts_with("HTTP/1.1 401"), "anonymous: {r}");

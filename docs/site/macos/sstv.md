@@ -50,8 +50,8 @@ SSTV decoding is enabled by default. Configure it in Settings → **SSTV**:
   Finder** opens the folder, creating it if needed; any creation error appears
   in red beneath the row.
 * **Show Pictures** opens the gallery window.
-* **Advanced** holds one switch, **Show Send Picture**, which is off until you
-  turn it on. See [Sending a picture](#sending-a-picture).
+* **Advanced** holds one switch, **Show Send Picture**, marked
+  **Experimental**, which is off until you turn it on. See [Sending a picture](#sending-a-picture).
 
 SSTV settings are local to this Mac. They are excluded from exported
 `.astarconfig` files, and importing a file cannot change them, so no file can
@@ -177,6 +177,14 @@ into the folder do not appear because they have no entry in `pictures.jsonl`.
 
 ## Sending a picture
 
+!!! warning "Sending is experimental"
+    Send Picture is new, and it has had little use on real nodes and nets
+    yet. The app marks it **Experimental** wherever you turn it on or start
+    it. A picture that leaves astar cleanly can still arrive damaged after
+    several hops, and how it behaves may change in later releases. If a
+    picture you sent came out wrong at the other end, please say so in an
+    issue, with the mode and the network.
+
 Sending a picture means your transmitter stays keyed while astar plays the
 picture's tones into the call in place of your microphone. The shortest mode
 takes 42 seconds, and the longest takes over four and a half minutes.
@@ -217,6 +225,15 @@ You can drag a file from Finder, or the image itself from an app such as Photos
 or a web browser. A link to an image is not accepted: astar never downloads
 anything to send. Photos are turned the right way up, and transparent areas go
 out white.
+
+**The test card.** If you only want to check a link, click **Use Test Image**
+instead. It loads a picture drawn for the mode you have chosen, with colour
+bars, grey steps, fine lines, your callsign and the mode's name. The card is
+redrawn at the exact size of each mode, so changing the mode gives you a fresh
+card. Loading it sends nothing: only **Send** transmits it. At the far end, the
+mode name on the card shows which mode the receiver decoded. Colour bars that
+look smeared or slanted point to a timing drift, and how crisp the fine lines
+are shows the sharpness the link keeps.
 
 **The preview.** This is the finished picture, already cut to the mode's size,
 and it is exactly what will be sent. While a new image, mode or framing is being
@@ -317,8 +334,17 @@ SSTV is much more sensitive to timing errors than voice. Each scan line starts
 with a 1200 Hz **sync pulse**; a single 20 ms audio dropout shifts all
 subsequent lines by 20 ms, tearing the image diagonally.
 
-To prevent timing distortion over VoIP links, astar applies three measures
+To prevent timing distortion over VoIP links, astar applies four measures
 during reception:
+
+* **A header reader with slack.** The VIS header names the mode in eight
+  30 ms bits. A link that slips an extra 20 ms of audio into those bits throws
+  the standard decoder off, and it would start nothing. astar reads the header
+  a second way: it measures how long each run of bits lasts and shares the
+  eight bits out by length, so an extra 20 ms rounds away. When that reading
+  finds a valid header the standard decoder missed, astar decodes the picture
+  in the mode it names. A header whose bits don't add up (a bad parity bit, or
+  noise) still starts nothing.
 
 * **Sync-pulse re-timing.** Before decoding pixels, astar locates each line's
   sync pulse, detects lost or extra samples, and resamples the audio onto a

@@ -55,7 +55,8 @@ extension CallSession {
         echolinkWorker { [weak self] in
             var failed = false
             do {
-                try store.save(password, callsign: callsign)
+                try AccountSaving.saveEchoLink(
+                    password: password, callsign: callsign, store: store)
             } catch {
                 // The Keychain's own status, never the password.
                 NSLog("[astar] echolink: keychain save failed: %@", "\(error)")

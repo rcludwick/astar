@@ -507,6 +507,157 @@
             }
         }
 
+        // MARK: - Setup wizard
+
+        /// The wizard at its ideal width, and at the window's narrowest.
+        static let wizardSize = CGSize(width: 390, height: 760)
+        static let wizardNarrowSize = CGSize(width: 310, height: 760)
+
+        /// Open the wizard from its first step and show its pane.
+        @MainActor
+        static func openWizard(_ env: ShotEnvironment) {
+            env.wizard.open()
+            env.navigation.pane = .setupWizard
+        }
+
+        /// A run that reached Ready: Sound saved as this Mac's microphone and
+        /// speakers, Push-to-talk skipped, and AllStarLink, M17 and NXDN
+        /// ticked. AllStarLink and M17 are ready; NXDN has no ID, so it is not
+        /// set up.
+        @MainActor
+        static func wizardAtReady(_ env: ShotEnvironment) {
+            openWizard(env)
+            let wizard = env.wizard
+            wizard.go(to: .sound)
+            wizard.soundKind = .builtIn
+            wizard.continueStep()
+            wizard.skipStep()
+            wizard.ticked = [.allstar, .m17, .nxdn]
+            wizard.continueStep()
+            wizard.go(to: .ready)
+        }
+
+        /// One wizard state at both widths, in both schemes.
+        static func wizardBoth(
+            _ name: String, _ setup: @escaping @MainActor (ShotEnvironment) -> Void
+        ) -> [ShotState] {
+            both(name, size: wizardSize, setup)
+                + both("\(name)-310", size: wizardNarrowSize, setup)
+        }
+
+        /// The Sound step showing `kind`, with someone talking into the
+        /// microphone so the level bar has something to show.
+        @MainActor
+        static func wizardAtSound(_ env: ShotEnvironment, _ kind: SoundKind) {
+            env.station.snapshot.inputDB = -16
+            env.session.poll()
+            openWizard(env)
+            env.wizard.go(to: .sound)
+            env.wizard.soundKind = kind
+        }
+
+        /// The Push-to-talk step after the Sound step saved `kind`.
+        @MainActor
+        static func wizardAtPushToTalk(_ env: ShotEnvironment, _ kind: SoundKind) {
+            openWizard(env)
+            let wizard = env.wizard
+            wizard.go(to: .sound)
+            wizard.soundKind = kind
+            if kind == .uci150 {
+                wizard.uciInput = "USB Audio Device"
+                wizard.uciOutput = "USB Audio Device"
+                wizard.confirmUCI150()
+            }
+            wizard.continueStep()
+        }
+
+        static var setupWizard: [ShotState] {
+            wizardBoth("wizard-callsign") { openWizard($0) }
+                + wizardBoth("wizard-sound-builtin") { wizardAtSound($0, .builtIn) }
+                + wizardBoth("wizard-sound-uci150") { env in
+                    env.pretendUCI150PluggedIn()
+                    wizardAtSound(env, .uci150)
+                }
+                + wizardBoth("wizard-sound-no-builtin-mic") { env in
+                    env.pretendNoBuiltInMicrophone()
+                    wizardAtSound(env, .headset)
+                }
+                + wizardBoth("wizard-sound-mic-refused") { env in
+                    env.microphone.status = .refused
+                    wizardAtSound(env, .builtIn)
+                }
+                + wizardBoth("wizard-ptt-uci150") { env in
+                    env.pretendUCI150PluggedIn()
+                    wizardAtPushToTalk(env, .uci150)
+                }
+                + wizardBoth("wizard-ptt-choose") { env in
+                    wizardAtPushToTalk(env, .builtIn)
+                    env.wizard.pttButtonDraft = BLEButtonDevices.all.first?.id
+                }
+                + wizardBoth("wizard-ptt-system-default") { env in
+                    openWizard(env)
+                    env.wizard.go(to: .pushToTalk)
+                }
+                + wizardBoth("wizard-ready") { wizardAtReady($0) }
+                + wizardBoth("wizard-networks") { env in
+                    openWizard(env)
+                    env.wizard.ticked = [.allstar, .m17, .dstar, .dmr]
+                    env.wizard.go(to: .networks)
+                }
+                + wizardBoth("wizard-allstar") { wizardAtNetwork($0, .allstar) }
+                + wizardBoth("wizard-allstar-saved") { env in
+                    precondition(ProcessStorage.keychainIsInMemory, "this would write the real Keychain")
+                    try? KeychainCredentialStore().save(
+                        Credentials(portalUser: callsign, portalPass: madeUpPassword))
+                    wizardAtNetwork(env, .allstar)
+                    // What a pressed Test shows. No test runs: the result is
+                    // handed in.
+                    env.wizard.allstarTests = SettingsTestRuns(
+                        results: [.wtOnly: .signIn(.success(.ok))])
+                }
+                + wizardBoth("wizard-echolink") { wizardAtNetwork($0, .echolink) }
+                + wizardBoth("wizard-dstar-software") { wizardAtNetwork($0, .dstar) }
+                + wizardBoth("wizard-dmr") { env in
+                    try? env.dmrPasswords.save(madeUpPassword, system: "tgif")
+                    try? env.dmrPasswords.save(madeUpPassword, system: "freedmr")
+                    env.session.dmrRadioID = dmrRadioID
+                    wizardAtNetwork(env, .dmr)
+                }
+                + wizardBoth("wizard-nxdn") { wizardAtNetwork($0, .nxdn) }
+                + wizardBoth("wizard-dongles") { env in
+                    env.pretendDongleConnected()
+                    openWizard(env)
+                    env.wizard.ticked = [.allstar, .dmr]
+                    env.wizard.go(to: .dongles)
+                }
+                + addVocoderNarrow
+        }
+
+        /// The wizard on `network`'s own page, with only that network ticked.
+        @MainActor
+        static func wizardAtNetwork(_ env: ShotEnvironment, _ network: Network) {
+            openWizard(env)
+            env.wizard.ticked = [network]
+            env.wizard.go(to: .network(network))
+        }
+
+        /// Settings' Add a vocoder sheet at the wizard's narrowest width, with
+        /// one made-up stick to offer.
+        static var addVocoderNarrow: [ShotState] {
+            let size = CGSize(width: 310, height: 340)
+            return [(ColorScheme.light, "light"), (.dark, "dark")].map { scheme, suffix in
+                ShotState(
+                    name: "add-vocoder-310-\(suffix)", scheme: scheme, size: size,
+                    setup: { $0.pretendNewStickPluggedIn() },
+                    view: { _ in
+                        AnyView(
+                            AddVocoderSheet(isPresented: .constant(true))
+                                .frame(width: size.width, height: size.height, alignment: .top)
+                                .background(Color(nsColor: .windowBackgroundColor)))
+                    })
+            }
+        }
+
         // MARK: - Send Picture
 
         static let sendSheetSize = CGSize(width: 400, height: 580)
@@ -660,6 +811,13 @@
                     sendOffered(env)
                     _ = openSheet(env)
                 }
+                + bothSheets("sstv-send-testcard") { env in
+                    sendOffered(env)
+                    env.session.operatorCallsign = "AJ7XX"
+                    let sheet = openSheet(env, mode: "Martin 1", image: false)
+                    sheet.useTestImage()
+                    env.track { await wait { !sheet.isPreparing && sheet.preview != nil } }
+                }
                 + bothSheets("sstv-sheet-warnings") { env in
                     sendOfferedOnEchoLink(env)
                     _ = openSheet(env, mode: "PD180")
@@ -668,6 +826,7 @@
 
         static var all: [ShotState] {
             mainPanel + settings + signIn + settingsTests + micAnalyzer + sendPicture
+                + setupWizard
         }
 
         // MARK: - Change checks

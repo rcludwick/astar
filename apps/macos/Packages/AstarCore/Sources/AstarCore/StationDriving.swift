@@ -70,6 +70,14 @@ public protocol StationDriving {
     /// the token. The method the station's calls use is not changed. Blocks on
     /// the network. Mirrors `Station.testSignIn(_:)` 1:1.
     func testSignIn(_ mode: PortalAuth) throws -> SignInTestOutcome
+    /// `testSignIn(_:)` with a callsign and password the user just typed,
+    /// used for this one call and stored nowhere. Mirrors
+    /// `Station.testSignIn(_:user:password:)` 1:1.
+    func testSignIn(_ mode: PortalAuth, user: String, password: String) throws
+        -> SignInTestOutcome
+    /// The networks this engine carries (AllStarLink always, so it has no
+    /// entry). Mirrors `Station.compiledNetworks`.
+    var compiledNetworks: CompiledNetworks { get }
     /// Change the AllStarLink sign-in method the next mint uses. Mirrors
     /// `Station.setPortalAuth(_:)`; a no-op by default for stations without
     /// an engine and for test fakes.

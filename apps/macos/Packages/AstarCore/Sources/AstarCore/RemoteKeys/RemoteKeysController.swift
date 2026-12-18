@@ -96,8 +96,11 @@ public final class RemoteKeysController {
     // MARK: - Lifecycle
 
     /// The active config's PTT button is `device`. A no-op unless it has
-    /// extra keys. This is the moment astar asks for Input Monitoring.
-    public func attach(device: BLEButtonDevice) {
+    /// extra keys. By default this is the moment astar asks for Input
+    /// Monitoring. The setup wizard passes `requestAccessNow: false` so it can
+    /// explain first, then call `askForAccess()`; the controller still checks
+    /// access and starts the reader, and `refreshAccess` picks up a later grant.
+    public func attach(device: BLEButtonDevice, requestAccessNow: Bool = true) {
         guard device.remoteKeys != nil else { return }
         if attachedID == device.id { return }
         if attachedID != nil { detach() }
@@ -105,7 +108,7 @@ public final class RemoteKeysController {
         self.machine = machine
         attachedID = device.id
         namePrefix = device.namePrefix
-        if accessCheck() != .granted { requestAccess() }
+        if requestAccessNow, accessCheck() != .granted { requestAccess() }
         access = accessCheck()
 
         session.onIdlePress = { [weak self] in
@@ -191,6 +194,13 @@ public final class RemoteKeysController {
         }
     }
 
+    /// Asks for Input Monitoring now, if it is not granted, and checks again.
+    /// For a caller that attached with `requestAccessNow: false`.
+    public func askForAccess() {
+        if accessCheck() != .granted { requestAccess() }
+        refreshAccess()
+    }
+
     /// One ticker, three uses. A held key always gets the key ticker. With
     /// nothing held, the access check runs only while access is missing and
     /// no device is held (a seized device means access is there); otherwise
@@ -241,6 +251,9 @@ public final class RemoteKeysController {
     }
 
     private func perform(_ action: BLERemoteAction) {
+        guard SetupPaneButtonRule.remoteKey(action, setupPaneOpen: session.setupPaneOpen) else {
+            return
+        }
         switch action {
         case .volumeUp: stepVolume(by: Self.volumeStep)
         case .volumeDown: stepVolume(by: -Self.volumeStep)

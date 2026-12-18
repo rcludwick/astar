@@ -120,6 +120,29 @@ pub fn header_len(mode: Mode, rate: u32) -> usize {
     (ns * u64::from(rate) / 1_000_000_000) as usize
 }
 
+/// How many samples at `rate` come before the VIS start bit of `mode`: the
+/// VOX tones, both leaders and the break between them.
+#[must_use]
+pub fn vis_start(mode: Mode, rate: u32) -> usize {
+    let ns: u64 = encoder_mode(mode)
+        .header_tones()
+        .take(11)
+        .map(|t| t.duration.ns())
+        .sum();
+    (ns * u64::from(rate) / 1_000_000_000) as usize
+}
+
+/// `samples` with the 20 ms starting at sample `at` played twice, as a link
+/// that inserts a whole audio frame does.
+#[must_use]
+pub fn repeat_frame(samples: &[i16], rate: u32, at: usize) -> Vec<i16> {
+    let f = frame(rate);
+    let mut out = Vec::with_capacity(samples.len() + f);
+    out.extend_from_slice(&samples[..at + f]);
+    out.extend_from_slice(&samples[at..]);
+    out
+}
+
 /// Feed `samples` in 20 ms chunks and collect every event.
 #[must_use]
 pub fn run(decoder: &mut Decoder, samples: &[i16]) -> Vec<Event> {

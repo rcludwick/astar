@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "astar-asl3"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-http",
  "serde_json",
@@ -334,7 +334,7 @@ dependencies = [
 
 [[package]]
 name = "astar-audio"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -353,7 +353,7 @@ dependencies = [
 
 [[package]]
 name = "astar-ble-ptt"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "proptest",
  "serde_json",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "astar-cli"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-asl3",
  "astar-audio",
@@ -378,7 +378,7 @@ dependencies = [
 
 [[package]]
 name = "astar-codec"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "ambe-thumbdv",
  "astar-dmr",
@@ -398,7 +398,7 @@ dependencies = [
 
 [[package]]
 name = "astar-conformance"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-iax-core",
  "pcap-parser",
@@ -409,7 +409,7 @@ dependencies = [
 
 [[package]]
 name = "astar-console"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-asl3",
  "astar-audio",
@@ -438,7 +438,7 @@ dependencies = [
 
 [[package]]
 name = "astar-discord"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-audio",
  "astar-iax",
@@ -452,18 +452,18 @@ dependencies = [
 
 [[package]]
 name = "astar-dmr"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "sha2 0.11.3",
 ]
 
 [[package]]
 name = "astar-dstar"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 
 [[package]]
 name = "astar-echolink"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-codec",
  "miniz_oxide 0.9.1",
@@ -473,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "astar-gui"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-station",
  "directories",
@@ -488,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "astar-http"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "proptest",
  "rcgen",
@@ -500,7 +500,7 @@ dependencies = [
 
 [[package]]
 name = "astar-iax"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -523,7 +523,7 @@ dependencies = [
 
 [[package]]
 name = "astar-iax-core"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "bitflags 2.13.2",
  "bytes",
@@ -539,7 +539,7 @@ dependencies = [
 
 [[package]]
 name = "astar-inspect"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-asl3",
  "astar-audio",
@@ -556,14 +556,14 @@ dependencies = [
 
 [[package]]
 name = "astar-m17"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "rand 0.10.5",
 ]
 
 [[package]]
 name = "astar-netarchive"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-http",
  "astar-netarchive",
@@ -578,7 +578,7 @@ dependencies = [
 
 [[package]]
 name = "astar-netrec"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -610,7 +610,7 @@ dependencies = [
 
 [[package]]
 name = "astar-netvideo"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "ab_glyph",
  "astar-netarchive",
@@ -634,7 +634,7 @@ dependencies = [
 
 [[package]]
 name = "astar-nodebench"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -655,15 +655,15 @@ dependencies = [
 
 [[package]]
 name = "astar-nxdn"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 
 [[package]]
 name = "astar-p25"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 
 [[package]]
 name = "astar-ptt"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "nusb",
  "serialport",
@@ -671,7 +671,7 @@ dependencies = [
 
 [[package]]
 name = "astar-record"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "claxon",
  "flacenc",
@@ -686,7 +686,7 @@ dependencies = [
 
 [[package]]
 name = "astar-secrets"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "tempfile",
  "toml_edit",
@@ -694,7 +694,7 @@ dependencies = [
 
 [[package]]
 name = "astar-serial-sys"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-ptt",
  "futures-lite",
@@ -703,7 +703,7 @@ dependencies = [
 
 [[package]]
 name = "astar-server"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -724,24 +724,21 @@ dependencies = [
  "base64 0.23.1",
  "ctrlc",
  "dns-update",
- "getrandom 0.4.4",
  "mousiki",
  "mp3lame-encoder",
  "openssl",
- "qrcodegen",
  "rcgen",
  "ring",
  "rustls 0.23.49",
  "rustls-pki-types",
  "serde",
  "serde_json",
- "sha2 0.11.3",
  "tar",
  "tempfile",
  "tokio",
  "toml",
  "toml_edit",
- "totp-rs",
+ "touchgate",
  "tracing",
  "tracing-subscriber",
  "tungstenite 0.30.0",
@@ -753,7 +750,7 @@ dependencies = [
 
 [[package]]
 name = "astar-sstv"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-record",
  "claxon",
@@ -767,7 +764,7 @@ dependencies = [
 
 [[package]]
 name = "astar-station"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-asl3",
  "astar-audio",
@@ -795,7 +792,7 @@ dependencies = [
 
 [[package]]
 name = "astar-sys"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "astar-audio",
  "astar-ble-ptt",
@@ -813,7 +810,7 @@ dependencies = [
 
 [[package]]
 name = "astar-wireguard"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 dependencies = [
  "base64 0.23.1",
  "boringtun",
@@ -823,7 +820,7 @@ dependencies = [
 
 [[package]]
 name = "astar-ysf"
-version = "0.1.30-beta"
+version = "0.1.31-beta"
 
 [[package]]
 name = "async-broadcast"
@@ -1040,6 +1037,12 @@ name = "base16ct"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4c7f02d4ea65f2c1853089ffd8d2787bdbc63de2f0d29dedbcf8ccdfa0ccd4cf"
+
+[[package]]
+name = "base16ct"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd307490d624467aa6f74b0eabb77633d1f758a7b25f12bceb0b22e08d9726f6"
 
 [[package]]
 name = "base32"
@@ -1430,6 +1433,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "ciborium"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "42e69ffd6f0917f5c029256a24d0161db17cea3997d185db0d35926308770f0e"
+dependencies = [
+ "ciborium-io",
+ "ciborium-ll",
+ "serde",
+]
+
+[[package]]
+name = "ciborium-io"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05afea1e0a06c9be33d539b876f1ce3692f4afea2cb41f740e7743225ed1c757"
+
+[[package]]
+name = "ciborium-ll"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57663b653d948a338bfb3eeba9bb2fd5fcfaecb9e199e87e1eda4d9e8b240fd9"
+dependencies = [
+ "ciborium-io",
+ "half",
+]
+
+[[package]]
 name = "cipher"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1783,6 +1813,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "cpubits"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15b85f9c39137c3a891689859392b1bd49812121d0d61c9caf00d46ed5ce06ae"
+
+[[package]]
 name = "cpufeatures"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1905,6 +1941,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "crypto-bigint"
+version = "0.7.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c20ddcb723ddbfd26159cd407e040dcfd3b07b1021a0d9548a8a63d3bdd47ddd"
+dependencies = [
+ "cpubits",
+ "ctutils",
+ "hybrid-array",
+ "num-traits",
+ "rand_core 0.10.1",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
 name = "crypto-common"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1922,6 +1973,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
  "hybrid-array",
+ "rand_core 0.10.1",
 ]
 
 [[package]]
@@ -1970,6 +2022,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "46e5308b8efe0682b61acf9a49226e64aadfad52dfe9d6e21566550b0bc3ae13"
 dependencies = [
  "cmov",
+ "subtle",
 ]
 
 [[package]]
@@ -2084,7 +2137,7 @@ dependencies = [
  "openmls",
  "openmls_basic_credential",
  "openmls_rust_crypto",
- "p256",
+ "p256 0.13.2",
  "rand 0.8.8",
  "scrypt",
  "sha2 0.10.9",
@@ -2101,6 +2154,16 @@ checksum = "e7c1832837b905bbfb5101e07cc24c8deddf52f93225eee6ead5f4d63d53ddcb"
 dependencies = [
  "const-oid 0.9.6",
  "pem-rfc7468",
+ "zeroize",
+]
+
+[[package]]
+name = "der"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004"
+dependencies = [
+ "const-oid 0.10.3",
  "zeroize",
 ]
 
@@ -2359,12 +2422,26 @@ version = "0.16.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee27f32b5c5292967d2d4a9d7f1e0b0aed2c15daded5a60300e4abb9d8020bca"
 dependencies = [
- "der",
+ "der 0.7.10",
  "digest 0.10.7",
- "elliptic-curve",
- "rfc6979",
- "signature",
+ "elliptic-curve 0.13.8",
+ "rfc6979 0.4.0",
+ "signature 2.2.0",
  "spki",
+]
+
+[[package]]
+name = "ecdsa"
+version = "0.17.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53"
+dependencies = [
+ "der 0.8.3",
+ "digest 0.11.3",
+ "elliptic-curve 0.14.3",
+ "rfc6979 0.6.0",
+ "signature 3.0.0",
+ "zeroize",
 ]
 
 [[package]]
@@ -2374,7 +2451,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "115531babc129696a58c64a4fef0a8bf9e9698629fb97e9e40767d235cfbcd53"
 dependencies = [
  "pkcs8",
- "signature",
+ "signature 2.2.0",
 ]
 
 [[package]]
@@ -2404,17 +2481,36 @@ version = "0.13.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b5e6043086bf7973472e0c7dff2142ea0b680d30e18d9cc40f267efbf222bd47"
 dependencies = [
- "base16ct",
- "crypto-bigint",
+ "base16ct 0.2.0",
+ "crypto-bigint 0.5.5",
  "digest 0.10.7",
- "ff",
+ "ff 0.13.1",
  "generic-array",
- "group",
+ "group 0.13.0",
  "hkdf",
  "pem-rfc7468",
  "pkcs8",
  "rand_core 0.6.4",
- "sec1",
+ "sec1 0.7.3",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "elliptic-curve"
+version = "0.14.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "900f37e7e18d74a2347389af6cd69e3a30d5cc9e697f40004865679aa75e9c7c"
+dependencies = [
+ "base16ct 1.0.0",
+ "crypto-bigint 0.7.12",
+ "crypto-common 0.2.2",
+ "digest 0.11.3",
+ "ff 0.14.0",
+ "group 0.14.0",
+ "hybrid-array",
+ "rand_core 0.10.1",
+ "sec1 0.8.1",
  "subtle",
  "zeroize",
 ]
@@ -2573,6 +2669,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c0b50bfb653653f9ca9095b427bed08ab8d75a137839d9ad64eb11810d5b6393"
 dependencies = [
  "rand_core 0.6.4",
+ "subtle",
+]
+
+[[package]]
+name = "ff"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1f686ab92a9fb0eaf188f6c6c87b89490baa6fdb0db4544ba4dc47f7942489f"
+dependencies = [
+ "rand_core 0.10.1",
  "subtle",
 ]
 
@@ -3061,8 +3167,19 @@ version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0f9ef7462f7c099f518d754361858f86d8a07af53ba9af0fe635bbccb151a63"
 dependencies = [
- "ff",
+ "ff 0.13.1",
  "rand_core 0.6.4",
+ "subtle",
+]
+
+[[package]]
+name = "group"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7fd1a1c7a5206c5b7a3f5a0d7ccd3ff85d0c8f5133d62a02680255b0004af5f4"
+dependencies = [
+ "ff 0.14.0",
+ "rand_core 0.10.1",
  "subtle",
 ]
 
@@ -3427,7 +3544,7 @@ dependencies = [
  "hkdf",
  "hpke-rs-crypto",
  "k256",
- "p256",
+ "p256 0.13.2",
  "p384",
  "rand 0.8.8",
  "rand_chacha 0.3.1",
@@ -3484,7 +3601,9 @@ version = "0.4.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bddab54b28b8a2c2c8b5c976a5a325b3f166910cf5b0f64f0a415e9317072a89"
 dependencies = [
+ "subtle",
  "typenum",
+ "zeroize",
 ]
 
 [[package]]
@@ -4149,7 +4268,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6e3919bbaa2945715f0bb6d3934a173d1e9a59ac23767fbaaef277265a7411b"
 dependencies = [
  "cfg-if",
- "elliptic-curve",
+ "elliptic-curve 0.13.8",
 ]
 
 [[package]]
@@ -5612,7 +5731,7 @@ checksum = "983e8be1457dd6f316f409292cec334af3b57b49a19deadc925c83c3c35e15b6"
 dependencies = [
  "ed25519-dalek",
  "openmls_traits",
- "p256",
+ "p256 0.13.2",
  "rand 0.8.8",
  "serde",
  "tls_codec",
@@ -5647,7 +5766,7 @@ dependencies = [
  "hpke-rs-rust-crypto",
  "openmls_memory_storage",
  "openmls_traits",
- "p256",
+ "p256 0.13.2",
  "rand 0.8.8",
  "rand_chacha 0.3.1",
  "serde",
@@ -5807,10 +5926,23 @@ version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c9863ad85fa8f4460f9c48cb909d38a0d689dba1f6f6988a5e3e0d31071bcd4b"
 dependencies = [
- "ecdsa",
- "elliptic-curve",
- "primeorder",
+ "ecdsa 0.16.9",
+ "elliptic-curve 0.13.8",
+ "primeorder 0.13.6",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "p256"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2c9239b2dbc807adbbe147e8cf72ea7450c3a0aabe62cb8e75ff4ec22e1f72a"
+dependencies = [
+ "ecdsa 0.17.1",
+ "elliptic-curve 0.14.3",
+ "primefield",
+ "primeorder 0.14.0",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -5819,8 +5951,8 @@ version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fe42f1670a52a47d448f14b6a5c61dd78fce51856e68edaa38f7ae3a46b8d6b6"
 dependencies = [
- "elliptic-curve",
- "primeorder",
+ "elliptic-curve 0.13.8",
+ "primeorder 0.13.6",
 ]
 
 [[package]]
@@ -5999,7 +6131,7 @@ version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f950b2377845cebe5cf8b5165cb3cc1a5e0fa5cfa3e1f7f55707d8fd82e0a7b7"
 dependencies = [
- "der",
+ "der 0.7.10",
  "spki",
 ]
 
@@ -6150,12 +6282,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "primefield"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c555a6e4eb7d4e158fcb028c835c3b8642206ddc279b5c6b202ef9a8bdb592f4"
+dependencies = [
+ "crypto-bigint 0.7.12",
+ "crypto-common 0.2.2",
+ "ff 0.14.0",
+ "rand_core 0.10.1",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
 name = "primeorder"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "353e1ca18966c16d9deb1c69278edbc5f194139612772bd9537af60ac231e1e6"
 dependencies = [
- "elliptic-curve",
+ "elliptic-curve 0.13.8",
+]
+
+[[package]]
+name = "primeorder"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c9f42978c78a00e3d68f69fc03e57a234debae69da4020a4fb588fcdcd07b06"
+dependencies = [
+ "elliptic-curve 0.14.3",
+ "primefield",
+ "wnaf",
 ]
 
 [[package]]
@@ -6696,6 +6853,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rfc6979"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b"
+dependencies = [
+ "crypto-bigint 0.7.12",
+ "hmac 0.13.0",
+]
+
+[[package]]
 name = "ring"
 version = "0.17.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7037,10 +7204,24 @@ version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3e97a565f76233a6003f9f5c54be1d9c5bdfa3eccfb189469f11ec4901c47dc"
 dependencies = [
- "base16ct",
- "der",
+ "base16ct 0.2.0",
+ "der 0.7.10",
  "generic-array",
  "pkcs8",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "sec1"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d56d437c2f19203ce5f7122e507831de96f3d2d4d3be5af44a0b0a09d8a80e4d"
+dependencies = [
+ "base16ct 1.0.0",
+ "ctutils",
+ "der 0.8.3",
+ "hybrid-array",
  "subtle",
  "zeroize",
 ]
@@ -7393,6 +7574,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "signature"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5"
+dependencies = [
+ "digest 0.11.3",
+ "rand_core 0.10.1",
+]
+
+[[package]]
 name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7665,7 +7856,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d91ed6c858b01f942cd56b37a94b3e0a1798290327d1236e4d9cf4eaca44d29d"
 dependencies = [
  "base64ct",
- "der",
+ "der 0.7.10",
 ]
 
 [[package]]
@@ -8351,6 +8542,30 @@ dependencies = [
  "sha1 0.11.0",
  "sha2 0.11.3",
  "url",
+ "zeroize",
+]
+
+[[package]]
+name = "touchgate"
+version = "0.1.5"
+dependencies = [
+ "base64 0.23.1",
+ "ciborium",
+ "getrandom 0.4.4",
+ "ipnet",
+ "openssl",
+ "p256 0.14.0",
+ "qrcodegen",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "totp-rs",
+ "touchgate",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+ "webauthn-rs",
  "zeroize",
 ]
 
@@ -9858,6 +10073,18 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "wnaf"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "795ca18b3fdb5e62bf982199278341ddcf7ebf7d32e25e212ad05d496e95f6fa"
+dependencies = [
+ "ff 0.14.0",
+ "group 0.14.0",
+ "hybrid-array",
+ "primefield",
+]
 
 [[package]]
 name = "writeable"

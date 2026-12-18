@@ -144,6 +144,10 @@ public struct NullStation: StationDriving {
     public func testSignIn(_ mode: PortalAuth) throws -> SignInTestOutcome {
         throw NullStationError.noEngine
     }
+    public func testSignIn(_ mode: PortalAuth, user: String, password: String) throws
+        -> SignInTestOutcome
+    { .unreachable }
+    public var compiledNetworks: CompiledNetworks { .all }
     public func testDMRLogin(
         system: String, host: String, port: UInt16, radioID: UInt32, password: String
     ) throws -> DMRLoginOutcome { throw NullStationError.noEngine }
@@ -375,7 +379,8 @@ extension CallSession {
         // way, in an item of its own.
         let session = CallSession(
             station: station, hasCredentials: hasCredentials, credentials: credentials,
-            dmrPasswords: dmrPasswords, echolinkPasswords: echolinkPasswords)
+            dmrPasswords: dmrPasswords, echolinkPasswords: echolinkPasswords,
+            credentialStore: store)
         session.applyAudioSettings(audio)  // restore saved devices + gains
         return session
     }

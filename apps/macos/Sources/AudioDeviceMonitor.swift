@@ -236,6 +236,35 @@
                 present: true, hogOwner: hogOwner(id, input: input), ourPID: ourPID)
         }
 
+        /// The name of the Mac's own microphone (`input`) or speakers, or nil
+        /// when there is none in that direction, as on a Mac mini without a
+        /// microphone. "Own" means the device's transport type is built-in.
+        /// Opens nothing.
+        static func builtInDeviceName(input: Bool) -> String? {
+            var a = addr(kAudioHardwarePropertyDevices)
+            var size: UInt32 = 0
+            guard
+                AudioObjectGetPropertyDataSize(
+                    AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size) == noErr
+            else { return nil }
+            var ids = [AudioDeviceID](
+                repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+            guard
+                AudioObjectGetPropertyData(
+                    AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size, &ids) == noErr
+            else { return nil }
+            return ids.first { isBuiltIn($0) && hasStreams($0, input: input) }.map(name(of:))
+        }
+
+        private static func isBuiltIn(_ id: AudioDeviceID) -> Bool {
+            var a = addr(kAudioDevicePropertyTransportType)
+            var transport: UInt32 = 0
+            var size = UInt32(MemoryLayout<UInt32>.size)
+            guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, &transport) == noErr
+            else { return false }
+            return transport == kAudioDeviceTransportTypeBuiltIn
+        }
+
         private static func addr(
             _ selector: AudioObjectPropertySelector,
             _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal

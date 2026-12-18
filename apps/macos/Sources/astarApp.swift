@@ -144,6 +144,11 @@ struct AstarApp: App {
         // Which pane the main window shows. Owned here because BOTH the popover's
         // footer button and the main menu's Settings… item drive it (astar-1f7d).
         let navigation = AppNavigation()
+        /// The setup wizard's state. Built on first use, after the session,
+        /// the vocoder list and the dialer it reads.
+        lazy var wizard = SetupWizardModel(
+            session: session, setups: setups, vocoders: vocoders, bluetooth: bluetooth,
+            serial: serial, navigation: navigation, dialer: dialer)
         /// Settings → Vocoders (vocoder trust): the AMBE sticks this Mac may
         /// open. A change is handed straight to the session's station, so the
         /// next D-Star/YSF/NXDN/DMR connect sees it; the session read the same
@@ -210,11 +215,15 @@ struct AstarApp: App {
                 remoteKeys: makeRemoteKeys(), setups: setups, micAnalyzer: micAnalyzer,
                 deviceMonitor: deviceMonitor, navigation: navigation,
                 reflectors: reflectors, allstar: allstar, vocoders: vocoders,
-                dialer: dialer)
+                dialer: dialer, wizard: wizard)
             // Replace SwiftUI's placeholder menu (whose Settings… item opened the
             // empty `Settings { EmptyView() }` scene) with a real one — astar-1f7d.
             MainMenu.install(target: self)
             announcer = AccessibilityAnnouncer(session: session, bluetooth: bluetooth)
+            navigation.onSetupPaneChange = { [weak self] open in
+                self?.session.setupPaneOpen = open
+            }
+            session.setupPaneOpen = navigation.pane.isSetupPane
             // Baseline poll for the whole app lifetime, so the menu-bar tint, serial
             // PTT, and right-click status stay live even when the popover is closed.
             // The popover pauses this only while Settings is open (to avoid the device
@@ -249,22 +258,25 @@ struct AstarApp: App {
             Task { @MainActor in try? await allstar.sync(trigger: .automatic) }
         }
 
-        /// First launch with no AllStarLink account: raise the window on Settings
-        /// (astar-4e8a). astar is a menu-bar app, so otherwise a new user sees an
-        /// asterisk and nothing else, with no hint that an account is needed
-        /// before the dial field will accept anything.
+        /// First launch with no AllStarLink account: raise the window on the
+        /// setup wizard (astar-4e8a). astar is a menu-bar app, so otherwise a new
+        /// user sees an asterisk and nothing else, with no hint of what to set
+        /// up before the dial field will accept anything.
         ///
         /// Once only — M17 needs no portal login, so running astar without
         /// AllStarLink credentials is legitimate and must not be nagged at.
+        /// Someone who saw the old first-run Settings page is not interrupted;
+        /// Settings has **Set up astar…** for them.
         private func showWelcomeIfUnconfigured() {
             let welcome = WelcomePreference()
             guard
-                FirstRunPresentation.raisesWindowAtLaunch(
+                FirstRunPresentation.launchWindow(
                     hasCredentials: session.hasCredentials,
-                    hasShownWelcome: welcome.hasShownWelcome)
+                    hasShownWelcome: welcome.hasShownWelcome,
+                    wizardFinished: WizardState.load().finished) == .setupWizard
             else { return }
             welcome.markShown()
-            statusController?.showSettings()
+            statusController?.showSetupWizard()
         }
 
         /// Finish an open recording before the process goes, so its FLAC
@@ -360,7 +372,11 @@ struct AstarApp: App {
             } onChange: { [weak self] device in
                 guard let self else { return }
                 if let device, device.remoteKeys != nil {
-                    self.makeRemoteKeys().attach(device: device)
+                    // In the setup wizard the step explains Input Monitoring
+                    // first and asks only from its own button.
+                    self.makeRemoteKeys().attach(
+                        device: device,
+                        requestAccessNow: self.navigation.pane != .setupWizard)
                 } else {
                     self.remoteKeys?.detach()
                 }

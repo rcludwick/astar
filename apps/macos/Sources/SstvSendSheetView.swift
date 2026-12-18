@@ -32,7 +32,10 @@
 
         var body: some View {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Send Picture").font(.headline)
+                HStack(spacing: 6) {
+                    Text("Send Picture").font(.headline)
+                    ExperimentalBadge()
+                }
                 Group {
                     chooseRow
                     preview
@@ -67,7 +70,11 @@
         private var chooseRow: some View {
             HStack(spacing: 8) {
                 Button("Choose Image…", action: chooseImage)
-                Text("or drop an image here")
+                Button("Use Test Image") { sheet.useTestImage() }
+                    .help(
+                        "Load a test card drawn for this mode: colour bars, grey steps, fine lines, and your callsign with the mode's name. Loading it sends nothing; only Send transmits."
+                    )
+                Text("or drop one here")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 8)

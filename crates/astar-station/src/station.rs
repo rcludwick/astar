@@ -1391,6 +1391,17 @@ impl Station {
             .portal
             .as_ref()
             .ok_or(StationError::Portal(astar_asl3::Asl3Error::TokenNotFound))?;
+        self.mint_caller_name_with(mode, creds)
+    }
+
+    /// Sign in by `mode` with `creds`, which the caller holds for this one
+    /// call. Everything else (the portal, the client id) comes from the
+    /// station's config.
+    fn mint_caller_name_with(
+        &self,
+        mode: astar_asl3::PortalAuth,
+        creds: &astar_asl3::PortalCredentials,
+    ) -> Result<String, StationError> {
         let client_id = self.config.app_client_id.as_deref().unwrap_or_default();
         let portal = self
             .config
@@ -1474,6 +1485,25 @@ impl Station {
     /// NOTE: performs blocking network I/O (HTTPS); call it off any UI thread.
     pub fn test_sign_in(&self, mode: astar_asl3::PortalAuth) -> Result<(), StationError> {
         let _ = self.mint_caller_name_by(mode)?;
+        Ok(())
+    }
+
+    /// [`Station::test_sign_in`] with the credentials the caller passes, for
+    /// this one call. The station reads them, signs in, and drops them: they
+    /// are never stored on it, never logged, and never in an error. This is
+    /// the setup wizard's Test button, which runs before anything is saved.
+    ///
+    /// # Errors
+    /// [`StationError::Portal`] when the sign-in fails, with the category in
+    /// the wrapped [`astar_asl3::Asl3Error`].
+    ///
+    /// NOTE: performs blocking network I/O (HTTPS); call it off any UI thread.
+    pub fn test_sign_in_with(
+        &self,
+        mode: astar_asl3::PortalAuth,
+        creds: &astar_asl3::PortalCredentials,
+    ) -> Result<(), StationError> {
+        let _ = self.mint_caller_name_with(mode, creds)?;
         Ok(())
     }
 

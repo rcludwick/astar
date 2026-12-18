@@ -492,12 +492,16 @@ fn port80_fixtures() {
 #[cfg(feature = "auth")]
 mod auth_cases {
     use super::*;
-    use crate::auth::store::Role;
-    use crate::auth::{AuthService, AuthSettings};
 
-    fn with_auth() -> (Arc<NodeController>, Arc<AuthService>, tempfile::TempDir) {
+    fn with_auth() -> (
+        Arc<NodeController>,
+        Arc<crate::auth::Auth>,
+        tempfile::TempDir,
+    ) {
         let dir = tempfile::tempdir().unwrap();
-        let auth = Arc::new(AuthService::open(AuthSettings::defaults(dir.path())));
+        let auth = Arc::new(crate::auth::Auth::from(crate::auth::AuthService::open(
+            crate::auth::defaults(dir.path()),
+        )));
         let c = ctrl();
         c.set_auth(Arc::clone(&auth));
         (c, auth, dir)
@@ -506,8 +510,14 @@ mod auth_cases {
     #[test]
     fn public_bind_auth_fixtures() {
         let (c, auth, _d) = with_auth();
-        let cookie = format!("astar_session={}", auth.test_sign_in("A1DM", Role::Admin));
-        let viewer = format!("astar_session={}", auth.test_sign_in("V1EW", Role::Viewer));
+        let cookie = format!(
+            "astar_session={}",
+            crate::auth::testing::sign_in(&auth, "A1DM", crate::auth::admin_role())
+        );
+        let viewer = format!(
+            "astar_session={}",
+            crate::auth::testing::sign_in(&auth, "V1EW", crate::auth::viewer_role())
+        );
         let cases: Vec<Case> = vec![
             (
                 "admin_status_no_cookie",

@@ -68,6 +68,10 @@ extension CallSession: BluetoothPTTSink {
                 // A dial in flight (from the popover or the button) is left
                 // alone: no second dial starts.
                 if isConnecting || status == .dialing { return .refused }
+                // With Settings or the wizard open a press dials nothing.
+                guard SetupPaneButtonRule.idlePress(setupPaneOpen: setupPaneOpen) else {
+                    return .refused
+                }
                 return onIdlePress?() == true ? .dialed : .refused
             }
             guard !txDisabled, canTransmit else { return .refused }

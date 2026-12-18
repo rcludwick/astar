@@ -524,6 +524,41 @@
 #define IAX_DMR_LOGIN_UNREACHABLE 5
 
 /**
+ * [`astar_networks_compiled`]: M17.
+ */
+#define ASTAR_NET_M17 (1 << 0)
+
+/**
+ * [`astar_networks_compiled`]: D-Star (the network itself, not a dongle).
+ */
+#define ASTAR_NET_DSTAR (1 << 1)
+
+/**
+ * [`astar_networks_compiled`]: System Fusion.
+ */
+#define ASTAR_NET_YSF (1 << 2)
+
+/**
+ * [`astar_networks_compiled`]: NXDN.
+ */
+#define ASTAR_NET_NXDN (1 << 3)
+
+/**
+ * [`astar_networks_compiled`]: DMR.
+ */
+#define ASTAR_NET_DMR (1 << 4)
+
+/**
+ * [`astar_networks_compiled`]: P25 Phase 1.
+ */
+#define ASTAR_NET_P25 (1 << 5)
+
+/**
+ * [`astar_networks_compiled`]: `EchoLink`.
+ */
+#define ASTAR_NET_ECHOLINK (1 << 6)
+
+/**
  * Top-level operating mode. Mirrors `astar_station::OperatingMode`.
  */
 typedef enum {
@@ -1742,6 +1777,24 @@ int iax_station_mint_token(IaxStation *st);
  * thread.
  */
 int iax_station_test_sign_in(IaxStation *st, int mode);
+
+/**
+ * [`iax_station_test_sign_in`] with the credentials passed here, for this one
+ * call. `portal_user` and `pass` are copied for the length of the call and
+ * stored nowhere (not on the station, not in a snapshot, error or log); the
+ * caller's own buffer is the caller's to scrub. The station's portal settings
+ * and its sign-in method are otherwise as in [`iax_station_test_sign_in`].
+ *
+ * Returns the same codes, plus [`IAX_ERR_NULL`] for a NULL station, user or
+ * password and [`IAX_ERR_UTF8`] for a string that is not UTF-8.
+ *
+ * NOTE: this performs blocking network I/O (HTTPS); call it off any UI
+ * thread.
+ */
+int iax_station_test_sign_in_with(IaxStation *st,
+                                  int mode,
+                                  const char *portal_user,
+                                  const char *pass);
 
 /**
  * Tear down any active call. Idempotent (no-op while idle). Returns
@@ -3384,6 +3437,13 @@ int iax_station_dmr_state(IaxStation *st, char *buf, uintptr_t len);
  * no hardware, so this is also what [`IaxState::p25_available`] reports.
  */
 int astar_p25_compiled(void);
+
+/**
+ * The networks this library was built with, one `ASTAR_NET_*` bit each,
+ * whatever hardware is attached. `AllStarLink` is always present and has no
+ * bit.
+ */
+uint32_t astar_networks_compiled(void);
 
 /**
  * Link to a `P25Reflector` and decode the audio on it (P25 Phase 1).

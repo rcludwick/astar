@@ -62,6 +62,9 @@
         /// call card reads it only for the "add your vocoder" hint and the
         /// connect error's way out.
         @Environment(VocoderSettings.self) private var vocoders
+        /// The setup wizard's state, kept by the app so the pane survives a
+        /// trip away and back, and so the first launch can open it.
+        @Environment(SetupWizardModel.self) private var wizard
         /// The operator dismissed the "a vocoder may be plugged in" hint. A
         /// convenience, remembered so it never nags after a "not now".
         @AppStorage("ui.vocoderHintDismissed") private var vocoderHintDismissed = false
@@ -184,6 +187,7 @@
                 case .reflectors: reflectorsPane
                 case .echolinkStations: echolinkStationsPane
                 case .micAnalyzer: micAnalyzerPane
+                case .setupWizard: SetupWizardView(model: wizard)
                 }
             }
             // Flexible sizing so the host window is resizable: a usable minimum, a
@@ -232,6 +236,14 @@
                 applyPollState(for: navigation.pane)
             }
             .onChange(of: session.status) { newStatus in
+                // A call starting closes the wizard to the dial card, where
+                // its meters and controls are.
+                if WizardFlow.paneAfterStatusChange(
+                    wizardOpen: navigation.pane == .setupWizard, status: newStatus)
+                    == .leaveForCall
+                {
+                    navigation.pane = .call
+                }
                 if newStatus != .answered && keyed { setKeyed(false) }  // unkey when the call ends
                 // Call over → compose state and history die with it; the
                 // engine already cancelled any in-flight sequence on teardown.
@@ -487,6 +499,7 @@
                     .keyboardShortcut("[", modifiers: .command)  // ⌘[ to go back
                     Text("Settings").font(.headline)
                     Spacer()
+                    setUpAstarButton
                     SettingsExpandAllButton()
                 }
                 .padding(.horizontal, 14)
@@ -557,6 +570,22 @@
             // long after "new" stopped being true.
             .onDisappear { setups.focusNewID = nil }
             .environment(settingsDisclosure)
+        }
+
+        /// **Set up astar…**, at the top of Settings. Off during a call or a
+        /// dial, because the wizard would close again as soon as it opened.
+        private var setUpAstarButton: some View {
+            let busy = isInCall || session.isConnecting
+            return Button("Set up astar…") {
+                wizard.open()
+                navigation.show(.setupWizard)
+            }
+            .controlSize(.small)
+            .disabled(busy)
+            .help(
+                busy
+                    ? "Setup is available when no call or dial is up. Hang up first."
+                    : "Go through the setup one step at a time")
         }
 
         /// Scroll Settings to the anchor something outside it asked for. On the
@@ -681,6 +710,7 @@
             case .reflectors: return 390
             case .echolinkStations: return 420
             case .micAnalyzer: return 480
+            case .setupWizard: return 390
             }
         }
 
@@ -691,6 +721,7 @@
             case .reflectors: return 620
             case .echolinkStations: return 620
             case .micAnalyzer: return 560
+            case .setupWizard: return 620
             }
         }
 
@@ -2197,7 +2228,7 @@
         /// function's back.
         private func applyPollState(for pane: AppPane) {
             let keepPolling = PollPolicy.keepsPolling(
-                onCallPane: pane == .call, serialActive: serial.isActive,
+                onCallPane: pane.keepsPolling, serialActive: serial.isActive,
                 bluetoothLinked: bluetooth.isLinked, onAir: session.ptt)
             if keepPolling {
                 if !session.isPolling { session.start() }

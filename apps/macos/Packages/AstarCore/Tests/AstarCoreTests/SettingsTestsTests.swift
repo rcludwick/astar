@@ -435,6 +435,36 @@ final class SettingsTestsTests: XCTestCase {
         XCTAssertEqual(call.password, secret)
     }
 
+    /// The wizard's Test: the ID in its field and the typed password, and
+    /// nothing saved by it.
+    func testTheWizardsDMRTestUsesTheFieldsIDAndTypedPassword() throws {
+        let (wizard, fake) = session(radioID: "1234567")
+        let typed = "typed-\(UUID().uuidString)"
+        XCTAssertEqual(
+            try wizard.testDMRLogin(
+                system: "tgif", host: "dmr.invalid", port: 62031, typedPassword: typed,
+                radioID: "7654321"),
+            .accepted)
+        let call = try XCTUnwrap(fake.dmrLoginTests.last)
+        XCTAssertEqual(call.radioID, 7_654_321)
+        XCTAssertEqual(call.password, typed)
+        XCTAssertEqual(wizard.dmrRadioID, "1234567", "the saved ID is unchanged")
+    }
+
+    func testTheWizardsDMRTestFallsBackToTheSavedPassword() throws {
+        let (saved, fake) = session()
+        _ = try saved.testDMRLogin(
+            system: "tgif", host: "dmr.invalid", port: 62031, typedPassword: "",
+            radioID: "1234567")
+        XCTAssertEqual(fake.dmrLoginTests.last?.password, secret)
+        let (bare, bareFake) = session(passwords: [:])
+        XCTAssertThrowsError(
+            try bare.testDMRLogin(
+                system: "tgif", host: "dmr.invalid", port: 62031, typedPassword: nil,
+                radioID: "1234567"))
+        XCTAssertTrue(bareFake.dmrLoginTests.isEmpty)
+    }
+
     func testADMRTestNeedsAPasswordAndARadioID() {
         func refusal(_ session: CallSession, system: String = "tgif") -> CallSession.ConnectError? {
             do {

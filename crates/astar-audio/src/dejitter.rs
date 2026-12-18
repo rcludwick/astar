@@ -24,10 +24,15 @@
 //!   costs what a link through a stock node already does.
 //! * **A late frame.** If a frame misses its tick anyway, that tick is
 //!   silence. When the frame then arrives with nothing queued behind it, the
-//!   schedule slips back one tick so it plays, and the hold deepens by one
-//!   tick for the rest of the member's life, up to [`MAX_HOLD_TICKS`] (4:
-//!   80 ms). Past that, a late frame is dropped, and so is a frame for a
-//!   slot that already played (a duplicate or a retransmission).
+//!   schedule slips back by as many ticks as the frame is late, so it and
+//!   everything behind it play, and the hold deepens by the same amount, up
+//!   to [`MAX_HOLD_TICKS`] (10: 200 ms, the receive jitter buffer's own
+//!   `max_jitterbuf`). Lateness past that ceiling is dropped, oldest first,
+//!   and so is a frame for a slot that already played (a duplicate or a
+//!   retransmission). A path that stalls and then delivers what it held in
+//!   one burst therefore costs one silence the length of the stall, never
+//!   lost audio, and once the hold covers the stall, the next one of that
+//!   size costs nothing (nodebench Finding 9).
 //! * **A lost frame.** A slot whose frame never came, with later frames
 //!   already queued, is one tick of silence in its place, and the frames
 //!   after it keep their timing. No waveform is invented: the receive jitter
@@ -35,7 +40,10 @@
 //! * **Realign.** Five ticks (100 ms) with nothing queued and nothing played
 //!   end the spurt; the next frame anchors a new one with a fresh hold, so
 //!   latency never carries from one over to the next. A spurt with no late
-//!   frame relaxes the hold by one tick, back towards the base.
+//!   frame halves how far the hold sits above the base (at least one tick).
+//!   An ended spurt's timeline is remembered for a second: a frame that
+//!   belongs to it and is late on it is the end of a stall, not a new over,
+//!   and picks the spurt up again where it stopped.
 //! * **Bounded.** If the queue ever runs more than two ticks deeper than the
 //!   hold (the bridge's own clock stalled, or a burst after an outage), the
 //!   oldest frames are dropped so the delay stays within the hold.
@@ -48,8 +56,11 @@ use std::collections::BTreeMap;
 /// Ticks the first frame of a talk spurt is held before it plays (40 ms).
 pub(crate) const BASE_HOLD_TICKS: u32 = 2;
 
-/// The deepest the hold grows after late frames (80 ms).
-pub(crate) const MAX_HOLD_TICKS: u32 = 4;
+/// The deepest the hold grows after late frames (200 ms): the receive
+/// jitter buffer's own ceiling, [`crate::IAX_JITTER_CONFIG`]'s
+/// `max_jitterbuf`, so a link through astar-server absorbs what a link
+/// through a stock node does.
+pub(crate) const MAX_HOLD_TICKS: u32 = 10;
 
 /// Consecutive ticks with nothing queued that end a talk spurt (100 ms, the
 /// bridge's own transmit hangover).
@@ -65,7 +76,7 @@ const RESYNC_SLOTS: i64 = 50;
 
 /// The longest a cushion can hold audio after its last frame arrived: the
 /// deepest hold, the trim slack above it, and the frame being played
-/// (`(MAX_HOLD_TICKS + TRIM_SLACK + 1)` ticks of 20 ms, 140 ms). Past this,
+/// (`(MAX_HOLD_TICKS + TRIM_SLACK + 1)` ticks of 20 ms, 260 ms). Past this,
 /// everything it held has played.
 #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
 pub const MAX_DRAIN: std::time::Duration =
@@ -130,6 +141,10 @@ pub(crate) struct Dejitter {
     spurt: Option<Spurt>,
     /// Current hold, ticks: [`BASE_HOLD_TICKS`]..=[`MAX_HOLD_TICKS`].
     hold: u32,
+    /// The last spurt after it ended, its schedule still moving on with the
+    /// ticks, for up to [`RESYNC_SLOTS`] ticks: a stall longer than the
+    /// spurt's end resumes it rather than starting a new one.
+    lapsed: Option<Spurt>,
 }
 
 impl Default for Dejitter {
@@ -138,6 +153,7 @@ impl Default for Dejitter {
             queue: BTreeMap::new(),
             spurt: None,
             hold: BASE_HOLD_TICKS,
+            lapsed: None,
         }
     }
 }
@@ -150,6 +166,15 @@ impl Dejitter {
         } else {
             DEFAULT_FRAME_MS
         };
+        if self.spurt.is_none()
+            && let Some(lapsed) = self.lapsed.take()
+        {
+            let slot = lapsed.slot_of(ts_ms);
+            if slot < lapsed.next && lapsed.last_played.is_none_or(|p| slot > p) {
+                // Late on the spurt that ended: the end of a stall.
+                self.spurt = Some(lapsed);
+            }
+        }
         let hold = self.hold;
         let spurt = self
             .spurt
@@ -169,13 +194,20 @@ impl Dejitter {
                 // Reordered ahead of the spurt's first frame, before anything
                 // has played: it still has its place.
                 spurt.next = slot;
-            } else if slot == spurt.next - 1 && self.queue.is_empty() && hold < MAX_HOLD_TICKS {
-                // It missed its tick by one, which played silence; nothing is
-                // queued behind it. Slip the schedule back one tick so it
-                // plays, and hold one tick deeper from here on.
-                spurt.next = slot;
+            } else if self.queue.is_empty() && hold < MAX_HOLD_TICKS {
+                // It missed its tick, which played silence, and nothing is
+                // queued behind it: the path was slow, not lossy. Slip the
+                // schedule back as far as it is late, up to the ceiling, so it
+                // and the frames behind it play, and hold that much deeper
+                // from here on.
+                let back = (spurt.next - slot).min(i64::from(MAX_HOLD_TICKS - hold));
+                spurt.next -= back;
                 spurt.slipped = true;
-                self.hold += 1;
+                self.hold += u32::try_from(back).unwrap_or(0);
+                if slot < spurt.next {
+                    // Later than the ceiling: this one is lost.
+                    return;
+                }
             } else {
                 // Too late to play: its slot is gone.
                 return;
@@ -197,7 +229,18 @@ impl Dejitter {
     /// One bridge tick: the frame due now, or `None` while holding, for a
     /// lost or late frame (a tick of silence), or between spurts.
     pub(crate) fn tick(&mut self) -> Option<Vec<i16>> {
-        let spurt = self.spurt.as_mut()?;
+        let Some(spurt) = self.spurt.as_mut() else {
+            if let Some(lapsed) = self.lapsed.as_mut() {
+                lapsed.next += 1;
+                if lapsed
+                    .last_played
+                    .is_none_or(|p| lapsed.next - p > RESYNC_SLOTS)
+                {
+                    self.lapsed = None;
+                }
+            }
+            return None;
+        };
         if spurt.wait > 0 {
             spurt.wait -= 1;
             return None;
@@ -215,9 +258,10 @@ impl Dejitter {
             spurt.empty += 1;
             if spurt.empty >= END_TICKS {
                 if !spurt.slipped {
-                    self.hold = self.hold.saturating_sub(1).max(BASE_HOLD_TICKS);
+                    let excess = self.hold.saturating_sub(BASE_HOLD_TICKS);
+                    self.hold -= excess.div_ceil(2);
                 }
-                self.spurt = None;
+                self.lapsed = self.spurt.take();
             }
         } else {
             spurt.empty = 0;
@@ -290,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_later_than_the_hold_slips_once_and_the_hold_deepens() {
+    fn a_late_frame_slips_the_schedule_as_far_as_it_is_late() {
         let mut d = Dejitter::default();
         d.put(f(1), 0, 20);
         run(&mut d, 2);
@@ -299,10 +343,11 @@ mod tests {
         d.put(f(3), 40, 20);
         assert_eq!(run(&mut d, 2), [Some(2), Some(3)], "slipped one tick");
         assert_eq!(d.hold(), BASE_HOLD_TICKS + 1);
-        // A frame two ticks too late is dropped.
+        // A frame two ticks late slips two ticks and still plays.
         run(&mut d, 2);
         d.put(f(4), 60, 20);
-        assert_eq!(run(&mut d, 1), [None]);
+        assert_eq!(run(&mut d, 1), [Some(4)]);
+        assert_eq!(d.hold(), BASE_HOLD_TICKS + 3);
     }
 
     #[test]
@@ -375,6 +420,96 @@ mod tests {
         }
         let played: Vec<_> = run(&mut d, 6).into_iter().flatten().collect();
         assert_eq!(played, [7, 8, 9, 10], "the oldest frames were dropped");
+    }
+
+    /// Play arrivals `(arrive_ms, k)` (frame `k` sent at `20 * k` ms) into a
+    /// cushion ticked every 20 ms at `20 * i + 10` ms, for `ticks` ticks.
+    /// Returns what each tick played.
+    fn replay(arrivals: &[(i64, i16)], ticks: i64) -> (Dejitter, Vec<Option<i16>>) {
+        let mut d = Dejitter::default();
+        let mut next = 0;
+        let mut out = Vec::new();
+        for i in 0..ticks {
+            let edge = 20 * i + 10;
+            while next < arrivals.len() && arrivals[next].0 <= edge {
+                let (_, k) = arrivals[next];
+                d.put(f(k), 20 * i64::from(k), 20);
+                next += 1;
+            }
+            out.push(d.tick().map(|p| p[0]));
+        }
+        (d, out)
+    }
+
+    /// Frames `0..n` sent every 20 ms, each arriving 3 ms after it was sent,
+    /// except that a path stall holds back everything sent in `stall`
+    /// (sender ms) until `stall.end + late_ms`, when it arrives in a burst:
+    /// what an in-order relay does with one packet held up.
+    fn stalled(n: i16, stalls: &[(std::ops::Range<i64>, i64)]) -> Vec<(i64, i16)> {
+        (0..n)
+            .map(|k| {
+                let sent = 20 * i64::from(k);
+                let held = stalls
+                    .iter()
+                    .find(|(r, _)| r.contains(&sent))
+                    .map_or(sent + 3, |(r, late)| r.start + late);
+                (held, k)
+            })
+            .collect()
+    }
+
+    fn played(out: &[Option<i16>]) -> Vec<i16> {
+        out.iter().flatten().copied().collect()
+    }
+
+    #[test]
+    fn a_stall_followed_by_a_burst_loses_no_audio() {
+        // Frames sent from 1000 ms to 1180 ms are held up and all arrive at
+        // 1200 ms (the first of them 200 ms late): longer than a spurt's
+        // 100 ms end, and a burst far deeper than the base hold. Nothing may
+        // be thrown away; the audio after the stall just plays later.
+        let arrivals = stalled(150, &[(1000..1200, 200)]);
+        let (d, out) = replay(&arrivals, 200);
+        assert_eq!(played(&out), (0..150).collect::<Vec<_>>());
+        assert!(d.hold() > BASE_HOLD_TICKS, "the hold followed the lateness");
+    }
+
+    #[test]
+    fn a_second_stall_like_the_first_plays_without_a_gap() {
+        // Once the hold has grown to cover a 200 ms stall, the next one of
+        // the same size costs no silence at all.
+        let arrivals = stalled(250, &[(1000..1200, 200), (3000..3200, 200)]);
+        let (_, out) = replay(&arrivals, 300);
+        assert_eq!(played(&out), (0..250).collect::<Vec<_>>());
+        let first = out
+            .iter()
+            .position(|p| *p == Some(140))
+            .expect("140 played");
+        let last = out
+            .iter()
+            .position(|p| *p == Some(160))
+            .expect("160 played");
+        assert_eq!(
+            last - first,
+            20,
+            "no tick of silence across the second stall"
+        );
+    }
+
+    #[test]
+    fn a_stall_longer_than_the_ceiling_loses_only_the_excess() {
+        // 300 ms is more than the 200 ms ceiling: the oldest 100 ms of the
+        // burst are dropped, and everything after them plays.
+        let arrivals = stalled(150, &[(1000..1300, 300)]);
+        let (d, out) = replay(&arrivals, 220);
+        let got = played(&out);
+        let lost: Vec<i16> = (0..150).filter(|k| !got.contains(k)).collect();
+        assert!(lost.len() <= 6, "lost {lost:?}");
+        assert!(lost.iter().all(|k| (50..65).contains(k)), "lost {lost:?}");
+        assert_eq!(d.hold(), MAX_HOLD_TICKS);
+        let mut sorted = got.clone();
+        sorted.sort_unstable();
+        assert_eq!(got, sorted, "in order");
     }
 
     #[test]

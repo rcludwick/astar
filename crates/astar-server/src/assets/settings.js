@@ -908,8 +908,8 @@ async function postJson(path, payload, retried) {
   if (!body || typeof body !== "object") body = {};
   // Signed in on the public page and the last credential use is too old for
   // a save: confirm it's you, then send the same request once more.
-  if (res.status === 401 && body.error === "reauth_required" && !retried && window.astarAuth) {
-    if (await window.astarAuth.stepUp("Saving settings needs a fresh confirmation.")) {
+  if (res.status === 401 && body.error === "reauth_required" && !retried && window.touchgate) {
+    if (await window.touchgate.stepUp("Saving settings needs a fresh confirmation.")) {
       return postJson(path, payload, true);
     }
   }

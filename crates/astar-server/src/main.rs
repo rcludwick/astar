@@ -591,11 +591,14 @@ fn run_serve_mode(
     // the console (a loopback peer) still reaches everything.
     #[cfg(feature = "auth")]
     {
-        let settings = astar_server::auth::AuthSettings::from_config(
-            cfg,
-            &astar_server::config::state_dir(config_path),
-        );
-        let auth = Arc::new(astar_server::auth::AuthService::open(settings));
+        let auth =
+            match astar_server::auth::open(cfg, &astar_server::config::state_dir(config_path)) {
+                Ok(a) => Arc::new(a),
+                Err(e) => {
+                    eprintln!("astar-server: cannot start: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
         if let Some(why) = auth.disabled() {
             eprintln!("astar-server: sign-in: {why}");
         }

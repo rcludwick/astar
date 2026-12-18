@@ -1282,6 +1282,56 @@ pub unsafe extern "C" fn iax_station_test_sign_in(st: *mut IaxStation, mode: c_i
     .unwrap_or(IAX_ERR_PANIC)
 }
 
+/// [`iax_station_test_sign_in`] with the credentials passed here, for this one
+/// call. `portal_user` and `pass` are copied for the length of the call and
+/// stored nowhere (not on the station, not in a snapshot, error or log); the
+/// caller's own buffer is the caller's to scrub. The station's portal settings
+/// and its sign-in method are otherwise as in [`iax_station_test_sign_in`].
+///
+/// Returns the same codes, plus [`IAX_ERR_NULL`] for a NULL station, user or
+/// password and [`IAX_ERR_UTF8`] for a string that is not UTF-8.
+///
+/// NOTE: this performs blocking network I/O (HTTPS); call it off any UI
+/// thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_station_test_sign_in_with(
+    st: *mut IaxStation,
+    mode: c_int,
+    portal_user: *const c_char,
+    pass: *const c_char,
+) -> c_int {
+    if st.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let station = unsafe { &*st };
+    catch_unwind(AssertUnwindSafe(|| {
+        let user = match unsafe { req_str(portal_user) } {
+            Ok(s) => s.to_string(),
+            Err(c) => return c,
+        };
+        let password = match unsafe { req_str(pass) } {
+            Ok(s) => s.to_string(),
+            Err(c) => return c,
+        };
+        let Some(mode) = portal_auth_from_c(mode) else {
+            return IAX_ERR_INVALID;
+        };
+        // Owned here and dropped at the end of this call; the node is empty,
+        // so only the API sign-ins run (the legacy scrape needs a node).
+        let creds = PortalCredentials {
+            user,
+            password,
+            node: String::new(),
+        };
+        match station.inner.test_sign_in_with(mode, &creds) {
+            Ok(()) => IAX_SIGN_IN_OK,
+            Err(StationError::Portal(e)) => sign_in_code(&e),
+            Err(e) => station.fail(&e),
+        }
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
 /// Tear down any active call. Idempotent (no-op while idle). Returns
 /// [`IAX_OK`], [`IAX_ERR_NULL`], or [`IAX_ERR_PANIC`].
 #[unsafe(no_mangle)]
@@ -6599,6 +6649,43 @@ pub extern "C" fn astar_p25_compiled() -> c_int {
     c_int::from(astar_station::p25_compiled())
 }
 
+/// [`astar_networks_compiled`]: M17.
+pub const ASTAR_NET_M17: u32 = 1 << 0;
+/// [`astar_networks_compiled`]: D-Star (the network itself, not a dongle).
+pub const ASTAR_NET_DSTAR: u32 = 1 << 1;
+/// [`astar_networks_compiled`]: System Fusion.
+pub const ASTAR_NET_YSF: u32 = 1 << 2;
+/// [`astar_networks_compiled`]: NXDN.
+pub const ASTAR_NET_NXDN: u32 = 1 << 3;
+/// [`astar_networks_compiled`]: DMR.
+pub const ASTAR_NET_DMR: u32 = 1 << 4;
+/// [`astar_networks_compiled`]: P25 Phase 1.
+pub const ASTAR_NET_P25: u32 = 1 << 5;
+/// [`astar_networks_compiled`]: `EchoLink`.
+pub const ASTAR_NET_ECHOLINK: u32 = 1 << 6;
+
+/// The networks this library was built with, one `ASTAR_NET_*` bit each,
+/// whatever hardware is attached. `AllStarLink` is always present and has no
+/// bit.
+#[unsafe(no_mangle)]
+pub extern "C" fn astar_networks_compiled() -> u32 {
+    let mut bits = 0;
+    for (on, bit) in [
+        (cfg!(feature = "m17"), ASTAR_NET_M17),
+        (cfg!(feature = "dstar"), ASTAR_NET_DSTAR),
+        (cfg!(feature = "ysf"), ASTAR_NET_YSF),
+        (cfg!(feature = "nxdn"), ASTAR_NET_NXDN),
+        (cfg!(feature = "dmr"), ASTAR_NET_DMR),
+        (cfg!(feature = "p25"), ASTAR_NET_P25),
+        (cfg!(feature = "echolink"), ASTAR_NET_ECHOLINK),
+    ] {
+        if on {
+            bits |= bit;
+        }
+    }
+    bits
+}
+
 /// Link to a `P25Reflector` and decode the audio on it (P25 Phase 1).
 ///
 /// `host` is `host[:port]` (an IPv6 literal in brackets); a bare host gets
@@ -8447,6 +8534,87 @@ mod settings_test_tests {
             IAX_SIGN_IN_NO_TOKEN
         );
         unsafe { iax_station_free(st) };
+    }
+
+    #[test]
+    fn networks_compiled_matches_features() {
+        let bits = astar_networks_compiled();
+        for (bit, on) in [
+            (ASTAR_NET_M17, cfg!(feature = "m17")),
+            (ASTAR_NET_DSTAR, cfg!(feature = "dstar")),
+            (ASTAR_NET_YSF, cfg!(feature = "ysf")),
+            (ASTAR_NET_NXDN, cfg!(feature = "nxdn")),
+            (ASTAR_NET_DMR, cfg!(feature = "dmr")),
+            (ASTAR_NET_P25, cfg!(feature = "p25")),
+            (ASTAR_NET_ECHOLINK, cfg!(feature = "echolink")),
+        ] {
+            assert_eq!(bits & bit != 0, on, "bit {bit:#x}");
+        }
+        assert_eq!(bits >> 7, 0, "no bit beyond EchoLink");
+    }
+
+    #[test]
+    fn test_sign_in_with_does_not_store() {
+        use std::sync::{Arc, Mutex};
+        const TYPED: &str = "typed-secret-B";
+        let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+        let log = Arc::clone(&seen);
+        let stub = serve(move |rq| {
+            let body = rq.body_str();
+            log.lock().unwrap().push(body.to_string());
+            Response::text(200, r#"{"status":true,"auth-token":"tok"}"#)
+        });
+        let st = station(Some(stub.url()));
+        let mode = IAX_PORTAL_AUTH_APPAUTH_ONLY;
+        let rc = unsafe {
+            iax_station_test_sign_in_with(st, mode, c"W1TYPED".as_ptr(), c"typed-secret-B".as_ptr())
+        };
+        assert_eq!(rc, IAX_SIGN_IN_OK);
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 1);
+            assert!(seen[0].contains("W1TYPED") && seen[0].contains(TYPED));
+            assert!(!seen[0].contains("N0CALL") && !seen[0].contains(PASSWORD));
+        }
+        // The station's own credentials are untouched.
+        assert_eq!(
+            unsafe { iax_station_test_sign_in(st, mode) },
+            IAX_SIGN_IN_OK
+        );
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 2);
+            assert!(seen[1].contains("N0CALL") && seen[1].contains(PASSWORD));
+            assert!(!seen[1].contains(TYPED));
+        }
+        // And the typed ones are nowhere on the station.
+        let debug = format!("{:?}", unsafe { &(*st).inner });
+        let snap = format!("{:?}", unsafe { (*st).inner.snapshot() });
+        assert!(!debug.contains(TYPED) && !debug.contains("W1TYPED"));
+        assert!(!snap.contains(TYPED) && !snap.contains("W1TYPED"));
+        unsafe { iax_station_free(st) };
+    }
+
+    #[test]
+    fn test_sign_in_with_refuses_null_and_a_bad_mode() {
+        let st = station(None);
+        let (u, p) = (c"W1TYPED".as_ptr(), c"pw".as_ptr());
+        unsafe {
+            assert_eq!(
+                iax_station_test_sign_in_with(ptr::null_mut(), 0, u, p),
+                IAX_ERR_NULL
+            );
+            assert_eq!(
+                iax_station_test_sign_in_with(st, IAX_PORTAL_AUTH_WT_ONLY, ptr::null(), p),
+                IAX_ERR_NULL
+            );
+            assert_eq!(
+                iax_station_test_sign_in_with(st, IAX_PORTAL_AUTH_WT_ONLY, u, ptr::null()),
+                IAX_ERR_NULL
+            );
+            assert_eq!(iax_station_test_sign_in_with(st, 99, u, p), IAX_ERR_INVALID);
+            iax_station_free(st);
+        }
     }
 
     #[test]

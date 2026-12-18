@@ -17,6 +17,7 @@
 mod decode;
 mod mode;
 mod png_out;
+mod vis;
 mod worker;
 
 pub use decode::{

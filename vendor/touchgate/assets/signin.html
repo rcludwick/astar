@@ -1,0 +1,71 @@
+<!doctype html>
+<!-- touchgate — Copyright (c) 2026 Rob Ludwick.
+     SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="tg-api" content="{{API}}">
+<meta name="tg-next-prefixes" content="{{NEXT_PREFIXES}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Sign in — {{TITLE}}</title>
+<link rel="stylesheet" href="auth.css">
+</head>
+<body>
+<div class="ambient ambient-a"></div>
+<div class="ambient ambient-b"></div>
+<div class="ambient ambient-c"></div>
+<main class="auth-narrow">
+  <section class="card auth-card" id="card" aria-labelledby="title">
+    <div>
+      <h1 id="title">Sign in</h1>
+      <p class="auth-host" id="host">{{TITLE}}</p>
+    </div>
+
+    <div id="no-admin" hidden>
+      <p class="lead">{{NO_ADMIN}} no admin yet, so there is nobody to sign in as.</p>
+{{BOOTSTRAP}}
+    </div>
+
+    <p class="banner warn" id="unavailable" hidden></p>
+    <p class="banner warn" id="plain-http" hidden>This connection isn't encrypted. Anyone on the network can watch this session and take it over.</p>
+
+    <div id="signin" hidden>
+      <div class="auth-form">
+        <button type="button" class="btn primary wide" id="passkey"><span class="glyph" aria-hidden="true">&#x1F511;&#xFE0E;</span>Sign in with a passkey</button>
+      </div>
+      <details class="advanced" id="more">
+        <summary>Use a security key or code</summary>
+        <form class="auth-form" id="name-form" autocomplete="on">
+          <label for="name">Your {{NAME_LABEL}}</label>
+          <input id="name" name="username" autocomplete="username webauthn"{{NAME_CAPS}} spellcheck="false" required>
+          <div class="auth-row" id="key-row">
+            <button type="submit" class="btn" id="key">Use security key</button>
+            <label class="check"><input type="checkbox" id="nopin"> My key has no PIN</label>
+          </div>
+          <div class="divider">or a code from your authenticator app</div>
+          <div class="auth-row">
+            <input id="code" class="code" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="123456" aria-label="Six-digit code">
+            <button type="button" class="btn" id="code-go">Sign in with code</button>
+          </div>
+        </form>
+      </details>
+    </div>
+
+    <p class="auth-msg err" id="msg" role="alert"></p>
+    <div id="after" hidden>
+      <p class="banner warn" id="after-text"></p>
+      <button type="button" class="btn primary wide" id="continue">Continue</button>
+    </div>
+
+    <div class="auth-foot">
+      <a href="/">&larr; {{HOME}}</a>
+      <span id="help">Passkeys come from your phone, computer or password manager.</span>
+    </div>
+  </section>
+</main>
+<script src="auth.js"></script>
+<script src="passkey.js"></script>
+<script src="signin.js"></script>
+</body>
+</html>

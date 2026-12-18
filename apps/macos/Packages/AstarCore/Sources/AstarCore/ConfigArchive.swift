@@ -238,7 +238,7 @@ public struct ConfigArchive: Codable, Equatable {
     /// folder is a path on this Mac, and a file must not choose where this
     /// Mac writes pictures. Adding these exclusions does not move
     /// `ConfigVersion`: nothing that was ever exported changes meaning.
-    public static let machineLocalPrefixes = ["vocoder.", "recording.packetLog", "sstv."]
+    public static let machineLocalPrefixes = ["vocoder.", "recording.packetLog", "sstv.", "wizard."]
 
     /// Interface state that stays on this Mac even though it sits under
     /// `ui.`: which Settings sections are folded (`SettingsSectionID`). How

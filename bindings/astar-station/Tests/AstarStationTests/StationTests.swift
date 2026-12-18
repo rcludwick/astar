@@ -974,6 +974,16 @@ final class StationTests: XCTestCase {
         }
     }
 
+    func testCompiledNetworksAgreesWithTheSnapshotFlags() throws {
+        let nets = Station.compiledNetworks
+        let snap = try Station().snapshot()
+        XCTAssertEqual(nets.contains(.p25), Station.p25Compiled)
+        XCTAssertEqual(nets.contains(.p25), snap.p25Available)
+        XCTAssertEqual(nets.contains(.echolink), snap.echolinkAvailable)
+        XCTAssertEqual(CompiledNetworks.m17.rawValue, 1 << 0)
+        XCTAssertEqual(CompiledNetworks.echolink.rawValue, 1 << 6)
+    }
+
     /// Refused before a socket is opened.
     func testDMRLoginTestRefusesBrandMeister() throws {
         let station = try Station()

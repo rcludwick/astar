@@ -19,9 +19,9 @@ use serde_json::{Value, json};
 
 use crate::http::HttpResponse;
 
-use super::service::AuthService;
-use super::store::{CredentialKind, Role};
-use super::webauthn::rp_id_for;
+use super::Auth;
+use super::store::CredentialKind;
+use touchgate::webauthn::rp_id_for;
 
 /// The acknowledgement a stranding save carries.
 pub const ACK_STRAND: &str = "web.hostnames.strand";
@@ -29,7 +29,7 @@ pub const ACK_STRAND: &str = "web.hostnames.strand";
 /// Check a `POST /settings` body. `None` lets it through; `Some` is the
 /// answer instead.
 #[must_use]
-pub fn check_settings_save(svc: &AuthService, body: &[u8]) -> Option<HttpResponse> {
+pub fn check_settings_save(svc: &Auth, body: &[u8]) -> Option<HttpResponse> {
     let v: Value = serde_json::from_slice(body).ok()?;
     let patch = v.get("patch")?.as_object()?;
     let hosts_patch = patch.get("web.public_hostnames");
@@ -46,7 +46,7 @@ pub fn check_settings_save(svc: &AuthService, body: &[u8]) -> Option<HttpRespons
             .iter()
             .filter_map(Value::as_str)
             .map(|h| {
-                let h = svc.settings.node.as_deref().map_or_else(
+                let h = svc.node().map_or_else(
                     || h.to_string(),
                     |n| h.replace(crate::config::NODE_TOKEN, n),
                 );
@@ -79,14 +79,15 @@ pub fn check_settings_save(svc: &AuthService, body: &[u8]) -> Option<HttpRespons
                 }
             }
         }
-        let admin_left = d.users.iter().filter(|u| u.role == Role::Admin).any(|u| {
+        let admin = svc.settings.roles.admin.as_str();
+        let admin_left = d.users.iter().filter(|u| u.role.is_admin(admin)).any(|u| {
             d.credentials_of(u.id).any(|c| match &c.kind {
                 // Codes sign an admin in only while they have no key at all.
-                CredentialKind::Totp { .. } => d.codes_sign_in(u.id),
+                CredentialKind::Totp { .. } => d.codes_sign_in(u.id, admin),
                 k => k.rp_id().is_some_and(|r| live.contains(r)),
             })
         });
-        (stranded, users, admin_left, d.admin_count() > 0)
+        (stranded, users, admin_left, d.admin_count(admin) > 0)
     });
     if stranded == 0 {
         return None;
@@ -128,51 +129,11 @@ pub fn check_settings_save(svc: &AuthService, body: &[u8]) -> Option<HttpRespons
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::auth::service::tests::Fixture;
-    use crate::auth::session;
-    use crate::auth::store::{Credential, CredentialKind};
+    use crate::auth::testing::Fixture;
 
-    /// A user whose only credential is an authenticator app, which works on
-    /// any hostname.
-    fn add_totp(f: &Fixture, name: &str, role: Role) {
-        f.svc.test_sign_in(name, role);
-        let uid = f.svc.read(|d| d.user_by_name(name).unwrap().id);
-        f.svc
-            .mutate(|d| {
-                d.credentials.push(Credential {
-                    id: session::new_id(),
-                    user_id: uid,
-                    nickname: "app".into(),
-                    created: 0,
-                    last_used: None,
-                    kind: CredentialKind::Totp {
-                        secret: "JBSWY3DPEHPK3PXP".into(),
-                        last_step: 0,
-                    },
-                });
-                Ok(())
-            })
-            .unwrap();
-    }
-
-    /// Register a real passkey for `name` on the fixture's host.
-    fn add_passkey(f: &Fixture, role: &str, name: &str) {
-        use crate::auth::tests_e2e::{Browser, invite};
-        use webauthn_authenticator_rs::WebauthnAuthenticator;
-        use webauthn_authenticator_rs::softpasskey::SoftPasskey;
-        let token = invite(&f.svc, &json!({ "role": role }));
-        let mut b = Browser::new(&f.svc);
-        let mut pk = WebauthnAuthenticator::new(SoftPasskey::new(true));
-        let (_, v) = b.call(
-            "POST",
-            "/auth/invite/begin",
-            &json!({ "token": token, "name": name, "kind": "passkey" }),
-        );
-        let ccr = serde_json::from_value(v["options"].clone()).unwrap();
-        let reg = pk.do_registration(b.origin(), ccr).unwrap();
-        let (st, _) = b.call("POST", "/auth/invite/finish", &json!({ "credential": reg }));
-        assert_eq!(st, 200);
-    }
+    // The store astar-server wrote before touchgate (`Fixture::astar_store`):
+    // admins BOSS (no credential) and W1ABC (a passkey made on
+    // node.example.test, and an app), and viewer V1EWER (an app).
 
     fn save(hosts: &[&str], ack: bool) -> Vec<u8> {
         json!({
@@ -184,12 +145,15 @@ mod tests {
         .into_bytes()
     }
 
+    fn id_of(f: &Fixture, name: &str) -> uuid::Uuid {
+        f.svc.read(|d| d.user_by_name(name).unwrap().id)
+    }
+
     #[test]
     fn a_save_that_strands_the_only_admin_is_refused() {
-        let f = Fixture::new();
-        add_passkey(&f, "admin", "W1ABC");
-        // BOSS (the invite's maker) has no credential; W1ABC is the admin
-        // with a way in, and it is a passkey on node.example.test.
+        let f = Fixture::astar_store();
+        // BOSS has no credential; W1ABC is the admin with a way in, and it
+        // is a passkey on node.example.test (their app only steps up).
         let r = check_settings_save(&f.svc, &save(&["new.example.org"], true)).unwrap();
         assert_eq!(r.status, 400, "refused even when acknowledged");
         let v: Value = serde_json::from_slice(&r.body).unwrap();
@@ -197,8 +161,7 @@ mod tests {
             v.get("acknowledge").is_none(),
             "no acknowledgement unlocks it"
         );
-        let r = check_settings_save(&f.svc, &save(&["new.example.org"], true)).unwrap();
-        let msg = String::from_utf8(r.body).unwrap();
+        let msg = v["error"].as_str().unwrap();
         assert!(
             msg.contains("W1ABC") && msg.contains("astar-server admin invite"),
             "{msg}"
@@ -207,38 +170,36 @@ mod tests {
 
     #[test]
     fn a_save_that_strands_some_credentials_needs_an_acknowledgement() {
-        let f = Fixture::new();
-        add_passkey(&f, "viewer", "V1EW");
-        add_totp(&f, "A1DM", Role::Admin);
+        let f = Fixture::astar_store();
+        // The passkey becomes the viewer's; the admin keeps only an app,
+        // which signs an admin with no key in on any hostname.
+        let (w, v1) = (id_of(&f, "W1ABC"), id_of(&f, "V1EWER"));
+        f.svc
+            .mutate(|d| {
+                for c in &mut d.credentials {
+                    if c.user_id == w && c.kind.name() == "passkey" {
+                        c.user_id = v1;
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
         let r = check_settings_save(&f.svc, &save(&["new.example.org"], false)).unwrap();
         assert_eq!(r.status, 400);
         let v: Value = serde_json::from_slice(&r.body).unwrap();
         assert_eq!(v["acknowledge"], ACK_STRAND);
-        assert!(v["error"].as_str().unwrap().contains("V1EW"));
+        assert!(v["error"].as_str().unwrap().contains("V1EWER"));
         assert!(check_settings_save(&f.svc, &save(&["new.example.org"], true)).is_none());
     }
 
     #[test]
     fn an_admins_app_does_not_count_once_they_have_a_key() {
-        let f = Fixture::new();
-        add_passkey(&f, "admin", "W1ABC");
-        let uid = f.svc.read(|d| d.user_by_name("W1ABC").unwrap().id);
-        f.svc
-            .mutate(|d| {
-                d.credentials.push(Credential {
-                    id: session::new_id(),
-                    user_id: uid,
-                    nickname: "app".into(),
-                    created: 0,
-                    last_used: None,
-                    kind: CredentialKind::Totp {
-                        secret: "JBSWY3DPEHPK3PXP".into(),
-                        last_step: 0,
-                    },
-                });
-                Ok(())
-            })
-            .unwrap();
+        let f = Fixture::astar_store();
+        let w = id_of(&f, "W1ABC");
+        let kinds: Vec<&str> = f
+            .svc
+            .read(|d| d.credentials_of(w).map(|c| c.kind.name()).collect());
+        assert!(kinds.contains(&"passkey") && kinds.contains(&"totp"));
         // Their codes only step up; with the passkey stranded, they could
         // not sign in at all.
         let r = check_settings_save(&f.svc, &save(&["new.example.org"], true)).unwrap();
@@ -248,8 +209,7 @@ mod tests {
 
     #[test]
     fn keeping_the_hostname_or_a_parent_rp_id_strands_nothing() {
-        let f = Fixture::new();
-        add_passkey(&f, "admin", "W1ABC");
+        let f = Fixture::astar_store();
         assert!(
             check_settings_save(
                 &f.svc,

@@ -71,9 +71,12 @@
                         .listRowSeparator(.hidden)
                     if advancedExpanded {
                         VStack(alignment: .leading, spacing: 2) {
-                            Toggle("Show Send Picture", isOn: $session.sstvSettings.sendShown)
+                            HStack(spacing: 6) {
+                                Toggle("Show Send Picture", isOn: $session.sstvSettings.sendShown)
+                                ExperimentalBadge()
+                            }
                             Text(
-                                "Adds a Send Picture button during AllStarLink and EchoLink calls. Sending keys your transmitter for the whole picture, which can be over two minutes."
+                                "Adds a Send Picture button during AllStarLink and EchoLink calls. Sending keys your transmitter for the whole picture, which can be over two minutes. It is experimental: new, and little used on real nodes yet."
                             )
                             .font(.caption)
                             .foregroundStyle(.secondary)

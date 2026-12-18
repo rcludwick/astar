@@ -28,3 +28,26 @@ public enum AboutLinks {
     /// the app said where else to put it.
     public static let issues = URL(string: "https://github.com/rcludwick/astar/issues")!
 }
+
+extension AboutLinks {
+    /// AllScan's page for the UCI145 and UCI150 radio interfaces.
+    public static let uci150ProductURL = URL(string: "https://allscan.info/products/uci145-uci150/")!
+}
+
+extension AboutLinks {
+    /// The First run guide's part on making a first contact, which the setup
+    /// wizard's Ready page links to. Built on `homePage`, like the app's other
+    /// links into the documentation site.
+    public static let firstContactGuide = URL(
+        string: homePage.absoluteString + "/macos/first-run/#5-make-a-contact")!
+}
+
+extension AboutLinks {
+    /// AllStarLink's site, where the setup wizard sends someone who has no
+    /// account yet. Opened only when the link is clicked.
+    public static let allstarlinkSite = URL(string: "https://www.allstarlink.org")!
+    /// EchoLink's callsign validation page.
+    public static let echolinkValidation = URL(string: "https://www.echolink.org/validation/")!
+    /// Where DMR radio IDs are registered.
+    public static let radioIDSite = URL(string: "https://radioid.net")!
+}

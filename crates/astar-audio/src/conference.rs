@@ -655,7 +655,7 @@ fn sample_rate_of(frame_samples: usize) -> u32 {
 }
 
 /// The longest a member's jitter cushion can still hold audio after the
-/// member's last frame arrived (iax-confjb): 140 ms. Whatever keys other
+/// member's last frame arrived (iax-confjb): 260 ms. Whatever keys other
 /// legs on a member's behalf may wait this long for its over to play out.
 pub const MAX_CUSHION_DRAIN: Duration = crate::dejitter::MAX_DRAIN;
 
@@ -903,7 +903,7 @@ impl Conference {
     /// Detach a member and return its RX `Receiver` so the caller can re-home it
     /// (the conference→handset live switch, iax-647d). The per-member jitter
     /// residual and cushion are dropped (a glitch of up to the cushion's
-    /// depth, 40-80 ms, on a mode change). `None` if `id` isn't
+    /// depth, 40-200 ms, on a mode change). `None` if `id` isn't
     /// a current member. The member's TX `Sender` is dropped with the slot.
     #[must_use]
     pub fn take_member(&self, id: MemberId) -> Option<Receiver<crate::RxFrame>> {

@@ -98,6 +98,82 @@ final class SstvSendSheetTests: XCTestCase {
             phase: .idle, pending: false, allowed: true, refused: reason)
     }
 
+    // MARK: - Test card
+
+    func testUseTestImageLoadsCardAtModeSize() {
+        let sheet = SstvSendSheet(session: session)
+        sheet.useTestImage()
+        runQueued()
+        let mode = sheet.mode!
+        XCTAssertEqual(sheet.image?.name, "Test card")
+        XCTAssertEqual(sheet.image?.width, mode.width)
+        XCTAssertEqual(sheet.image?.height, mode.height)
+        XCTAssertTrue(sheet.showsTestCard)
+    }
+
+    func testModeChangeRedrawsTestCard() {
+        let sheet = SstvSendSheet(session: session)
+        sheet.mode = robot36
+        sheet.useTestImage()
+        runQueued()
+        XCTAssertEqual(sheet.image?.height, 240)
+        sheet.mode = pd120
+        runQueued()
+        XCTAssertEqual(sheet.image?.width, 640)
+        XCTAssertEqual(sheet.image?.height, 496)
+        XCTAssertTrue(sheet.showsTestCard)
+    }
+
+    func testChosenImageReplacesTestCard() throws {
+        let sheet = SstvSendSheet(session: session)
+        sheet.useTestImage()
+        runQueued()
+        sheet.choose(data: try png(), name: "beach.jpg")
+        runQueued()
+        XCTAssertFalse(sheet.showsTestCard)
+        sheet.mode = pd120
+        runQueued()
+        XCTAssertEqual(sheet.image?.name, "beach.jpg")
+    }
+
+    func testUseTestImageIgnoredWhileSending() throws {
+        let sheet = try readySheet()
+        sheet.send {}
+        XCTAssertTrue(sheet.isSending)
+        let before = sheet.image
+        sheet.useTestImage()
+        XCTAssertEqual(sheet.image, before)
+        XCTAssertFalse(sheet.showsTestCard)
+    }
+
+    func testARefusedSendRedrawsTheCardForAModeChangedMeanwhile() {
+        let sheet = SstvSendSheet(session: session)
+        sheet.mode = robot36
+        sheet.useTestImage()
+        runQueued()
+        XCTAssertTrue(sheet.canSend)
+        refuse(.onAir)
+        sheet.send { XCTFail("refused") }
+        sheet.mode = pd120
+        runQueued()
+        XCTAssertFalse(sheet.isSending)
+        XCTAssertTrue(sheet.showsTestCard)
+        XCTAssertEqual(sheet.image?.width, 640)
+        XCTAssertEqual(sheet.image?.height, 496)
+    }
+
+    func testCardCarriesOperatorCallsign() {
+        session.operatorCallsign = "AJ7XX"
+        let sheet = SstvSendSheet(session: session)
+        sheet.useTestImage()
+        runQueued()
+        let mode = sheet.mode!
+        XCTAssertEqual(
+            sheet.image,
+            SstvTestCard.draw(
+                width: mode.width, height: mode.height, modeName: mode.name, callsign: "AJ7XX"))
+    }
+
     // MARK: - Mode and framing
 
     func testStartsAtTheRememberedModeAndFill() {

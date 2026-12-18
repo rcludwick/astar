@@ -51,9 +51,12 @@ public final class SstvSendSheet: Identifiable {
             chosenMode = newValue
             if let newValue { session.sstvSettings.sendMode = newValue.name }
             keepsProblem = false
-            prepareAgain()
+            if showsTestCard { useTestImage() } else { prepareAgain() }
         }
     }
+    /// The image on the sheet is the app's own test card, which follows the
+    /// mode. Choosing any image turns this off.
+    public private(set) var showsTestCard = false
     public var framing: PictureFraming = .fill {
         didSet {
             guard framing != oldValue else { return }
@@ -106,17 +109,34 @@ public final class SstvSendSheet: Identifiable {
     /// is closed.
     public func expectImage() -> Int? {
         guard !isSending else { return nil }
-        return newLoad()
+        let request = newLoad()
+        if request != nil { showsTestCard = false }
+        return request
+    }
+
+    /// Load the test card, drawn at the mode's exact size, as the image. It
+    /// goes through the same load and prepare as a chosen file. It does not
+    /// send anything.
+    public func useTestImage() {
+        guard !isSending, let mode, let request = newLoad() else { return }
+        showsTestCard = true
+        let callsign = session.operatorCallsign
+        load(request) {
+            SstvTestCard.draw(
+                width: mode.width, height: mode.height, modeName: mode.name, callsign: callsign)
+        }
     }
 
     #if canImport(ImageIO)
         public func choose(url: URL) {
             guard let request = newLoad() else { return }
+            showsTestCard = false
             choose(url: url, for: request)
         }
 
         public func choose(data: Data, name: String) {
             guard let request = newLoad() else { return }
+            showsTestCard = false
             choose(data: data, name: name, for: request)
         }
 
@@ -321,7 +341,9 @@ public final class SstvSendSheet: Identifiable {
         case .refused(let reason):
             problem = reason
             keepsProblem = true
-            prepareAgain()
+            // The mode can have changed while the send was pending, so the
+            // card is drawn again rather than re-prepared.
+            if showsTestCard { useTestImage() } else { prepareAgain() }
         }
     }
 

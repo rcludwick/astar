@@ -1,0 +1,317 @@
+{
+  "version": 1,
+  "users": [
+    {
+      "id": "6a123dbd-52ac-48a0-b2f5-04cfaa2c60cb",
+      "name": "BOSS",
+      "display_name": "BOSS",
+      "role": "admin",
+      "created": 1800000000,
+      "last_sign_in": null,
+      "totp": {
+        "count": 0,
+        "locked_until": 0,
+        "level": 0,
+        "last_failure": 0,
+        "since_sign_in": 0,
+        "sources": []
+      }
+    },
+    {
+      "id": "2e40580d-3a0c-4987-ab86-8c9946e8b615",
+      "name": "W1ABC",
+      "display_name": "W1ABC",
+      "role": "admin",
+      "created": 1800000000,
+      "last_sign_in": 1800000000,
+      "totp": {
+        "count": 0,
+        "locked_until": 0,
+        "level": 0,
+        "last_failure": 0,
+        "since_sign_in": 0,
+        "sources": [
+          {
+            "key": "203.0.113.9",
+            "count": 0,
+            "locked_until": 0,
+            "level": 0,
+            "last": 1800000000,
+            "trusted": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "13ef211a-6ec3-4f2b-920a-d5bca1ea5d3c",
+      "name": "V1EWER",
+      "display_name": "V1EWER",
+      "role": "viewer",
+      "created": 1800000000,
+      "last_sign_in": 1800000000,
+      "totp": {
+        "count": 0,
+        "locked_until": 0,
+        "level": 0,
+        "last_failure": 0,
+        "since_sign_in": 0,
+        "sources": [
+          {
+            "key": "203.0.113.9",
+            "count": 0,
+            "locked_until": 0,
+            "level": 0,
+            "last": 1800000000,
+            "trusted": true
+          }
+        ]
+      }
+    }
+  ],
+  "credentials": [
+    {
+      "id": "abRNGkE6f305zuW-",
+      "user_id": "2e40580d-3a0c-4987-ab86-8c9946e8b615",
+      "nickname": "Passkey",
+      "created": 1800000000,
+      "last_used": null,
+      "kind": "passkey",
+      "rp_id": "node.example.test",
+      "passkey": {
+        "cred": {
+          "cred_id": "PArUsV5AiNRyj77kRLCQFzpFbOpXazdgWr6Kam_WwS8",
+          "cred": {
+            "type_": "ES256",
+            "key": {
+              "EC_EC2": {
+                "curve": "SECP256R1",
+                "x": "oJgKc7UAkbaQpjxHHPk-wnmXEQRDsRmtRK0hDIj_zU8",
+                "y": "QXpb62w0o7RcY1b5fqka80XDzaqUpygZoJe0g-ZPg3g"
+              }
+            }
+          },
+          "counter": 0,
+          "transports": null,
+          "user_verified": true,
+          "backup_eligible": false,
+          "backup_state": false,
+          "registration_policy": "required",
+          "extensions": {
+            "cred_protect": "Ignored",
+            "hmac_create_secret": "NotRequested",
+            "appid": "NotRequested",
+            "cred_props": "Ignored"
+          },
+          "attestation": {
+            "data": "Self_",
+            "metadata": "None"
+          },
+          "attestation_format": "packed"
+        }
+      },
+      "aaguid": null,
+      "backup_eligible": false,
+      "backup_state": false
+    },
+    {
+      "id": "qpMfAV2m_uVP2t36",
+      "user_id": "13ef211a-6ec3-4f2b-920a-d5bca1ea5d3c",
+      "nickname": "Authenticator app",
+      "created": 1800000000,
+      "last_used": 1800000000,
+      "kind": "totp",
+      "secret": "RAO53XTIFVHP2FG5UKNDCR3VUISUBWPA",
+      "last_step": 60000000
+    },
+    {
+      "id": "totpadmin1",
+      "user_id": "2e40580d-3a0c-4987-ab86-8c9946e8b615",
+      "nickname": "Phone app",
+      "created": 1800000050,
+      "last_used": null,
+      "kind": "totp",
+      "secret": "JBSWY3DPEHPK3PXP",
+      "last_step": 0
+    }
+  ],
+  "sessions": [
+    {
+      "id": "GEW70OuaBEESltVF",
+      "hash": "d9671d82bba360a618f9ef7a289f71663d0df184a5ae5549ab9be3f9ccc9093e",
+      "user_id": "6a123dbd-52ac-48a0-b2f5-04cfaa2c60cb",
+      "created": 1800000000,
+      "last_seen": 1800000000,
+      "expires": 1802592000,
+      "last_auth_at": 1800000000,
+      "user_agent": "test",
+      "ip": "",
+      "credential": null
+    },
+    {
+      "id": "_EGWr4mbY5UXmIvb",
+      "hash": "e5d9794956f105737ff71e3458a169805e8b39a130c1257eabb50cc097ec4b08",
+      "user_id": "2e40580d-3a0c-4987-ab86-8c9946e8b615",
+      "created": 1800000000,
+      "last_seen": 1800000000,
+      "expires": 1802592000,
+      "last_auth_at": 1800000000,
+      "user_agent": "SoftBrowser/1.0",
+      "ip": "203.0.113.9",
+      "credential": "abRNGkE6f305zuW-"
+    },
+    {
+      "id": "pLbLdNHYBKTr1jIO",
+      "hash": "a0e3a70af1216253e178d85e73b5186b8e7fb2b937da722978d783d88afbea91",
+      "user_id": "6a123dbd-52ac-48a0-b2f5-04cfaa2c60cb",
+      "created": 1800000000,
+      "last_seen": 1800000000,
+      "expires": 1802592000,
+      "last_auth_at": 1800000000,
+      "user_agent": "test",
+      "ip": "",
+      "credential": null
+    },
+    {
+      "id": "aqoS_A84IPpAjVZR",
+      "hash": "1e79d2f07354346fcb6da36564c6c14da71fc339cf69c6586ac57218e81ee2ec",
+      "user_id": "13ef211a-6ec3-4f2b-920a-d5bca1ea5d3c",
+      "created": 1800000000,
+      "last_seen": 1800000000,
+      "expires": 1802592000,
+      "last_auth_at": 1800000000,
+      "user_agent": "SoftBrowser/1.0",
+      "ip": "203.0.113.9",
+      "credential": "qpMfAV2m_uVP2t36"
+    },
+    {
+      "id": "ew4eAwu5pQMPS0QX",
+      "hash": "e42f8b13a73a3bf76d88b6ffd4a75c86426a3ac141dc0774a674051daf890250",
+      "user_id": "6a123dbd-52ac-48a0-b2f5-04cfaa2c60cb",
+      "created": 1800000000,
+      "last_seen": 1800000000,
+      "expires": 1802592000,
+      "last_auth_at": 1800000000,
+      "user_agent": "test",
+      "ip": "",
+      "credential": null
+    }
+  ],
+  "invites": [
+    {
+      "id": "HouqyYvbB-Q47MjR",
+      "hash": "29ae4bc1b9daa7f788e7b85a2df265944229e4d39a8a27711f669fcd601a0b23",
+      "for": "new_user",
+      "role": "admin",
+      "name": null,
+      "created_by": "BOSS",
+      "created_by_id": "6a123dbd-52ac-48a0-b2f5-04cfaa2c60cb",
+      "created": 1800000000,
+      "expires": 1800003600,
+      "used_at": 1800000000,
+      "used_by": "W1ABC",
+      "revoked": false
+    },
+    {
+      "id": "f3Owabh9d8c-4A1z",
+      "hash": "b2a891174ab181e1eb6a707e7554dfa2db2004e8466a32556ceed783ec8be32d",
+      "for": "new_user",
+      "role": "viewer",
+      "name": null,
+      "created_by": "BOSS",
+      "created_by_id": "6a123dbd-52ac-48a0-b2f5-04cfaa2c60cb",
+      "created": 1800000000,
+      "expires": 1800086400,
+      "used_at": 1800000000,
+      "used_by": "V1EWER",
+      "revoked": false
+    },
+    {
+      "id": "-5o40fGArFX6J1vP",
+      "hash": "89efad6d1c97718f57af867cf434f9f2af2fb941217e9eca86dce8a93aa4aceb",
+      "for": "new_user",
+      "role": "viewer",
+      "name": null,
+      "created_by": "BOSS",
+      "created_by_id": "6a123dbd-52ac-48a0-b2f5-04cfaa2c60cb",
+      "created": 1800000000,
+      "expires": 1800086400,
+      "used_at": null,
+      "used_by": null,
+      "revoked": false
+    }
+  ],
+  "audit": [
+    {
+      "at": 1800000000,
+      "event": "invite_create",
+      "user": "BOSS",
+      "detail": "admin invite",
+      "ip": "203.0.113.9",
+      "times": 0
+    },
+    {
+      "at": 1800000000,
+      "event": "invite_use",
+      "user": "W1ABC",
+      "detail": "",
+      "ip": "203.0.113.9",
+      "times": 0
+    },
+    {
+      "at": 1800000000,
+      "event": "credential_add",
+      "user": "W1ABC",
+      "detail": "passkey: Passkey",
+      "ip": "203.0.113.9",
+      "times": 0
+    },
+    {
+      "at": 1800000000,
+      "event": "sign_in",
+      "user": "W1ABC",
+      "detail": "invite",
+      "ip": "203.0.113.9",
+      "times": 0
+    },
+    {
+      "at": 1800000000,
+      "event": "invite_create",
+      "user": "BOSS",
+      "detail": "viewer invite",
+      "ip": "203.0.113.9",
+      "times": 0
+    },
+    {
+      "at": 1800000000,
+      "event": "invite_use",
+      "user": "V1EWER",
+      "detail": "",
+      "ip": "203.0.113.9",
+      "times": 0
+    },
+    {
+      "at": 1800000000,
+      "event": "credential_add",
+      "user": "V1EWER",
+      "detail": "totp: Authenticator app",
+      "ip": "203.0.113.9",
+      "times": 0
+    },
+    {
+      "at": 1800000000,
+      "event": "sign_in",
+      "user": "V1EWER",
+      "detail": "invite",
+      "ip": "203.0.113.9",
+      "times": 0
+    },
+    {
+      "at": 1800000000,
+      "event": "invite_create",
+      "user": "BOSS",
+      "detail": "viewer invite",
+      "ip": "203.0.113.9",
+      "times": 0
+    }
+  ]
+}

@@ -12,6 +12,7 @@ use sstv::dejitter::{Plan, fill_rows, radio_lines};
 
 use crate::Mode;
 use crate::mode::scan_timing;
+use crate::vis::{Header, VisReader};
 
 /// A sample whose magnitude is below this counts as silence (about −54 dBFS).
 pub const SILENCE_LEVEL: i16 = 64;
@@ -21,6 +22,11 @@ pub const SILENCE_SECS: u32 = 2;
 /// Seconds of recent input kept, so the start of a picture can be re-timed
 /// with the rest of it.
 const HISTORY_SECS: u32 = 2;
+
+/// How long after a header's stop bit astar waits for slowrx to start the
+/// picture itself before stepping in (slowrx's own reader fires within
+/// about 25 ms).
+const RESCUE_WAIT_SECS: f64 = 0.15;
 
 /// Why a [`Decoder`] could not be made.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -209,6 +215,10 @@ pub struct Decoder {
     /// Audio known to be lost in the picture being held, as (input sample,
     /// length): from [`Decoder::push_hole`].
     known_holes: Vec<(u64, u64)>,
+    /// astar's own header reader, which has the timing slack slowrx lacks.
+    vis: VisReader,
+    /// A header it heard, until slowrx starts the picture or astar steps in.
+    heard: Option<Header>,
 }
 
 impl std::fmt::Debug for Decoder {
@@ -244,6 +254,8 @@ impl Decoder {
             held: None,
             leftover: None,
             known_holes: Vec::new(),
+            vis: VisReader::new(rate),
+            heard: None,
         })
     }
 
@@ -515,7 +527,80 @@ impl Decoder {
             return;
         }
         self.samples_in += samples.len() as u64;
+        // Only new input is read for headers, never audio given again, and
+        // only with re-timing on: the history to rewind into is kept only
+        // then.
+        if self.retime == Retime::On
+            && let Some(header) = self.vis.push(samples)
+        {
+            self.heard = Some(header);
+        }
         self.feed_raw(samples.to_vec(), out);
+        self.check_rescue(out);
+    }
+
+    /// Step in for a header slowrx missed.
+    ///
+    /// When astar's reader heard a valid header and slowrx started nothing
+    /// within [`RESCUE_WAIT_SECS`] of its end, slowrx is started afresh and
+    /// given the last stretch of input again, from just before the header's
+    /// first leader, with the header's bits put back to their proper
+    /// timing: everything from the start bit to the end of the stop bit is
+    /// replaced by the same bits, each 30 ms long. slowrx then reads the
+    /// header itself and the picture starts as any other does.
+    ///
+    /// The replacement is shorter than what it replaces (20 ms, for one
+    /// inserted frame), so slowrx is told its samples start that much later
+    /// in the input. From the end of the header on, slowrx's samples then
+    /// line up with the input exactly, and the picture's position is right.
+    fn check_rescue(&mut self, out: &mut Vec<Event>) {
+        let Some(header) = self.heard else {
+            return;
+        };
+        if self.current.is_some() || self.held.is_some() {
+            // slowrx heard it (or is busy with another picture).
+            self.heard = None;
+            return;
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let wait = (RESCUE_WAIT_SECS * f64::from(self.rate)) as u64;
+        if self.samples_in < header.stop_end + wait {
+            return;
+        }
+        self.heard = None;
+        // Between pictures the history ends at the latest input.
+        let end = self.raw_pos;
+        let history_from = end - self.history.len() as u64;
+        // Back to a tenth of a second before the first leader, as far as
+        // the history reaches.
+        let from = header
+            .from
+            .saturating_sub(u64::from(self.rate / 10))
+            .max(history_from);
+        // (The reader never reports bits shorter than 200 ms.)
+        if header.start_bit < from
+            || header.stop_end > end
+            || header.start_bit + u64::from(self.rate / 10) >= header.stop_end
+        {
+            return;
+        }
+        let back = usize::try_from(end - from).unwrap_or(usize::MAX);
+        let again: Vec<i16> = self.history.drain(self.history.len() - back..).collect();
+        let to_start = usize::try_from(header.start_bit - from).unwrap_or(0);
+        // A little short of the stop bit's end, so that none of the picture
+        // is cut if the end was read late; a stop bit a few milliseconds
+        // long is no harm.
+        let margin = u64::from(self.rate / 400);
+        let to_stop = usize::try_from(header.stop_end.saturating_sub(margin) - from).unwrap_or(0);
+        let peak = rms(&again[to_start..to_stop]) * std::f64::consts::SQRT_2;
+        let mut replay = again[..to_start].to_vec();
+        replay.extend(header.tones(self.rate, peak));
+        replay.extend_from_slice(&again[to_stop..]);
+        self.inner.reset();
+        self.raw_pos = end.saturating_sub(replay.len() as u64);
+        self.base = self.raw_pos;
+        self.skew = 0;
+        self.feed_raw(replay, out);
     }
 
     /// Give input to slowrx, or hold it while a picture is being gathered
@@ -636,6 +721,43 @@ impl Decoder {
         Some(audio)
     }
 
+    /// slowrx started a picture in `mode`, at its working-rate sample
+    /// `sample_offset`.
+    fn start(&mut self, mode: SstvMode, sample_offset: u64, out: &mut Vec<Event>) {
+        let spec = slowrx::for_mode(mode);
+        let line_height = spec.line_height.max(1);
+        let width = spec.line_pixels;
+        let height = spec.image_lines * line_height;
+        let inner_at =
+            self.base + sample_offset * u64::from(self.rate) / u64::from(WORKING_SAMPLE_RATE_HZ);
+        let at_sample = inner_at.saturating_add_signed(self.skew);
+        let rows_per_radio_line = match spec.channel_layout {
+            slowrx::ChannelLayout::PdYcbcr => 2,
+            _ => 1,
+        };
+        let mode = Mode::from_slowrx(mode);
+        self.current = Some(InFlight {
+            mode,
+            width,
+            height,
+            line_height,
+            rows_per_radio_line,
+            line_samples: spec.line_seconds * f64::from(self.rate),
+            image_rows: spec.image_lines,
+            at_sample,
+            spec,
+            repair: Vec::new(),
+            patched: Vec::new(),
+        });
+        self.hold_pending = self.retime == Retime::On;
+        out.push(Event::Started {
+            mode,
+            width,
+            height,
+            at_sample,
+        });
+    }
+
     fn handle(&mut self, event: SstvEvent, out: &mut Vec<Event>) {
         match event {
             SstvEvent::VisDetected {
@@ -643,38 +765,7 @@ impl Decoder {
                 sample_offset,
                 ..
             } => {
-                let spec = slowrx::for_mode(mode);
-                let line_height = spec.line_height.max(1);
-                let width = spec.line_pixels;
-                let height = spec.image_lines * line_height;
-                let inner_at = self.base
-                    + sample_offset * u64::from(self.rate) / u64::from(WORKING_SAMPLE_RATE_HZ);
-                let at_sample = inner_at.saturating_add_signed(self.skew);
-                let rows_per_radio_line = match spec.channel_layout {
-                    slowrx::ChannelLayout::PdYcbcr => 2,
-                    _ => 1,
-                };
-                let mode = Mode::from_slowrx(mode);
-                self.current = Some(InFlight {
-                    mode,
-                    width,
-                    height,
-                    line_height,
-                    rows_per_radio_line,
-                    line_samples: spec.line_seconds * f64::from(self.rate),
-                    image_rows: spec.image_lines,
-                    at_sample,
-                    spec,
-                    repair: Vec::new(),
-                    patched: Vec::new(),
-                });
-                self.hold_pending = self.retime == Retime::On;
-                out.push(Event::Started {
-                    mode,
-                    width,
-                    height,
-                    at_sample,
-                });
+                self.start(mode, sample_offset, out);
             }
             SstvEvent::LineDecoded {
                 line_index, pixels, ..
@@ -775,6 +866,13 @@ fn patch_lines(out: &mut [Event], rgb: &[u8], width: u32) {
             line.copy_from_slice(fixed);
         }
     }
+}
+
+/// The root-mean-square level of `samples`.
+#[allow(clippy::cast_precision_loss)]
+fn rms(samples: &[i16]) -> f64 {
+    let sum: f64 = samples.iter().map(|&s| f64::from(s).powi(2)).sum();
+    (sum / samples.len().max(1) as f64).sqrt()
 }
 
 /// slowrx's on-air rows as display rows: each repeated `line_height` times,

@@ -130,9 +130,10 @@ packets from linked nodes or callers arrive with network jitter, the bridge
 maintains a per-member reorder buffer for each AllStarLink and IAX2 member,
 starting at two packets (40 ms) deep and playing packets in sender timestamp
 order. Audio passes through the bridge 40–60 ms later, absorbing up to 40 ms of
-late arrival without glitches. If packets continue arriving later, the buffer
-grows by one packet at a time up to 80 ms, and shrinks by one packet after each
-transmission with no late packets. Each transmission resets alignment on its
+late arrival without glitches. When packets arrive later than that, the buffer
+grows by as much as they are late, up to 200 ms, so a stall followed by a burst
+is played a little later rather than lost; after each transmission with no late
+packets it gives back half of what it grew. Each transmission resets alignment on its
 first packet so latency does not accumulate across overs. Missing packets play
 as 20 ms of silence. This buffer has no configuration keys. Parrot mode
 (`mode = "parrot"`) records callers directly as packets arrive without this

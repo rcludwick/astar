@@ -129,6 +129,10 @@
         func testSignIn(_ mode: PortalAuth) throws -> SignInTestOutcome {
             try null.testSignIn(mode)
         }
+        func testSignIn(_ mode: PortalAuth, user: String, password: String) throws
+            -> SignInTestOutcome
+        { .ok }
+        var compiledNetworks: CompiledNetworks { .all }
         func testDMRLogin(
             system: String, host: String, port: UInt16, radioID: UInt32, password: String
         ) throws -> DMRLoginOutcome {
@@ -168,7 +172,16 @@
         func preparePicture(
             rgba: Data, width: Int, height: Int, mode: PictureMode, framing: PictureFraming
         ) throws -> PreparedPicture {
-            PreparedPicture(
+            // An image already at the mode's size goes through as it is, which
+            // is how the test card shows. Any other is stood in for by the sunset.
+            if width == mode.width, height == mode.height, rgba.count == width * height * 4 {
+                var rgb = Data(capacity: width * height * 3)
+                for pixel in stride(from: 0, to: rgba.count, by: 4) {
+                    rgb.append(contentsOf: rgba[pixel..<pixel + 3])
+                }
+                return PreparedPicture(width: width, height: height, rgb: rgb)
+            }
+            return PreparedPicture(
                 width: mode.width, height: mode.height,
                 rgb: Self.testImage(width: mode.width, height: mode.height))
         }

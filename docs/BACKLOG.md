@@ -12,7 +12,7 @@ inline. All 228 issues (164 of them closed) were exported to
 `docs/issues-archive.jsonl`, which is gitignored and local-only; a committed copy of the
 tracker's final state survives in git history at the migration commit.
 
-## Open items (232)
+## Open items (233)
 
 ### iax-tonekeyed — Leaving the call screen while touch tones send may leave the call transmitting
 *P1 high · bug · labels: dtmf, ptt, safety, cx:2*
@@ -127,7 +127,7 @@ Done: each conference member's input has a jitter cushion
 (`crates/astar-audio/src/dejitter.rs`). Frames that carry the sender's clock
 are held two ticks (40 ms) and played one per tick by their timestamps; a
 lost frame is one tick of silence in its place; a late frame slips the
-schedule once and deepens the hold, to at most 80 ms; each talk spurt lines
+schedule once and deepens the hold, to at most 80 ms (200 ms since finding 9's fix); each talk spurt lines
 up afresh, so delay never carries across overs. The parrot reads its caller
 without it, and bare PCM members (local mic, M17, EchoLink, Discord) are
 read as before. The rig found two more causes, fixed with it: the mixing
@@ -3986,16 +3986,12 @@ Fix it in the engine, so every client gets it: a way to withdraw a send that is 
 
 On nodebench (`sstv_station_to_node`, run `20261120T065809Z`, `clean` Robot 36; its WAV and both decoded PNGs are in that run's `sstv_station_to_node/` folder under `.nodebench/`, local only), the ASL3 node's jitter buffer dropped 80 ms in one go at 7.7 s after key-up. `astar-sstv`'s decoder, re-timing on, came back at a mean error of 39.06, against 5.5–5.8 for a whole picture: it repaired 7 rows, not the picture after the jump. Twenty-millisecond slips, even a dozen in one picture, are repaired well (`harsh`: 5.5–7.1), so the trouble is the size of one jump, not the count. Reproduce from the saved WAV (`NODEBENCH_SSTV_WAV`, `harness/nodebench/RIG.md`, "SSTV through the node"), find why the re-timer does not recover after an 80 ms step, and add a synthetic test with a single 80 ms cut. The re-timer is now the `sstv` fork's de-jitter, `vendor/sstv/src/dejitter/mod.rs`.
 
-### astar-server-bridge-late-audio — the bridge turns audio that arrives late into silence
-*P2 medium · bug · labels: server, audio, sstv*
+### astar-server-bridge-host-stall — the bridge recovers slowly after its input stalls for more than 200 ms
+*P3 low · bug · labels: server, audio, nodebench*
 
-On nodebench, an SSTV picture sent through astar-server's bridge to a stock AllStarLink node failed in 3 of 6 runs on the `harsh` network profile (`sstv_station_via_server`; slowrx mean error 16.79, 17.81 and 15.12 against a limit of 11.5), while the same picture sent straight to the node passed 12 of 12 (`sstv_station_to_node`, 5.45–7.14). `harness/nodebench/RIG.md`, "Finding 9: astar-server's bridge turns late audio into silence", has the measurements.
+The bridge's per-member cushion (`crates/astar-audio/src/dejitter.rs`) now rides out late audio up to 200 ms (fixed as `astar-server-bridge-late-audio`, `harness/nodebench/RIG.md` finding 9). When the input stalls for longer, the output to the node breaks up, and not only during the stall. On 2026-12-15, with the Mac heavily loaded, `sstv_station_via_server`'s `clean` cell (no jitter at all) reached astar-server up to 401 and 639 ms late with nothing missing, and the hop to the node then had 141 and 386 missing timestamps (2.8 and 7.7 s of audio), with output lateness around 80 ms for the rest of the picture (runs `.nodebench/20261216T034910Z`, `034012Z`, local only).
 
-What the capture shows: the audio that reached astar-server was whole apart from the relay's own 24–25 dropped frames, with frames up to 265 ms late. What the bridge sent on to the node had 66–67 missing time-stamps and silences of 180–260 ms, each followed by the audio shifted ±20–60 ms, at the places where the relay held audio back. The node itself saw steady audio. So the bridge, not the node, threw the late audio away. On `net-1118` the same happens on a smaller scale (60–80 ms silences), and slowrx repairs it.
-
-The likely cause, **not confirmed by instrumenting the bridge**: the conference's per-member cushion (`crates/astar-audio/src/dejitter.rs`) holds at most 80 ms (`MAX_HOLD_TICKS`), drops a frame later than that, ends a talk spurt after 100 ms with nothing queued, and drops the oldest frames when a burst after a stall overfills it. A stall of 150–265 ms followed by a burst does all of those. This affects voice through the bridge as well as pictures; a picture just makes it measurable.
-
-Saved captures (local, not in git): `.nodebench/20261120T080040Z/sstv_station_via_server/` (`harsh-Robot-36.wav`, `.to-server.wav`, `.to-node.wav`, `.frames.txt`) and `.nodebench/20261120T073921Z/sstv_station_via_server/` (the first failure, without the hop WAVs). Next step: instrument the cushion and re-run `nodebench run` (the relay's schedule is seeded with 1118, so the stalls fall at the same times) to confirm which of its rules drops the audio, then decide whether a member's cushion should grow to follow late audio, as a stock node's jitter buffer does, and re-run the scenario.
+Real network paths rarely deliver audio 0.6 s late in one piece, so this matters less than finding 9 did. Next step: replay one of those inputs (`.to-server.wav` and the frame times) through the cushion in a unit test and see why it stays behind after the stall instead of dropping back to the base hold.
 
 ### sstv-fork-decoder — four defects in the `sstv` fork's own decoder
 *P4 backlog · bug · labels: sstv, upstream*
@@ -4043,3 +4039,12 @@ P25 voice uses a GPL-3.0-or-later port of OP25's IMBE vocoder (`vendor/imbe-voco
 *P3 normal · investigation · labels: p25, audio*
 
 `RX_TRIM_DB` is 0.0 until it has been measured against real DVSI-encoded P25 traffic. The candidate +5 dB was measured through Yazev's own encoder, which may not match what radios send. Once Rob can link to a real reflector, compare P25's loudness with NXDN's and set the trim from that.
+
+### astar-fldigi-modes — send and receive the digital modes fldigi users run
+*P3 normal · feature · labels: digital, sstv, audio, interop*
+
+Asked for by Rob on 2026-12-16, while brainstorming an astar-to-astar data mode built on RaptorQ. That mode only talks to other copies of astar. This item is the other half: talking to the stations that already run [fldigi](http://www.w1hkj.org/), the most common digital-mode program on ham radio.
+
+fldigi sends text and files as audio tones, so its modes travel over any voice path: an AllStarLink or EchoLink call, or an FM radio through a USB radio interface. The candidates are PSK31 and PSK63, MFSK, Olivia, Thor and MT63 for text, and FLAMP, which sends files in numbered blocks with checksums, for pictures and other files. Which modes survive an FM voice channel and EchoLink's GSM codec, and which ones nets actually use, is the first thing to find out.
+
+Not designed. Sending is transmitting, so it falls under the same rule as Send Picture in `CLAUDE.md`: a person starts every transmission, nothing remote, scheduled or automatic may, the transmit time-out covers it, and tests send only to `127.0.0.1`. A design should also say whether to port fldigi's modems (GPL-3.0, which would need a licence island in `vendor/` like `vendor/imbe-vocoder`) or write them fresh from the mode specifications, and whether a mode belongs in the engine so every client gets it.

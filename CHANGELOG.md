@@ -13,6 +13,50 @@ pre-release to the patch number, which sorts wrongly: `0.1.10beta` is newer
 than `0.1.9beta` and a string comparison says the opposite. Shipped versions
 are left as they were spelled.
 
+## 0.1.31-beta — 2026-12-17
+
+A setup wizard for a first launch, a test card for Send Picture, and Robot 36
+pictures that now decode after a link has stretched them. Sending a picture is
+now marked experimental.
+
+### Added
+
+- **A setup wizard for the macOS app's first run.** On a first launch with no
+  AllStarLink account saved, astar now opens a wizard that asks for what it
+  needs one step at a time: your callsign, your sound, how you key up, then the
+  networks you want, each with its own page, and the vocoder dongle if one of
+  them can use it. Every step can be skipped, and a closing page says what was
+  saved for each network. Anyone can open it from Settings → Set up astar….
+  It never connects to a network and never transmits; a Test button sends
+  something only when you press it, and passwords go to the Keychain alone.
+  The Windows/Linux client is paused and does not have it.
+- **Use Test Image in Send Picture.** The Send Picture sheet can load a test
+  card drawn at the chosen mode's exact size: colour bars, grey steps, fine
+  lines, your callsign and the mode's name. The preview shows it before
+  anything is sent.
+
+### Changed
+
+- **Sending a picture is marked experimental.** Send Picture is new and has
+  had little use on real nodes and nets, so the Show Send Picture switch, the
+  SSTV card on a call and the Send Picture sheet all carry an **Experimental**
+  tag, and the [docs](https://rcludwick.github.io/astar/macos/sstv/#sending-a-picture)
+  say so. Nothing about how it works has changed: it is still off until you
+  turn it on in Settings → SSTV → Advanced.
+- **astar-server's sign-in pages** now come from touchgate 0.1.5, carried in
+  astar's own source. A node id in `node.toml` that astar-server can't read now
+  stops it at startup with a plain message, instead of a crash.
+
+### Fixed
+
+- **Robot 36 pictures that a link had stretched were not received.** A node
+  along the way can lengthen a picture's opening header by about 20 ms, and
+  astar then didn't recognise the picture at all. astar now replays such a
+  header at its proper timing, so the picture starts and decodes.
+- **astar-server's bridge** no longer throws away audio that arrives late in a
+  burst after a stall. It now plays that audio a little later, so a short hiccup
+  on the link doesn't cut words out.
+
 ## 0.1.30-beta — 2026-12-15
 
 Send an SSTV picture from the macOS app, plus newer libraries, a fix for

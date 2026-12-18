@@ -61,6 +61,7 @@
                     .accessibilityHidden(true)
                 Text("SSTV")
                     .font(.callout.weight(.semibold))
+                ExperimentalBadge()
             }
         }
 
@@ -157,6 +158,24 @@
             case .cancelled: return .secondary
             case .timedOut, .callEnded: return .orange
             }
+        }
+    }
+
+    /// The small "Experimental" tag on everything that sends a picture.
+    /// Sending is new and has had little use on real nodes, so the app says so
+    /// wherever a person turns it on or starts it.
+    struct ExperimentalBadge: View {
+        var body: some View {
+            Text("Experimental")
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                // Black on orange, as the gallery's Partial tag: about 9:1
+                // in both appearances.
+                .background(Color.orange, in: Capsule())
+                .foregroundStyle(.black)
+                .fixedSize()
+                .help("Sending pictures is experimental: new, and little used on real nodes yet")
         }
     }
 #endif

@@ -659,6 +659,11 @@ public final class CallSession {
     /// whether one started. See `BluetoothPTTSink.onIdlePress`. Main thread only.
     @ObservationIgnored public var onIdlePress: (() -> Bool)?
 
+    /// True while Settings or the setup wizard is on screen. The app sets it
+    /// from its navigation. See `SetupPaneButtonRule`: with it set, a press with
+    /// no call up dials nothing and the repeater keys do nothing.
+    @ObservationIgnored public var setupPaneOpen = false
+
     // MARK: - Recording
 
     /// A recording is running (or a start has been asked for and not yet
@@ -1199,9 +1204,92 @@ public final class CallSession {
         didSet {
             guard m17Callsign != oldValue else { return }
             prefs.set(m17Callsign, forKey: Self.m17CallsignKey)
+            followCallsign(from: oldValue)
         }
     }
     private static let m17CallsignKey = "m17.callsign"
+
+    /// The AllStarLink account's Keychain store, when the app gave one. A
+    /// callsign change re-saves the portal user in it (see `followCallsign`).
+    @ObservationIgnored let credentialStore: CredentialStore?
+    /// Builds the station for an account change. The app uses `makeStation`;
+    /// tests hand in a fake so no engine is built.
+    @ObservationIgnored let stationBuilder:
+        (Credentials?, AudioSettings) -> (station: StationDriving, hasCredentials: Bool)
+    /// How long a callsign edit settles before the account follows it, so a
+    /// station is rebuilt once the typing stops, not on every keystroke.
+    @ObservationIgnored var callsignFollowDelay: Duration = .milliseconds(700)
+    @ObservationIgnored private var callsignFollowTask: Task<Void, Never>?
+
+    /// A callsign change moves two things with it, with or without Settings on
+    /// screen. EchoLink follows at once, but only if it was empty or the same
+    /// as the old callsign. The AllStarLink login is your callsign, so the
+    /// saved account's user is re-saved with its saved password once the
+    /// typing settles, and the station rebuilt.
+    private func followCallsign(from old: String) {
+        let followed = AccountSaving.echolinkCallsignAfterRename(
+            old: old, new: m17Callsign, current: echolinkCallsign)
+        if followed != echolinkCallsign { setEchoLinkCallsign(followed) }
+        guard credentialStore != nil else { return }
+        callsignFollowTask?.cancel()
+        let delay = callsignFollowDelay
+        callsignFollowTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.flushCallsignFollow()
+        }
+    }
+
+    /// Apply the AllStarLink follow now: cancel the wait and, if an account is
+    /// saved under another user, save it under the current callsign and
+    /// rebuild the station. Does nothing when there is no account, no
+    /// callsign, or nothing differs. The setup wizard calls it when Continue
+    /// saves the callsign, so the account follows before the next step.
+    public func flushCallsignFollow() {
+        callsignFollowTask?.cancel()
+        callsignFollowTask = nil
+        guard let store = credentialStore, store.load() != nil else { return }
+        let callsign = m17Callsign.trimmingCharacters(in: .whitespaces)
+        guard !callsign.isEmpty else { return }
+        let wrote: Bool
+        do {
+            wrote = try AccountSaving.saveAllStar(
+                password: nil, callsign: callsign, store: store)
+        } catch {
+            // The status only, never a value.
+            NSLog("[astar] callsign follow: portal user save failed: %@", "\(error)")
+            return
+        }
+        if wrote { accountRebuildPending = true }
+        rebuildAccountStationWhenIdle()
+    }
+
+    /// The networks this build contains, as the engine reports them.
+    public var compiledNetworks: CompiledNetworks { station.compiledNetworks }
+
+    /// The DMR networks with a saved password: names only, never a password.
+    /// Empty for a session given no password store.
+    public func dmrSystemsWithPassword() -> Set<String> {
+        dmrPasswords?.systems() ?? []
+    }
+
+    /// A rebuilt station would end a call or dial that is up, so the rebuild
+    /// waits. `poll()` calls this again on every pass, and the
+    /// station is rebuilt once, as soon as nothing is up.
+    @ObservationIgnored var accountRebuildPending = false
+
+    func rebuildAccountStationWhenIdle() {
+        guard accountRebuildPending, !hasCallOrDial() else { return }
+        accountRebuildPending = false
+        applyAllStarAccount(credentialStore?.load())
+    }
+
+    /// Rebuild the station for `credentials` (nil for none) and swap it in,
+    /// keeping the saved audio settings.
+    public func applyAllStarAccount(_ credentials: Credentials?) {
+        let built = stationBuilder(credentials, audioStore.load())
+        reconfigure(station: built.station, hasCredentials: built.hasCredentials)
+    }
 
     /// The operator's own callsign, which is one fact about the operator and
     /// not one per network: M17 sends it in every frame and D-Star puts it in
@@ -1434,6 +1522,10 @@ public final class CallSession {
         dmrPasswords: DmrPasswordStore? = nil,
         echolinkPasswords: EchoLinkCredentialStore? = nil,
         userDefaults: UserDefaults = ProcessStorage.defaults,
+        credentialStore: CredentialStore? = nil,
+        stationBuilder: @escaping (Credentials?, AudioSettings) -> (
+            station: StationDriving, hasCredentials: Bool
+        ) = { CallSession.makeStation(credentials: $0, audio: $1) },
         recordingStore: RecordingSettingsStore = UserDefaultsRecordingSettingsStore(),
         sstvStore: SstvSettingsStore? = nil,
         pictureSendingCompiled: Bool = Station.pictureSendingCompiled,
@@ -1450,6 +1542,8 @@ public final class CallSession {
         self.pictureSendingCompiled = pictureSendingCompiled
         self.now = now
         self.runRecordingWork = CallSession.backgroundRecordingWork()
+        self.credentialStore = credentialStore
+        self.stationBuilder = stationBuilder
         self.hasCredentials = hasCredentials
         self.dmrPasswords = dmrPasswords
         self.echolinkPasswords = echolinkPasswords
@@ -1745,6 +1839,8 @@ public final class CallSession {
             // that, and it skips the work. Only a real edge may touch an
             // observed property.
             if status != snap.status { status = snap.status }
+            // A flag read, until a callsign follow is waiting on the call.
+            rebuildAccountStationWhenIdle()
             if ptt != snap.ptt { ptt = snap.ptt }
             if pttSources != snap.pttSources { pttSources = snap.pttSources }
             // A forced stop is announced once per engine sequence number; the
@@ -2097,7 +2193,14 @@ public final class CallSession {
             // encrypted P25 over the far end is keyed but nothing plays, and
             // nothing may key or count as receiving off that.
             if let pttSourceTick, let on = pttSourceTick(farKeyed, snap.rxDB) {
-                keyStation(on, source: .serial)
+                // A press with no call up, made while Settings or the wizard is
+                // open, is only detected, never acted on. Letting go always
+                // goes through. Idle here also covers dialing and connecting.
+                if !on || status == .answered
+                    || SetupPaneButtonRule.idlePress(setupPaneOpen: setupPaneOpen)
+                {
+                    keyStation(on, source: .serial)
+                }
             }
         }
         while (try? station.readEvent()) != nil {}
@@ -3042,12 +3145,40 @@ public final class CallSession {
     /// Blocks for a name lookup and up to 8 seconds more. Run it off the main
     /// thread.
     public func testDMRLogin(system: String, host: String, port: UInt16) throws -> DMRLoginOutcome {
-        let radioID = try Self.dmrRadioIDValue(dmrRadioID)
-        if DmrDial.family(ofSystem: system)?.requiresConsent == true, !brandmeisterConsent {
-            throw ConnectError.brandmeisterNotConsented
-        }
         guard let password = dmrPasswords?.password(system: system) else {
             throw ConnectError.missingDMRPassword
+        }
+        return try testDMRLogin(system: system, host: host, port: port, password: password)
+    }
+
+    /// The setup wizard's DMR Test: log in as `radioID` (the ID in the page's
+    /// field, which Continue has not saved yet) with the password just typed,
+    /// or, when `typedPassword` is nil or empty, the one saved for `system`.
+    /// The typed password is used for this one login and stored nowhere.
+    public func testDMRLogin(
+        system: String, host: String, port: UInt16, typedPassword: String?, radioID: String
+    ) throws -> DMRLoginOutcome {
+        let typed = (typedPassword ?? "").isEmpty ? nil : typedPassword
+        guard let password = typed ?? dmrPasswords?.password(system: system) else {
+            throw ConnectError.missingDMRPassword
+        }
+        return try testDMRLogin(
+            system: system, host: host, port: port, password: password, radioID: radioID)
+    }
+
+    /// `testDMRLogin(system:host:port:)` with a password the user just typed,
+    /// used for this one login and stored nowhere. The setup wizard tests
+    /// this way, so a wrong password never replaces a saved one.
+    ///
+    /// `radioID` is the ID to log in as, when it is not the saved one: the
+    /// wizard's page tests the ID in its field before Continue saves it.
+    /// `nil` uses the saved `dmrRadioID`.
+    public func testDMRLogin(
+        system: String, host: String, port: UInt16, password: String, radioID: String? = nil
+    ) throws -> DMRLoginOutcome {
+        let radioID = try Self.dmrRadioIDValue(radioID ?? dmrRadioID)
+        if DmrDial.family(ofSystem: system)?.requiresConsent == true, !brandmeisterConsent {
+            throw ConnectError.brandmeisterNotConsented
         }
         return try holdDialSlot {
             // Asked of the engine, with the slot held: see `hasCallOrDial`.
@@ -3425,6 +3556,15 @@ public final class CallSession {
     /// use, is not changed. Blocks on the network: run it off the main thread.
     public func testSignIn(_ mode: PortalAuth) throws -> SignInTestOutcome {
         try station.testSignIn(mode)
+    }
+
+    /// `testSignIn(_:)` with a callsign and password the user just typed,
+    /// used for this one try and stored nowhere. Blocks on the network: run it
+    /// off the main thread.
+    public func testSignIn(_ mode: PortalAuth, user: String, password: String) throws
+        -> SignInTestOutcome
+    {
+        try station.testSignIn(mode, user: user, password: password)
     }
 
     /// Hang up the current call.

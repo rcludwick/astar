@@ -13,7 +13,7 @@
     /// VOX toggles, disconnect, quit). The asterisk itself stays as a live TX/RX/
     /// connected indicator. Owns the `NSStatusItem` and the main `NSWindow`.
     @MainActor
-    final class StatusItemController: NSObject, NSMenuDelegate {
+    final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
         private let session: CallSession
         private let serial: SerialController
         /// The Bluetooth PTT button. Passed through to the window's views as an
@@ -40,6 +40,8 @@
         /// The dial field and its routing, shared with the window's views.
         /// Owned by the AppDelegate, next to the session it dials through.
         private let dialer: Dialer
+        /// The setup wizard's state, shared with the window's views.
+        private let wizard: SetupWizardModel
         private let statusItem: NSStatusItem
         /// Keeps the asterisk following the call for the controller's lifetime.
         private var iconWatch: WatchToken?
@@ -59,7 +61,7 @@
             micAnalyzer: MicAnalyzerController,
             deviceMonitor: AudioDeviceMonitor, navigation: AppNavigation,
             reflectors: ReflectorDirectory, allstar: AllStarDirectory, vocoders: VocoderSettings,
-            dialer: Dialer
+            dialer: Dialer, wizard: SetupWizardModel
         ) {
             self.session = session
             self.serial = serial
@@ -73,6 +75,7 @@
             self.allstar = allstar
             self.vocoders = vocoders
             self.dialer = dialer
+            self.wizard = wizard
             self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             super.init()
 
@@ -149,6 +152,7 @@
                     .environment(navigation)
                     .environment(vocoders)
                     .environment(dialer)
+                    .environment(wizard)
             )
             let w = NSWindow(contentViewController: hosting)
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
@@ -163,6 +167,7 @@
             w.collectionBehavior.insert(.fullScreenPrimary)
             w.title = "astar"
             w.isReleasedWhenClosed = false  // close just hides it
+            w.delegate = self
             w.contentMinSize = NSSize(width: 310, height: 450)
             // The window keeps its stock opaque background. The frosted look is the
             // SwiftUI VisualEffectView behind the content: `.behindWindow` blending
@@ -184,14 +189,83 @@
         /// (astar-7c31) uses this rather than `toggleWindow()`: a second Dock click
         /// hiding the window is behaviour no Mac app has.
         func showWindow() {
-            // With no AllStarLink account the dial field is disabled, so the call
-            // UI is a form nobody can type into. Land on Settings instead
-            // (astar-4e8a) — it self-corrects the moment an account is saved.
-            if FirstRunPresentation.opensOnSettings(hasCredentials: session.hasCredentials) {
-                navigation.showsSettings = true
+            if !window.isVisible { applyWindowLanding() }
+            bringWindowForward()
+        }
+
+        /// The red close button. Ordering the window out through the status
+        /// item goes through `windowWentAway()` directly.
+        func windowWillClose(_ notification: Notification) {
+            windowWentAway()
+        }
+
+        /// The window is gone from the screen but its views are not removed, so
+        /// `onDisappear` never fires. Let go of what a pane nobody can see
+        /// holds: the wizard's microphone, test tone and typed passwords, the
+        /// wizard's 20 Hz poll, and the PTT buttons' "Settings is open" rule
+        /// (a hidden window counts as closed).
+        private func windowWentAway() {
+            if navigation.pane == .setupWizard {
+                wizard.windowWentAway()
+                let keep = PollPolicy.keepsPolling(
+                    onCallPane: false, serialActive: serial.isActive,
+                    bluetoothLinked: bluetooth.isLinked, onAir: session.ptt)
+                if !keep, session.isPolling { session.stop() }
             }
+            session.setupPaneOpen = false
+        }
+
+        /// The window is back: a setup pane that was current counts as open
+        /// again, and the wizard's poll and, on the Sound step, its level bar
+        /// resume.
+        private func windowCameBack() {
+            session.setupPaneOpen = SetupPaneButtonRule.setupPaneOpen(
+                paneIsSetupPane: navigation.pane.isSetupPane, windowVisible: window.isVisible)
+            if navigation.pane.keepsPolling, !session.isPolling { session.start() }
+            if navigation.pane == .setupWizard, wizard.current == .sound {
+                wizard.refreshSoundChecks()
+                wizard.holdLevel()  // only when macOS already allows the microphone
+            }
+        }
+
+        /// Decide where the window opens (`WindowLanding`). Before the wizard
+        /// is finished this is the old rule: with no AllStarLink account the
+        /// dial field is disabled, so land on Settings (astar-4e8a). After it,
+        /// the selected network is kept if it is ready, the first ready one is
+        /// selected if not, and Settings is the fallback when none is.
+        ///
+        /// A dial landing only selects the network. The dial field is left as
+        /// it is, and nothing connects. A wizard left open mid-way stays open.
+        private func applyWindowLanding() {
+            let state = WizardState.load()
+            if state.finished { vocoders.refresh() }  // USB listing only; opens nothing
+            let facts = NetworkFacts.current(
+                session: session, vocoders: vocoders,
+                selectedNetwork: Network(rawValue: dialer.networkRaw),
+                defaults: ProcessStorage.defaults)
+            switch WindowLanding.decide(
+                state: state, facts: facts, hasCredentials: session.hasCredentials)
+            {
+            case .settings:
+                if navigation.pane != .setupWizard { navigation.showsSettings = true }
+            case .dial(let network):
+                wizard.select(network)
+            }
+        }
+
+        private func bringWindowForward() {
+            let wasHidden = !window.isVisible
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
+            if wasHidden { windowCameBack() }
+        }
+
+        /// Show the window on the setup wizard, from its first step. What the
+        /// first launch with no account does.
+        func showSetupWizard() {
+            wizard.open()
+            navigation.pane = .setupWizard
+            bringWindowForward()
         }
 
         /// Show the window already switched to Settings — what the main menu's
@@ -200,7 +274,7 @@
         /// astar has one settings surface.
         func showSettings() {
             navigation.showsSettings = true
-            showWindow()
+            bringWindowForward()
         }
 
         /// Bring up the SSTV Pictures window, building it the first time.
@@ -239,6 +313,7 @@
                 // that explains it.
                 if navigation.pane == .micAnalyzer { navigation.goBack() }
                 window.orderOut(nil)
+                windowWentAway()
             } else {
                 showWindow()
             }
