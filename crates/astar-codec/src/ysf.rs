@@ -473,6 +473,9 @@ pub(crate) fn dvsi_packet(ptype: u8, fields: &[u8]) -> Vec<u8> {
 /// exactly this way for YSF and NXDN (`AMBE3000_2450_0000` in
 /// `serialambe.cpp`), and sets 2450 + 1150 only for DMR, whose air frames
 /// keep their FEC.
+///
+/// This is what a real DVSI stick gets. A xombe stick gets [`ratet_dn`]
+/// instead, because it accepts this and then yields silence.
 #[must_use]
 pub fn ratep_dn() -> Vec<u8> {
     dvsi_packet(
@@ -487,6 +490,26 @@ pub fn ratep_dn() -> Vec<u8> {
             0x70, 0x31, // y
         ],
     )
+}
+
+/// RATET field ID: the AMBE-3000's rate-table selector (a one-byte index
+/// into the chip's built-in rate table), as opposed to RATEP's explicit
+/// rate words.
+pub const RATET_FIELD: u8 = 0x09;
+
+/// Rate-table index 34: AMBE+2 2450 bit/s of voice, no FEC. The same thing
+/// [`ratep_dn`] asks for with explicit words.
+pub const RATET_DN_INDEX: u8 = 34;
+
+/// Rate selection for YSF DN and NXDN on a xombe stick: `RATET 34`.
+///
+/// A xombe stick (a Pico emulating an AMBE-3000R) accepts [`ratep_dn`] and
+/// answers it with a success status, but then encodes and decodes silence.
+/// Choosing the same rate by table index works. A real DVSI stick keeps
+/// [`ratep_dn`]; D-Star and DMR keep their RATEP on both families.
+#[must_use]
+pub fn ratet_dn() -> Vec<u8> {
+    dvsi_packet(0, &[RATET_FIELD, RATET_DN_INDEX])
 }
 
 /// The permutation between the codec's logical bit order and the
@@ -927,6 +950,11 @@ mod tests {
     fn a_frame_never_carries_more_than_forty_nine_bits() {
         let frame = DnFrame::from_bytes([0xFF; 7]);
         assert_eq!(frame.as_bytes()[6], 0x80);
+    }
+
+    #[test]
+    fn ratet_dn_is_rate_index_34() {
+        assert_eq!(ratet_dn(), hex("61 00 02 00 09 22"));
     }
 
     /// Parses `"AB CD"` into bytes, as `ambe`'s tests do.

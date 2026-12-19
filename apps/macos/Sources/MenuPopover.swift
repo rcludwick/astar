@@ -58,7 +58,7 @@
         /// So the settings pane can clear a stranded `focusNewID` on the way
         /// out — see `devicesPane`'s `onDisappear`.
         @Environment(SetupController.self) private var setups
-        /// Settings → Vocoders' model: which AMBE sticks this Mac trusts. The
+        /// Settings → Hardware's model: which AMBE sticks this Mac trusts. The
         /// call card reads it only for the "add your vocoder" hint and the
         /// connect error's way out.
         @Environment(VocoderSettings.self) private var vocoders
@@ -380,9 +380,9 @@
                             if VocoderSetupPrompt.offersSettings(for: errorText) {
                                 HStack(spacing: 8) {
                                     Button {
-                                        navigation.showSettings(at: .vocoders)
+                                        navigation.showSettings(at: .hardware)
                                     } label: {
-                                        Label("Open Vocoder Settings…", systemImage: "memorychip")
+                                        Label("Open Hardware Settings…", systemImage: "cpu")
                                     }
                                     // D-Star only, and only where this build
                                     // has the software vocoder: the one-click
@@ -543,6 +543,7 @@
                         NxdnSettingsView()
                         // Next to the network credentials it unlocks: D-Star,
                         // Fusion, NXDN and DMR all need a trusted stick.
+                        HardwareSettingsView()
                         VocoderSettingsView()
                         FavoritesSettingsView(directoryRevision: $directoryRevision)
                         ReflectorSettingsView()
@@ -554,7 +555,7 @@
                     .listStyle(.inset)
                     .scrollContentBackground(.hidden)  // let the window's blur show through
                     .environment(\.defaultMinListRowHeight, 4)
-                    // "Open Vocoder Settings…" and friends: scroll to the
+                    // "Open Hardware Settings…" and friends: scroll to the
                     // section they named, once, then forget it.
                     .onAppear { scrollToSettingsAnchor(proxy) }
                     .onChange(of: navigation.settingsAnchor) { _ in
@@ -1840,7 +1841,7 @@
                     Text("Using a vocoder stick? Add it to use D-Star, Fusion, NXDN and DMR.")
                         .font(.caption)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("Add Vocoder…") { navigation.showSettings(at: .vocoders) }
+                    Button("Add Vocoder…") { navigation.showSettings(at: .hardware) }
                         .controlSize(.small)
                 }
                 Spacer(minLength: 4)

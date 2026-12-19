@@ -299,6 +299,12 @@ final class FakeStation: StationDriving {
     func setVocoderTrust(_ serials: [String]) throws {
         vocoderTrustCalls.append(serials)
     }
+    private(set) var vocoderChoiceCalls: [(stick: String, chips: [String: String])] = []
+    var stickReportToReturn = VocoderStickReport(choice: "auto", notice: nil, sticks: [])
+    func setVocoderChoice(stick: String, chips: [String: String]) throws {
+        vocoderChoiceCalls.append((stick, chips))
+    }
+    func vocoderSticks() throws -> VocoderStickReport { stickReportToReturn }
 
     // D-Star (iax-4c8e) scripting/recording. The reflector callsign is
     // recorded because it is the field that goes out on the air in RPT1/RPT2
@@ -857,6 +863,8 @@ private struct ThrowingStation: StationDriving {
     func recordState() throws -> RecordState { throw Boom() }
     func setCodecDirs(_ dirs: [String]) throws { throw Boom() }
     func setVocoderTrust(_ serials: [String]) throws { throw Boom() }
+    func setVocoderChoice(stick: String, chips: [String: String]) throws { throw Boom() }
+    func vocoderSticks() throws -> VocoderStickReport { throw Boom() }
     func connectDStar(
         host: String, port: UInt16, module: Character, callsign: String,
         reflectorCallsign: String?

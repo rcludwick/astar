@@ -557,12 +557,19 @@ public final class CallSession {
     public internal(set) var monitorMuted = false
 
     /// The USB serials of the vocoder sticks this Mac trusts (Settings →
-    /// Vocoders), as last handed to the station. Read from
+    /// Vocoders), as last handed to the station: one trust entry each, a
+    /// DVstick 33's tagged `=AMBE3003` (``TrustedVocoder/trustEntry``). Read from
     /// `UserDefaultsVocoderTrustStore` over this session's defaults at init;
     /// changed only through `applyVocoderTrust(_:)`. Empty means the engine
     /// opens no vocoder at all, which is what turns "D-Star is unavailable"
     /// into "add a vocoder" in the connect refusal.
     public private(set) var vocoderSerials: [String]
+
+    /// Which trusted stick is tried first (Settings → Hardware), as last
+    /// handed to the station: `"auto"` or a serial. Read from
+    /// `StickChoiceSettings` at init; changed only through
+    /// `applyStickChoice(stick:chips:)`.
+    public private(set) var stickChoice: String
 
     /// Which vocoder D-Star uses (Settings → Vocoders), as last handed to the
     /// station: the dongle unless the operator chose software. Read from
@@ -1576,7 +1583,8 @@ public final class CallSession {
         // Absent reads as false, which is the only safe direction for a
         // consent: an unstamped domain has never been asked.
         self.brandmeisterConsent = userDefaults.bool(forKey: Self.brandmeisterConsentKey)
-        self.vocoderSerials = UserDefaultsVocoderTrustStore(userDefaults).serials()
+        self.vocoderSerials = UserDefaultsVocoderTrustStore(userDefaults).trustEntries()
+        self.stickChoice = StickChoiceSettings.load(userDefaults)
         self.dstarVocoder = DStarVocoderPreference.load(userDefaults)
         self.p25Vocoder = P25VocoderPreference.load(userDefaults)
         // EchoLink's own callsign, falling back to the operator's when none is
@@ -1590,12 +1598,13 @@ public final class CallSession {
         // vocoder choice is a setter, so hand it over here.
         try? station.setDStarVocoder(dstarVocoder)
         try? station.setP25Vocoder(p25Vocoder)
+        pushStickChoice(to: station)
         // SSTV decoding starts at launch, on by default, off the main thread.
         configureSstv()
         pushPictureAllowed()
     }
 
-    /// Hand the station a new vocoder trust list (Settings → Vocoders added
+    /// Hand the station a new vocoder trust list (Settings → Hardware added
     /// or removed a stick). A live session keeps the stick it already opened;
     /// the next connect sees the new list.
     public func applyVocoderTrust(_ serials: [String]) {
@@ -1604,6 +1613,38 @@ public final class CallSession {
             try station.setVocoderTrust(serials)
         } catch {
             NSLog("[astar] setVocoderTrust failed: %@", String(describing: error))
+        }
+        // The trust call keeps the old choice, so tell the engine the saved
+        // one again, with the chips of whatever is trusted now.
+        pushStickChoice(to: station)
+    }
+
+    /// Hand the station the stick choice (Settings → Hardware): `"auto"` or a
+    /// serial, with each trusted stick's PRODID. A live session keeps the
+    /// stick it already opened; the next connect sees the new choice.
+    public func applyStickChoice(stick: String, chips: [String: String]) {
+        stickChoice = stick
+        do {
+            try station.setVocoderChoice(stick: stick, chips: chips)
+        } catch {
+            NSLog("[astar] setVocoderChoice failed: %@", String(describing: error))
+        }
+    }
+
+    /// The engine's stick list, or `nil` when it cannot say.
+    public func vocoderSticks() -> VocoderStickReport? {
+        try? station.vocoderSticks()
+    }
+
+    /// Tell `station` the saved stick choice and the chips of the sticks in
+    /// the saved trust list.
+    private func pushStickChoice(to station: StationDriving) {
+        let chips = StickChoiceSettings.chips(
+            from: UserDefaultsVocoderTrustStore(prefs).load())
+        do {
+            try station.setVocoderChoice(stick: stickChoice, chips: chips)
+        } catch {
+            NSLog("[astar] setVocoderChoice failed: %@", String(describing: error))
         }
     }
 
@@ -1784,6 +1825,7 @@ public final class CallSession {
         // A rebuilt station is a new engine: give it the same trust list, so a
         // credential save can never quietly forget the operator's sticks.
         try? station.setVocoderTrust(vocoderSerials)
+        pushStickChoice(to: station)
         try? station.setDStarVocoder(dstarVocoder)
         try? station.setP25Vocoder(p25Vocoder)
         try? station.setPortalAuth(signInMethod)
@@ -2308,7 +2350,7 @@ public final class CallSession {
         case p25Unavailable
         /// An AMBE network was dialled while this Mac trusts no vocoder
         /// stick. The engine would refuse too; saying so here lets the popover
-        /// offer the way out — Settings → Vocoders — instead of telling the
+        /// offer the way out — Settings → Hardware — instead of telling the
         /// operator to plug in a stick that may well be plugged in already.
         case noTrustedVocoder(Network)
         /// DMR was dialled with no radio ID configured. Its own case rather
@@ -4921,7 +4963,7 @@ public func connectFailureMessage(for error: Error, node: String) -> String {
     }
     // Vocoder trust: every AMBE network's refusal carries the same sentence,
     // and it already says what to do. Shown as-is so the popover can pair it
-    // with its "Open Settings → Vocoders" button (`VocoderSetupPrompt`).
+    // with its "Open Settings → Hardware" button (`VocoderSetupPrompt`).
     if VocoderSetupPrompt.offersSettings(for: stationError.detail) {
         if VocoderSetupPrompt.offersSoftwareSwitch(for: stationError.detail) {
             return VocoderSetupPrompt.dstarNoTrustedVocoderMessage + "."

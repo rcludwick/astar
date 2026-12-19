@@ -711,7 +711,8 @@ fn run_serve_mode(
 /// `astar-server vocoder list|add`. Never bootstraps a config: a typo in
 /// `--config` must not leave a fresh template behind. `list` opens nothing;
 /// `add` opens the one port only after the operator says `yes` (or passes
-/// `--yes`), and writes `node.toml` only when an AMBE-3000 answered.
+/// `--yes`), and writes `node.toml` only when an AMBE-3000 or an AMBE-3003
+/// (`DVstick` 33, written `SERIAL=AMBE3003`) answered.
 fn run_vocoder(args: Vec<String>) -> ExitCode {
     let mut action = None;
     let mut serial = None;
@@ -863,7 +864,8 @@ fn print_usage() {
         \x20   vocoder list   List vocoder-class USB devices and which are trusted\n\
         \x20                  in [vocoder] trusted_serials (opens nothing)\n\
         \x20   vocoder add    Probe the stick with that USB serial and, if an\n\
-        \x20                  AMBE-3000 answers, trust it in node.toml. Asks first:\n\
+        \x20                  AMBE-3000 or an AMBE-3003 (DVstick 33, three\n\
+        \x20                  channels) answers, trust it in node.toml. Asks first:\n\
         \x20                  never point it at a radio's CAT/PTT cable\n\
         \x20   admin   Sign-in invites, users and sessions (the first admin starts here)\n\
         \n\

@@ -149,7 +149,7 @@ struct AstarApp: App {
         lazy var wizard = SetupWizardModel(
             session: session, setups: setups, vocoders: vocoders, bluetooth: bluetooth,
             serial: serial, navigation: navigation, dialer: dialer)
-        /// Settings → Vocoders (vocoder trust): the AMBE sticks this Mac may
+        /// Settings → Hardware (vocoder trust): the AMBE sticks this Mac may
         /// open. A change is handed straight to the session's station, so the
         /// next D-Star/YSF/NXDN/DMR connect sees it; the session read the same
         /// stored list at launch, so the two start out agreeing.
@@ -164,7 +164,13 @@ struct AstarApp: App {
             },
             onP25VocoderChanged: { [weak self] vocoder in
                 self?.session.applyP25Vocoder(vocoder)
-            })
+            },
+            // Which stick is tried first (Settings → Hardware), and the
+            // engine's list of them.
+            onStickChoiceChanged: { [weak self] stick, chips in
+                self?.session.applyStickChoice(stick: stick, chips: chips)
+            },
+            stickReporter: { [weak self] in self?.session.vocoderSticks() })
         private var statusController: StatusItemController?
         // Posts VoiceOver announcements for call-session events (astar-b167,
         // accessibility-audit F6) — a sibling of `statusController`, not owned

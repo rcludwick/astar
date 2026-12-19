@@ -348,7 +348,7 @@ impl Drop for ListenOnlyStation {
 
 /// The sticks this station may open: the configured ones for a dongle, and
 /// none at all for the software or vocals vocoder.
-fn trust_for(vocoder: DstarVocoder, trusted_serials: &[String]) -> VocoderTrust {
+pub(crate) fn trust_for(vocoder: DstarVocoder, trusted_serials: &[String]) -> VocoderTrust {
     match vocoder {
         DstarVocoder::Dongle => VocoderTrust::new(trusted_serials),
         DstarVocoder::Software | DstarVocoder::Vocals => VocoderTrust::none(),

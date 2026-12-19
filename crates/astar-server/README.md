@@ -59,10 +59,12 @@ so nothing scans.
   trusted. **It opens nothing.**
 - `vocoder add <serial>` asks you to confirm the device is not a radio's
   CAT/PTT cable (or takes `--yes`), then opens that one port with DTR/RTS held
-  low and sends RESET + PRODID with a bounded timeout. Only an `AMBE3000*`
-  reply is written into `node.toml`, through the settings page's own
-  `toml_edit` write path. `AMBE3003*` (DVstick 33) is recognised as not
-  supported yet and is not added; anything else is refused.
+  low and sends RESET + PRODID with a bounded timeout, then, if nothing
+  answered, the AMBE-3003's parity handshake at 921 600 baud. An `AMBE3000*`
+  reply is written into `node.toml` as the bare serial and an `AMBE3003*`
+  (DVstick 33) as `SERIAL=AMBE3003`, through the settings page's own
+  `toml_edit` write path. Another DVSI part is recognised and not added;
+  anything else is refused.
 
 Both need the `vocoder` cargo feature (`--features vocoder`), which pulls the
 vendored ThumbDV serial driver. It is off by default because on Linux the

@@ -3,7 +3,7 @@ name = "touchgate"
 version = "0.1.5"
 edition = "2024"
 rust-version = "1.89"
-authors = ["Rob Ludwick <rcludw@gmail.com>"]
+authors = ["Rob Ludwick"]
 license = "AGPL-3.0-or-later"
 publish = false
 

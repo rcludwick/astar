@@ -1112,6 +1112,33 @@ channel_id = "223456789012345678"
     }
 
     #[test]
+    fn settings_save_of_an_untrusted_stick_is_refused_and_writes_nothing() {
+        let f = fixture(FIXED_TOML);
+        let before = std::fs::read_to_string(f.store.config_path()).unwrap();
+        let req = patch(&f.store, &[("hardware.vocoder_stick", json!("TESTSER9"))]);
+        match f.store.save(&req, &WriteContext::default()) {
+            Err(SaveError::Oracle(msg)) => {
+                assert!(msg.contains("not in [vocoder] trusted_serials"), "{msg}");
+            }
+            other => panic!("expected the loader's refusal, got {other:?}"),
+        }
+        assert_eq!(
+            std::fs::read_to_string(f.store.config_path()).unwrap(),
+            before,
+            "a refused save writes nothing"
+        );
+        // A tagged value is refused by the field rule, before the loader.
+        let req = patch(
+            &f.store,
+            &[("hardware.vocoder_stick", json!("TESTSER1=AMBE3003"))],
+        );
+        assert!(matches!(
+            f.store.save(&req, &WriteContext::default()),
+            Err(SaveError::Field(_))
+        ));
+    }
+
+    #[test]
     fn settings_save_with_discord_and_echolink_is_refused() {
         let without_discord = FIXED_TOML
             .split("[discord]")

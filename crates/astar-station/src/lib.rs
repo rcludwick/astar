@@ -50,6 +50,12 @@ mod sstv_tx;
 mod station;
 
 pub use astar_asl3::{PortalAuth, is_client_id, new_client_id};
+/// Which stick astar uses: the kinds, the Automatic order, the saved choice
+/// and the stick list for the settings page.
+pub use astar_codec::stick::{
+    AttachedStick, StickChip, StickChoice, StickFamily, StickKind, StickPlan, StickReport,
+    StickRow, plan_sticks, stick_report, vocoder_sticks,
+};
 /// The D-Star vocoder choice (astar-dstar-perens): the dongle by default, or
 /// the software vocoder in a `dstar-soft-ambe` build. D-Star only.
 pub use astar_codec::vocoder_choice::{
@@ -59,8 +65,9 @@ pub use astar_codec::vocoder_choice::{
 /// Vocoder trust and enrolment (on-air safety): which AMBE sticks may be
 /// opened, and the one user action that adds one.
 pub use astar_codec::vocoder_trust::{
-    MODEL_AMBE3000, MODEL_AMBE3003, NO_TRUSTED_VOCODER, VOCODER_SERIALS_ENV, VocoderCandidate,
-    VocoderEnrolment, VocoderTrust, enrol_vocoder, list_vocoder_candidates,
+    AMBE3003_TAG, MODEL_AMBE3000, MODEL_AMBE3003, MODEL_XOMBE_3000, MODEL_XOMBE_3003,
+    NO_TRUSTED_VOCODER, VOCODER_SERIALS_ENV, VocoderCandidate, VocoderEnrolment, VocoderTrust,
+    enrol_vocoder, list_vocoder_candidates, trust_entry,
 };
 pub use config::{AnswerPolicy, InboundConfig, NodeConfig, RegisterConfig, StationConfig};
 pub use error::StationError;
@@ -162,4 +169,33 @@ pub mod prelude {
         StationEvent,
     };
     pub use astar_console::{CallStatus, ConsoleState, OperatingMode};
+}
+
+/// The stick list as JSON, for the C ABI and the node's settings page:
+/// `{"choice":"auto"|"<serial>","notice":null|"…","sticks":[{"serial","port",
+/// "attached","kind","label","supported","active"}]}`. `port`, `kind`, `label`
+/// and `supported` are `null` when the stick is not plugged in.
+#[must_use]
+pub fn stick_report_json(report: &StickReport) -> String {
+    let sticks: Vec<serde_json::Value> = report
+        .rows
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "serial": r.serial,
+                "port": r.port,
+                "attached": r.attached,
+                "kind": r.kind.map(StickKind::as_str),
+                "label": r.kind.map(StickKind::label),
+                "supported": r.kind.map(StickKind::supported),
+                "active": r.active,
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "choice": report.choice.as_config_str(),
+        "notice": report.notice,
+        "sticks": sticks,
+    })
+    .to_string()
 }

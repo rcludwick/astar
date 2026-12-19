@@ -12,7 +12,19 @@ inline. All 228 issues (164 of them closed) were exported to
 `docs/issues-archive.jsonl`, which is gitignored and local-only; a committed copy of the
 tracker's final state survives in git history at the migration commit.
 
-## Open items (233)
+## Open items (234)
+
+### iax-inspectbaud — astar-inspect's serial monitor could reboot a xombe stick into its bootloader
+*P3 low · bug · labels: xombe, serial, safety, cx:1*
+
+Found 2026-12-17 while reviewing the xombe stick work. The serial monitor in
+`crates/astar-inspect/src/serial_monitor.rs` opens `/dev/cu.*usb*` ports by
+itself at `HARNESS_MONITOR_BAUD` (default 9600). A xombe stick (Raspberry Pi
+Pico 2, USB 2e8a:0009) drops into its bootloader when a port is opened at
+1200 baud, so `HARNESS_MONITOR_BAUD=1200` would reboot it. The engine's
+`SerialTransport::open` already refuses 1200 baud; the monitor doesn't go
+through it. Fix: refuse 1200 in the monitor too, and skip any port whose USB
+identity is a xombe stick.
 
 ### iax-tonekeyed — Leaving the call screen while touch tones send may leave the call transmitting
 *P1 high · bug · labels: dtmf, ptt, safety, cx:2*
@@ -34,7 +46,7 @@ with a failing loopback test: send a digit, take no more snapshots, and expect
 the far end to hear the unkey.
 
 ### iax-dv33deaf — Enrolling a DVstick 33 can leave it deaf until it is unplugged
-*P2 medium · bug · labels: dstar, ambe, hardware, cx:2*
+*P2 medium · bug · labels: dstar, ambe, hardware, cx:2 · RESOLVED by `work/ambe3003`, pending merge*
 
 Found 2026-11-21 during the P25 gating probe (notes site,
 `superpowers/notes/astar/2026-11-21-p25-gating.md`). The three DVstick 33s
@@ -51,6 +63,23 @@ way. Fix: probe 921 600 first with a query that contains no `0x00` run (a
 PRODID query), and send a reset only at a baud the stick has already answered
 on. Pin it with a test on the transport fake that asserts no reset is written
 before a successful query at that baud.
+
+Resolved on `work/ambe3003` (2026-12-17): `enrol_vocoder_with`
+(`crates/astar-codec/src/vocoder_trust.rs`) now opens at 921 600 first and
+sends only two PRODID requests there, parity-framed and plain
+(`ambe3003::query_at_3003_baud_with`): no zero flush, no reset. A stick that
+answers as an AMBE-3003 gets the full 3003 handshake at that rate, and that
+outcome is final; only a stick silent at 921 600 is sent the AMBE-3000 probe
+at 460 800 and 230 400. Tests in `ambe.rs` (`vocoder_trust_hw_tests`) pin the
+order, the bytes sent at 921 600 before an answer, and that a 33 which
+answered is never tried slower. The macOS app's Remove now hands the engine
+tagged entries too, so removing another stick no longer turns a trusted 33
+into a bare serial that would be opened at 460 800. Two residual risks:
+a 33 that is already deaf, or answers neither PRODID at 921 600, still gets
+the AMBE-3000 probe; and a DVstick 33 written into `node.toml` or the
+settings page by hand **without** its `=AMBE3003` tag is opened as an
+AMBE-3000 at 460 800. Owed on hardware by Rob: enrol a 33 and check it
+still answers afterwards.
 
 ### iax-ctdebug — The call-token default differs between debug and release builds, so debug-only tests miss it
 *P2 medium · bug · labels: iax, test, security, cx:2*
@@ -414,18 +443,18 @@ Each change gets the usual mutate-expect-red check.
 
 `SerialTransport::candidate_ports` in `vendor/ambe-thumbdv` accepted every FTDI `0403:6015` port, and `detect()` opened each in turn at 460800 and 230400 baud and wrote AMBE reset/PRODID bytes until one answered. That id covers FTDI's whole FT-X family (FT230X/FT231X), which many USB CAT/PTT cables use, and DVsticks enumerate as "FT230X Basic UART" with FTDI-assigned serials, so USB identity cannot tell a stick from a cable. Opening a tty on macOS raises DTR/RTS, so a D-Star connect could briefly key a radio wired to such a cable, twice, and write junk into its CAT port. `IAX_THUMBDV_PORT` only narrowed that same list. The test `detect_without_hardware_errors_not_hangs` ran that scan on every `just ci`.
 
-The fix on `work/vocoder-trust`: the engine opens a vocoder port only when its USB serial is on a trust list (`VocoderTrust`), passed explicitly into every AMBE opener; an empty list opens nothing and scans for nothing. `IAX_THUMBDV_PORT` narrows within the trusted ports and a pin outside them is refused. Every open drives DTR/RTS low straight away. The only pre-trust open is enrolment, a user action after a CAT-cable warning, which classifies the PRODID reply (AMBE3000 trusted, AMBE3003 recognised but not added, anything else refused). Surfaces: Settings → Vocoders in the macOS app (`vocoder.trusted`, never exported in `.astarconfig`), `node.toml` `[vocoder] trusted_serials` plus `astar-server vocoder list/add` and a settings-page card, and `ASTAR_VOCODER_SERIALS` for the `*-listen` CLI tools. User docs: `docs/site/macos/vocoders.md`.
+The fix on `work/vocoder-trust`: the engine opens a vocoder port only when its USB serial is on a trust list (`VocoderTrust`), passed explicitly into every AMBE opener; an empty list opens nothing and scans for nothing. `IAX_THUMBDV_PORT` narrows within the trusted ports and a pin outside them is refused. Every open drives DTR/RTS low straight away. The only pre-trust open is enrolment, a user action after a CAT-cable warning, which classifies the PRODID reply (AMBE3000 trusted, AMBE3003 recognised but not added, anything else refused; `iax-ambe3003` since trusts AMBE3003 too). Surfaces: Settings → Vocoders in the macOS app (`vocoder.trusted`, never exported in `.astarconfig`), `node.toml` `[vocoder] trusted_serials` plus `astar-server vocoder list/add` and a settings-page card, and `ASTAR_VOCODER_SERIALS` for the `*-listen` CLI tools. User docs: `docs/site/macos/vocoders.md`.
 
-Closes on merge. Still owed after merge, by Rob on hardware: confirm a DVstick 30 enrols and decodes with DTR/RTS held low, that a DVstick 33 reports the "not supported yet" outcome, and the macOS app's full build and a visual check of Settings → Vocoders (not run by an agent: a Debug rebuild needs a keychain prompt only Rob can answer).
+Closes on merge. Still owed after merge, by Rob on hardware: confirm a DVstick 30 enrols and decodes with DTR/RTS held low (the DVstick 33 check moved to `iax-ambe3003`), and the macOS app's full build and a visual check of Settings → Vocoders (not run by an agent: a Debug rebuild needs a keychain prompt only Rob can answer).
 
 ### iax-ambe3003 — Support the AMBE-3003 (DVstick 33) as a vocoder
-*P2 medium · feature · labels: dstar, ambe, dvstick, cx:4*
+*P2 medium · feature · labels: dstar, ambe, dvstick, cx:4 · RESOLVED by `work/ambe3003`, pending merge*
 
-The DVMEGA DVstick 33 carries an AMBE-3003, a three-channel part. Enrolment (`iax-vtrust`) recognises its `AMBE3003*` PRODID and refuses to trust it with "recognised but not supported yet", because the vendored `ambe-thumbdv` driver speaks the AMBE-3000's single-channel packet protocol only. Rob has three DVstick 33s.
+The DVMEGA DVstick 33 carries an AMBE-3003: three AMBE-3000 channels behind one UART, addressed by a channel field after each packet's type byte, at 921 600 baud with parity on until told otherwise. `iax-vtrust`'s enrolment probed only at 460 800/230 400 without parity, so a real 33 would have answered nothing at all. Rob has three DVstick 33s.
 
-Work: add AMBE-3003 support to the driver — channel-addressed packets, per-channel rate and init, and its baud/flow-control defaults — record the change in `vendor/ambe-thumbdv/VENDORED.md` (the crate keeps its own MIT/Apache licence fields), then let enrolment trust it with model "DVstick 33 / AMBE-3003". Decide whether astar uses one channel or exposes the other two (for example the transcoding bridge, `iax-e7c3`). Tests are hardware-free against a mock transport scripted with AMBE-3003 replies; the hardware-gated suite is Rob's to run.
+This item first said to add 3003 support to the vendored driver. It was done in astar's own code instead: the fix on `work/ambe3003` ports unamblify's AGPL 3003 support (unamblify 50290f4) into `crates/astar-codec/src/ambe3003.rs` (AGPL-3.0-only) behind `ambe-hw`, and `vendor/ambe-thumbdv` (MIT/Apache) is untouched, with astar's stricter safety: the one opener takes the `VocoderTrust` and refuses any port that is not a trusted serial enrolled as a 3003 (`SERIAL=AMBE3003` in the trust list); it opens with no flow control, drives DTR/RTS low before the first byte, and switches RTS/CTS on only after an `AMBE3003*` handshake; there is no process-global registry and no `mem::forget`; and a test scans the sources for any serial-break call. One I/O thread per chip fans replies out to three bounded per-channel queues; a port error kills the chip and fails all three channels with `BrokenPipe`. Each channel is a `Transport`, so the existing per-mode init and pipelined stream run on it, paced at one in flight per side and a 300 ms timeout (`Pacing::AMBE3003_CHANNEL`). A new `VocoderPool` (`crates/astar-codec/src/vocoder_pool.rs`) turns the trust list into slots (one per 30, three per 33) and `open_ambe_stream` takes its first free slot, so D-Star, YSF, NXDN and DMR gain the 33 with no API change. Enrolment asks at the 3003's 921 600 baud first (a PRODID question only, no flush and no reset), runs the 3003's parity handshake only on a stick that answered there and leaves that chip reset, and tries the 3000 probe only on a stick silent at 921 600 (`iax-dv33deaf`); `AMBE3003*` is trusted with "DVstick 33 / AMBE-3003", and `Unsupported` is now any other DVSI part. Every surface that said a 33 was "not supported yet" now says it enrols as trusted: the macOS add sheet ("DVstick 33 added", with a note on its three channels) and a "3 channels" badge on its Settings → Vocoders row; `astar-server vocoder add`'s sentence, `vocoder list` ("trusted (DVstick 33, 3 channels)", also for an absent 33), its `--help`, and the settings page's Vocoders card. User docs: `docs/site/macos/vocoders.md`, `docs/site/server/configuration.md`.
 
-Done when: a DVstick 33 enrols as trusted, D-Star decodes and encodes through it, the macOS Vocoders page and `docs/site/macos/vocoders.md` stop calling it unsupported, and `docs/FEATURES.md` says so.
+Resolved by `work/ambe3003`, pending Rob's hardware check; closes on merge once that passes. Two hardware facts the port assumes and nobody has confirmed on a real 33: (1) **the chip answers the enrolment probe with RTS held low and no flow control** (unamblify opened it with RTS/CTS on from the start); (2) **whether CTS gating is actually needed at 921 600 baud** once running (astar turns RTS/CTS on after the handshake because unamblify did). Also owed, by Rob once unamblify's capture frees a stick: enrol a DVstick 33 (it should come back trusted, and still answer afterwards); a D-Star decode and encode through one channel; and the macOS full build and a look at Settings → Vocoders. Not ported: uhubctl power cycling, and unamblify's retire/revive scheduling. Two modes on one chip at once is engine-only today (`vocoder_pool` tests): each `open_ambe_stream` builds its own pool and the station has one audio lane, so no client can ask for a second channel; a second pool opening a 33 already in use is refused before any byte, first by `Serial3003`'s process-wide claim on the port path and then by serialport's exclusive open (TIOCEXCL + flock), so it never resets the chip; sharing a live 33's free channels across `open_ambe_stream` calls needs one long-lived pool (known limit). Two smaller pool loose ends: `release()` of a single-channel slot whose stream is still alive lets the next `acquire` try that port again (refused by the same exclusive open, but it is an open attempt); `acquire` no longer holds the pool's state lock across a handshake (opens are serialised by a lock of their own). Later: bridge mode (operating-model D13/D16) as the pool's multi-slot consumer, which needs one long-lived pool, and per-slot underrun counters (`VocoderPool::counters`) surfaced in a UI.
 
 ### astar-echolink-incoming — accept incoming EchoLink calls, checked against the directory
 *P2 · feature · labels: echolink, app, server, cx:5*

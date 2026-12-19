@@ -379,6 +379,17 @@
                 }
             }
                 + both("settings-vocoders-vocals", size: settingsSize) { vocalsVocoders($0) }
+                + both("settings-hardware-sticks", size: settingsSize) { env in
+                    env.pretendSticks()
+                    openSettings(env, expanded: .hardware)
+                }
+                + both("settings-hardware-chosen-missing", size: settingsSize) { env in
+                    env.pretendSticks(
+                        chosen: "SHOTDV33",
+                        notice: "The stick you chose (DVstick 33) is not plugged in, "
+                            + "so astar is using Automatic.")
+                    openSettings(env, expanded: .hardware)
+                }
                 + both("settings-vocoders-dongle", size: settingsSize) { env in
                     env.pretendDongleConnected()
                     openSettings(env, expanded: .vocoders)

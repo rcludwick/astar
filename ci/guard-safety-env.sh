@@ -27,6 +27,8 @@
 #   IAX_BLE_TESTS=1      arms the Bluetooth push-to-talk hardware checks
 #                        (the B02PTT button), which talk to a real device
 #                        and can key a transmitter.
+#   XOMBE_STICK_TESTS=1  arms the xombe stick tests; agents may run them by
+#                        hand, CI never.
 #
 # Nothing in CI transmits. Nothing in CI leaves 127.0.0.1. Rob is the only one
 # who keys on air.
@@ -38,6 +40,7 @@ FORBIDDEN=(
   IAX_PORTAL_LIVE
   IAX_PARROT_LIVE
   IAX_BLE_TESTS
+  XOMBE_STICK_TESTS
   ASL_USER
   ASL_PASS
   ASL_NODE

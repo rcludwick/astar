@@ -166,6 +166,11 @@ enum Rule {
     /// `[vocoder] trusted_serials`: USB serial numbers by
     /// `config::check_vocoder_serial`, the loader's own rule.
     VocoderSerials,
+    /// `[hardware] vocoder_stick`: `"auto"` or one bare trusted serial. A
+    /// field alone cannot know the trusted list, so the loader
+    /// (`config::check_vocoder_stick`) is the oracle for membership; here a
+    /// tag (`=AMBE3003`) is refused, since a tagged value never belongs.
+    VocoderStick,
     /// `[web] public_hostnames`: a list of names. The loader is the oracle
     /// for what a name may be (lower-cased, no IP literal, no wildcard).
     Hostnames,
@@ -187,6 +192,7 @@ impl Rule {
             | Self::TtsBinary
             | Self::M17Reflector
             | Self::Hostnames
+            | Self::VocoderStick
             | Self::VocoderSerials => true,
             Self::Pick { nullable, .. }
             | Self::Str { nullable }
@@ -226,6 +232,7 @@ impl Rule {
             | Self::LinkShape
             | Self::M17Directory
             | Self::TtsBinary
+            | Self::VocoderStick
             | Self::M17Reflector => "a string",
         }
     }
@@ -247,7 +254,7 @@ fn rule(segments: &[&str]) -> Option<Rule> {
     use Rule::{
         Bind, Bool, Codec, CodecDirs, ControlBind, CredentialsFile, HostPort, Hostnames, LinkShape,
         M17Directory, M17Reflector, NodeNumber, NodeNumbers, NonEmptyStr, Num, Pick, Snowflake,
-        Snowflakes, StateFile, Str, Table, TtsBinary, Uint, VocoderSerials,
+        Snowflakes, StateFile, Str, Table, TtsBinary, Uint, VocoderSerials, VocoderStick,
     };
     Some(match segments {
         ["codec_policy"] => Codec,
@@ -359,6 +366,9 @@ fn rule(segments: &[&str]) -> Option<Rule> {
             nullable: true,
             exact_case: true,
         },
+
+        ["hardware"] => Table,
+        ["hardware", "vocoder_stick"] => VocoderStick,
 
         // `[web]` and `[stream]`: restart-tier, because the public listener,
         // its certificate and the stream tap are all built once at start-up.
@@ -900,6 +910,16 @@ pub fn validate_field(path: &str, value: &Value) -> Result<(), FieldError> {
             }
             Ok(())
         }
+        Rule::VocoderStick => {
+            let s = value.as_str().ok_or_else(type_error)?;
+            if s.contains('=') {
+                return Err(FieldError::new(
+                    path,
+                    format!("{path}: {s:?} must be \"auto\" or a bare serial, without a tag"),
+                ));
+            }
+            Ok(())
+        }
         Rule::Hostnames => strings_of(value).map(|_| ()).ok_or_else(type_error),
     }
 }
@@ -1164,6 +1184,9 @@ impl RedactedConfig {
         if let Some(v) = &cfg.vocoder {
             put(&mut m, "vocoder.trusted_serials", v.trusted_serials.clone());
             put_opt(&mut m, "vocoder.dstar", v.dstar.as_deref());
+        }
+        if let Some(h) = &cfg.hardware {
+            put_opt(&mut m, "hardware.vocoder_stick", h.vocoder_stick.as_deref());
         }
         Self(m)
     }
@@ -4045,6 +4068,21 @@ enabled = false
         }
         let v = redacted(&(minimal() + "[vocoder]\ndstar = \"dongle\"\n"));
         assert_eq!(v.get("vocoder.dstar"), Some(&json!("dongle")));
+    }
+
+    #[test]
+    fn hardware_vocoder_stick_is_a_bare_string_and_the_loader_checks_membership() {
+        let path = "hardware.vocoder_stick";
+        assert!(is_removable("hardware"));
+        assert!(!is_removable(path));
+        assert_eq!(tier(path), Some(Tier::Restart));
+        assert!(validate_field(path, &json!("auto")).is_ok());
+        assert!(validate_field(path, &json!("TESTSER1")).is_ok());
+        assert!(validate_field(path, &json!("TESTSER3=AMBE3003")).is_err());
+        assert!(validate_field(path, &json!(3)).is_err());
+        assert!(rule(&["hardware", "port"]).is_none());
+        let v = redacted(&(minimal() + "[hardware]\nvocoder_stick = \"auto\"\n"));
+        assert_eq!(v.get(path), Some(&json!("auto")));
     }
 
     #[test]

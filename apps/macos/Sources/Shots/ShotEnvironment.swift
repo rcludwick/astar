@@ -206,6 +206,50 @@
             vocoders.refresh()
         }
 
+        /// Pretend three trusted sticks: a DVstick 30 and a xombe stick
+        /// plugged in, a DVstick 33 not. With `chosen` set the engine's list
+        /// says that stick was asked for and cannot be used, and says so in
+        /// its notice. The serials are made up and the listing is a fixed
+        /// answer: nothing is scanned or opened.
+        func pretendSticks(chosen: String? = nil, notice: String? = nil) {
+            let dv30 = VocoderCandidate(
+                serial: "SHOTDV30", port: "/dev/cu.usbserial-SHOTDV30",
+                product: "AMBE3000R", kind: "dvsi-3000")
+            let xombe = VocoderCandidate(
+                serial: "SHOTXOMBE", port: "/dev/cu.usbmodem-SHOTXOMBE",
+                product: "xombe_stick", kind: "xombe-3000")
+            let store = UserDefaultsVocoderTrustStore(defaults)
+            store.save([
+                TrustedVocoder(
+                    serial: dv30.serial, prodid: "AMBE3000R", model: "DVstick 30", lastSeen: nil),
+                TrustedVocoder(
+                    serial: xombe.serial, prodid: "xombe_stick", model: "xombe stick",
+                    lastSeen: nil),
+                TrustedVocoder(
+                    serial: "SHOTDV33", prodid: "AMBE3003", model: "DVstick 33", lastSeen: nil),
+            ])
+            let report = VocoderStickReport(
+                choice: chosen ?? "auto", notice: notice,
+                sticks: [
+                    VocoderStickRow(
+                        serial: dv30.serial, port: dv30.port, attached: true, kind: dv30.kind,
+                        label: "DVstick 30", supported: true, active: chosen == nil),
+                    VocoderStickRow(
+                        serial: xombe.serial, port: xombe.port, attached: true,
+                        kind: xombe.kind, label: "xombe stick", supported: true, active: false),
+                    VocoderStickRow(
+                        serial: "SHOTDV33", attached: false, kind: nil, label: nil,
+                        supported: nil, active: false),
+                ])
+            defaults.set(chosen ?? "auto", forKey: StickChoiceSettings.key)
+            vocoders = VocoderSettings(
+                store: store, enroller: ListedVocoderEnroller(listed: [dv30, xombe]),
+                now: { ShotEnvironment.frozenNow }, dstarDefaults: defaults, vocalsCompiled: false,
+                stickReporter: { report })
+            vocoders.refresh()
+            vocoders.refreshStickReport()
+        }
+
         /// Pretend an AMBE-class USB device nobody has added yet is plugged
         /// in, so the Add a vocoder sheet has one to offer. The serial is made
         /// up and the listing is a fixed answer: nothing is opened.

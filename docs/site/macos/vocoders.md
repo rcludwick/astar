@@ -5,12 +5,13 @@ icon: lucide/cpu
 # Vocoders (DVstick / ThumbDV)
 
 D-Star, System Fusion, NXDN, and DMR encode voice with AMBE, which astar
-decodes using a USB **vocoder stick** (a DVMEGA DVstick 30 or a ThumbDV /
-DV3000). You must add a stick once in **Settings → Vocoders** before astar will
-use it. P25 uses a software vocoder and requires no stick. D-Star can also use
+decodes using a USB **vocoder stick** (a DVMEGA DVstick 30 or DVstick 33, a
+ThumbDV / DV3000, or a xombe stick). You must add a stick once in
+**Settings → Hardware** before astar will use it. P25 uses a software vocoder and requires no stick. D-Star can also use
 astar's built-in **software vocoder**. This page covers which vocoder each mode
-uses, why sticks must be explicitly added, how to add and remove a stick, and
-which hardware models are supported.
+uses, why sticks must be explicitly added, and which stick models astar can
+drive. [Hardware](hardware.md#vocoder-sticks) covers adding, removing and
+choosing a stick.
 
 ## Which vocoder each mode uses
 
@@ -32,7 +33,7 @@ Although the software vocoder is **built into astar**, D-Star defaults to
 automatically. If no sticks are added, the empty list offers **Use Software for
 D-Star**. If a D-Star connection is refused because no trusted stick is
 configured, the error offers **Use the Software Vocoder for D-Star** next to
-**Open Vocoder Settings…**.
+**Open Hardware Settings…**.
 
 Builds compiled with `ASTAR_DSTAR_SOFT_AMBE=0` omit the software vocoder; in
 those builds, **Software** is grayed out and the row notes that it is
@@ -40,10 +41,10 @@ unavailable (see [Building the engine](../build/engine.md)). If you move from a
 build that includes the software vocoder to one that does not, the row turns
 orange and D-Star connections are refused until you select **Dongle**.
 
-**System Fusion, NXDN, and DMR** need a dongle. They use AMBE+2, which
-remains covered by US patent 8,359,197 until 2028-05-20, so astar does not
-include a software vocoder for these modes. Each row shows a lock and
-**Dongle only** until a stick from your list below is plugged in. Then the
+**System Fusion, NXDN, and DMR** need a stick. They use AMBE+2, which
+remains covered by US patent 8,359,197 until 2028-05-20, so astar has no
+software vocoder for these modes. Each row shows a lock and
+**Dongle only** (the label in the app) until a stick from your list below is plugged in. Then the
 row turns to a green check mark and **Dongle found**. A stick that is plugged
 in but not on your list does not count, because astar opens only the sticks
 you have added.
@@ -73,69 +74,14 @@ hides D-Star, Fusion, NXDN, and DMR from the network picker. If a vocoder-class
 USB device is connected while the list is empty, the call card shows a notice
 with an **Add Vocoder…** button (click **×** to dismiss it if the device is a
 radio cable). A connection refused for this reason displays *"No trusted
-vocoder — add one in Settings → Vocoders"* with an **Open Vocoder Settings…**
+vocoder — add one in Settings → Hardware"* with an **Open Hardware Settings…**
 button.
 
-## Adding a stick
+## Adding, listing and choosing sticks
 
-1. Plug in the vocoder stick.
-2. Open **Settings** (the gear icon in the footer, or ⌘,) and go to
-   **Vocoders**. Click **+** in the section header or **Add Vocoder…**.
-3. The sheet lists currently attached vocoder-class USB devices by serial number
-   and port. This step reads USB descriptors only and **opens no ports**.
-   Sticks already on the list are omitted.
-4. Select your stick, read the warning, and check **This is a vocoder stick,
-   not a radio cable**. The checkbox clears whenever you select a different
-   device.
-5. Click **Check and Add**. astar opens only that port, holds DTR and RTS low
-   before writing, queries the chip's product ID with a short timeout, and
-   closes the port. This takes a few seconds.
-
-The sheet reports the probe result:
-
-| Result | What happens |
-|---|---|
-| **Vocoder added** (`AMBE3000` chip: DVstick 30, ThumbDV, DV3000) | The stick is added to the trusted list. D-Star, Fusion, NXDN, and DMR appear in the network picker while it is connected. |
-| **DVstick 33 isn't supported yet** (`AMBE3003` chip) | Recognized, but **not** added because astar does not support it yet. See below. |
-| **Not a supported vocoder** | The device responded with an unsupported product ID. Not added. |
-| **Not a vocoder** | No vocoder response was received. The device may be a radio cable. Not added. |
-| **Couldn't open the device** | The port could not be opened (for example, another app is using it). Nothing was written. |
-
-!!! danger "Never add a radio cable"
-
-    Only add a device you know is a vocoder stick. If you are unsure which
-    `usbserial` port belongs to the stick, unplug the radio cable before adding
-    the stick. Once a serial number is on the trusted list, astar opens it
-    whenever you connect to D-Star, Fusion, NXDN, or DMR.
-
-If no devices appear in the sheet, verify that the stick is plugged in and click
-**Refresh**. Devices without a USB serial number cannot be added because astar
-cannot reliably identify them.
-
-## The list
-
-Each trusted stick in the list displays:
-
-* a **status dot**: green when connected, gray when unplugged;
-* the **model**, **serial number**, and chip product ID;
-* the current device path (**Connected · /dev/cu.usbserial-…**) or, when
-  unplugged, when this Mac **last saw** it.
-
-The list refreshes every few seconds while Settings is open, reading USB
-descriptors without opening any ports.
-
-**Removing a stick.** Click the trash button on a row, or right-click the row
-and select **Remove**. astar stops opening the port immediately. An active
-connection using the stick continues until you disconnect. To use the stick
-again later, add it again.
-
-## It stays on this Mac
-
-The trusted list is stored in local preferences under `vocoder.trusted`. It is
-**never included in an exported config**, regardless of which sections you
-select, and importing a config never modifies it. Because a USB serial number
-identifies a physical device on a specific machine, add your sticks separately
-on each Mac.
+Adding a stick, the list of sticks, the **Stick** picker and the rule that the
+list stays on this Mac all live on the [Hardware](hardware.md#vocoder-sticks)
+page, under **Settings → Hardware**.
 
 ## DVstick 30 and DVstick 33
 
@@ -143,10 +89,40 @@ on each Mac.
 |---|---|---|
 | **DVMEGA DVstick 30** | AMBE-3000 | Supported. |
 | **ThumbDV / DV3000** | AMBE-3000 | Supported. |
-| **DVMEGA DVstick 33** | AMBE-3003 (three channels) | Recognized, not supported yet. |
+| **DVMEGA DVstick 33** | AMBE-3003 (three channels) | Supported. |
+| **xombe 3000** | AMBE-3000 emulated on a Raspberry Pi Pico 2 | Supported, in every mode (see [Hardware](hardware.md#a-xombe-stick)). |
+| **xombe 3003** | AMBE-3003 emulated on a Raspberry Pi Pico 2 | Recognised, **not supported yet**: astar will not add it or use it. |
 
-The AMBE-3003 is a three-channel chip with a different control protocol.
-Support is planned; until then, use a DVstick 30 or ThumbDV.
+The AMBE-3003 is three AMBE-3000 vocoders behind one USB port, and astar
+drives each of the three as a vocoder channel of its own. A D-Star, Fusion,
+NXDN or DMR call takes the first free channel. The app runs one such call at
+a time, so today one channel is busy and the other two wait for a later
+feature that runs several modes at once. When a DVstick 30 (or ThumbDV) and
+a DVstick 33 are both plugged in, astar uses the DVstick 30 first: on
+**Automatic**, astar tries a DVstick 30 or ThumbDV, then a xombe 3000, then
+a DVstick 33. To use the DVstick 33 anyway, choose it in the **Stick** picker
+in **Settings → Hardware**; astar then uses only that stick, and while all
+three of its channels are busy it does not borrow another one.
+
+A DVstick 33 is driven differently from a DVstick 30, which is why adding it
+through **Settings → Hardware** matters:
+
+* it runs at 921 600 baud, twice a DVstick 30's speed, and starts up ignoring
+  anything sent without a parity check, so astar resets it and turns that
+  check off when it opens it;
+* astar switches on RTS/CTS flow control only after the chip has answered as
+  an AMBE-3003, and only for a stick that was added as one. DTR stays low;
+* astar never sends it anything at a slower speed. Bytes sent at half its
+  speed can look like a serial *break* to it, and a break makes a DVstick 33
+  stop answering until it is unplugged and plugged back in. That is why
+  adding a stick asks at 921 600 baud first.
+
+Each channel keeps one frame of each kind in flight, against four on a
+DVstick 30, because the chip stalls when its three channels together have
+more than three encodes and three decodes outstanding. One channel manages
+about 66 round trips a second with all three busy; real time needs 50. That
+is enough, but with less to spare than a DVstick 30. If the audio of a call
+on a DVstick 33 breaks up, try a DVstick 30.
 
 ## The `IAX_THUMBDV_PORT` pin
 

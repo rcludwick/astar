@@ -315,7 +315,9 @@ if [ "$DRY_RUN" = 1 ]; then
 fi
 
 name="$(git log -1 --format=%an "$TAG^{commit}")"
-email="$(git log -1 --format=%ae "$TAG^{commit}")"
+# Public commits carry GitHub's no-reply address, never the private tag's
+# author email (Rob, 2026-12-17: personal addresses stay off public repos).
+email="1568675+rcludwick@users.noreply.github.com"
 stamp="$SQUASH_EPOCH -0700" # git's raw date format
 parent_args=()
 [ -z "$PUBLIC_PARENT" ] || parent_args=(-p "$PUBLIC_PARENT")

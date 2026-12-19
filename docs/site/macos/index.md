@@ -59,8 +59,8 @@ The running version is displayed in the popover footer.
 
 Open Settings from the sliders button in the popover footer or with ⌘,.
 Settings is a vertical list of collapsible sections: Audio configs, Mic
-Profiles, Transmit, Operator, AllStarLink, EchoLink, DMR, NXDN, Vocoders,
-Favorites, Reflector directory, Spectrum, Recording, SSTV, and Backup.
+Profiles, Transmit, Operator, AllStarLink, EchoLink, DMR, NXDN, Hardware,
+Vocoders, Favorites, Reflector directory, Spectrum, Recording, SSTV, and Backup.
 
 Click any section header (triangle or title) to expand or collapse it.
 
@@ -68,10 +68,10 @@ Click any section header (triangle or title) to expand or collapse it.
   window toggles every section at once.
 * **Option-click a disclosure triangle** — expands or collapses all sections
   together, matching Finder list view.
-* **Inline "+" buttons** — Vocoders, Audio configs, and Mic Profiles keep their
+* **Inline "+" buttons** — Hardware, Audio configs, and Mic Profiles keep their
   "+" button visible when collapsed; clicking it expands the section and adds a
   new entry.
-* **Deep links** — buttons elsewhere in the app (such as *Open Vocoder
+* **Deep links** — buttons elsewhere in the app (such as *Open Hardware
   Settings…* or *Open EchoLink Settings…*) expand the target section and scroll
   to it automatically.
 
@@ -90,7 +90,7 @@ Settings → Keyboard, use Tab to move between headers and Space to toggle them.
 | **AllStarLink (IAX2)** | Primary target. Dials nodes using the `app_rpt` link-layer dialect over IAX2. |
 | **M17** | Native support including reflectors. Transmits your callsign, so configure it before keying. Codec 2 is linked into the macOS app; a system `libcodec2` is preferred when present (see [Codec 2](../build/prerequisites.md#codec-2-only-for-m17)). |
 | **EchoLink** | Sign in with a validated callsign, browse and search the station list, connect, talk, and chat. Built-in GSM 06.10 codec. See [EchoLink](echolink.md). |
-| **D-Star** *(dongle or software vocoder)* | XLX/XRF reflectors over DExtra. Uses AMBE via a **hardware vocoder dongle** added in [Settings → Vocoders](vocoders.md), or the built-in software vocoder (always available when selected). See [Digital voice](hardware.md#digital-voice). |
+| **D-Star** *(dongle or software vocoder)* | XLX/XRF reflectors over DExtra. Uses AMBE via a **hardware vocoder dongle** added in [Settings → Hardware](hardware.md#adding-a-stick), or the built-in software vocoder (always available when selected). See [Digital voice](hardware.md#digital-voice). |
 | **System Fusion** *(needs a dongle)* | YSF reflectors, transmit and receive. Uses AMBE+2 (hardware dongle only). |
 | **NXDN** *(needs a dongle; receive only)* | Talkgroup on an NXDNReflector. Configure your NXDN ID in Settings → NXDN. |
 | **P25** *(in testing; receive only, no dongle)* | Reflector monitoring, decoded in software. See [Listening to P25 reflectors](p25.md). |

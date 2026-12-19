@@ -21,6 +21,7 @@ public enum SettingsSectionID: String, CaseIterable, Hashable, Sendable {
     case echolink
     case dmr
     case nxdn
+    case hardware
     case vocoders
     case favorites
     case reflectorDirectory
@@ -37,6 +38,7 @@ public enum SettingsSectionID: String, CaseIterable, Hashable, Sendable {
         case .echolink: return "EchoLink"
         case .dmr: return "DMR"
         case .nxdn: return "NXDN"
+        case .hardware: return "Hardware"
         case .vocoders: return "Vocoders"
         case .savedConfigs: return "Audio configs"
         case .favorites: return "Favorites"
@@ -58,6 +60,7 @@ public enum SettingsSectionID: String, CaseIterable, Hashable, Sendable {
         case .echolink: return "dot.radiowaves.left.and.right"
         case .dmr: return "number.circle"
         case .nxdn: return "number.square"
+        case .hardware: return "cpu"
         case .vocoders: return "memorychip"
         case .savedConfigs: return "square.stack.3d.up"
         case .favorites: return "star"
@@ -91,6 +94,9 @@ public enum SettingsSectionID: String, CaseIterable, Hashable, Sendable {
 /// A place inside the Settings pane that something outside it can send the
 /// operator to — a connect error's "Open Vocoder Settings…", say.
 public enum SettingsAnchor: Hashable, Sendable {
+    /// Settings → Hardware: the sticks, and adding one.
+    case hardware
+    /// Settings → Vocoders: which vocoder each mode uses.
     case vocoders
     /// Settings → EchoLink: the callsign, password and login.
     case echolink
@@ -100,6 +106,7 @@ public enum SettingsAnchor: Hashable, Sendable {
     /// so a new anchor cannot compile without naming its section.
     public var section: SettingsSectionID {
         switch self {
+        case .hardware: return .hardware
         case .vocoders: return .vocoders
         case .echolink: return .echolink
         }

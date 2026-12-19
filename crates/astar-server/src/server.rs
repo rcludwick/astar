@@ -951,7 +951,12 @@ mod tests {
     #[test]
     fn loopback_login_needs_a_session_for_every_route_and_the_stream() {
         let strict = |s: &mut crate::auth::Settings| s.local_peer_login = true;
-        for path in ["/status", "/events", "/admin/settings/state"] {
+        for path in [
+            "/status",
+            "/events",
+            "/admin/settings/state",
+            "/admin/settings/hardware",
+        ] {
             let (r, _, _d) = auth_roundtrip(
                 &format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"),
                 strict,

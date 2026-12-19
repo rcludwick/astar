@@ -6,9 +6,80 @@ import AstarStation
 import Foundation
 import Observation
 
+// MARK: - Stick kinds
+
+/// Which kind of AMBE vocoder stick a trusted vocoder is.
+///
+/// The cases are declared in astar's default preference order, the order a
+/// list of sticks should be sorted in when nothing else decides: a DVstick 30
+/// (AMBE-3000) first, then a xombe stick with an AMBE-3000, then a DVstick 33
+/// (AMBE-3003), then a xombe stick with an AMBE-3003. `<` and
+/// ``defaultPreferenceRank`` follow that order.
+///
+/// A record's kind comes from its enrolment PRODID (``TrustedVocoder/kind``),
+/// which can tell an AMBE-3000 from an AMBE-3003 but not a DVMEGA stick from
+/// a xombe one. The engine's stick list can: its rows name the kind
+/// (``VocoderStickRow/kind``, e.g. `dvsi-3000`), which
+/// ``init(engineName:)`` reads. This is the one stick-kind type on the Swift
+/// side; it mirrors the engine's `StickKind`, rank for rank.
+public enum VocoderStickKind: String, Codable, CaseIterable, Comparable, Sendable {
+    /// A DVMEGA DVstick 30, or a ThumbDV / DV3000: one AMBE-3000.
+    case dvstick30
+    /// A xombe stick carrying an AMBE-3000.
+    case xombe3000
+    /// A DVMEGA DVstick 33: one AMBE-3003, three vocoder channels.
+    case dvstick33
+    /// A xombe stick carrying an AMBE-3003.
+    case xombe3003
+
+    /// The position in astar's default preference order, 0 first.
+    public var defaultPreferenceRank: Int {
+        Self.allCases.firstIndex(of: self) ?? Self.allCases.count
+    }
+
+    /// Whether the chip is an AMBE-3003 (three channels, opened at 921 600
+    /// baud and tagged `=AMBE3003` in the engine's trust list).
+    public var isAMBE3003: Bool { self == .dvstick33 || self == .xombe3003 }
+
+    /// How many vocoders the stick is.
+    public var channels: Int { isAMBE3003 ? 3 : 1 }
+
+    /// Whether this is a xombe stick rather than a DVSI one.
+    public var isXombe: Bool { self == .xombe3000 || self == .xombe3003 }
+
+    /// Whether astar can use this kind: every AMBE-3000 and the DVstick 33.
+    /// A xombe stick answering as an AMBE-3003 is refused for now. Matches
+    /// the engine's `StickKind::supported`.
+    public var isSupported: Bool { self != .xombe3003 }
+
+    /// The engine's name for this kind, as the stick list and the candidate
+    /// list carry it: `dvsi-3000`, `xombe-3000`, `dvsi-3003`, `xombe-3003`.
+    public var engineName: String {
+        switch self {
+        case .dvstick30: return "dvsi-3000"
+        case .xombe3000: return "xombe-3000"
+        case .dvstick33: return "dvsi-3003"
+        case .xombe3003: return "xombe-3003"
+        }
+    }
+
+    /// The kind an engine name (``engineName``) stands for; `nil` for any
+    /// other string.
+    public init?(engineName: String) {
+        guard let kind = Self.allCases.first(where: { $0.engineName == engineName }) else {
+            return nil
+        }
+        self = kind
+    }
+
+    public static func < (lhs: Self, rhs: Self) -> Bool {
+        lhs.defaultPreferenceRank < rhs.defaultPreferenceRank
+    }
+}
+
 // MARK: - The record
 
-/// One AMBE vocoder stick the operator has added in Settings → Vocoders.
+/// One AMBE vocoder stick the operator has added in Settings → Hardware.
 ///
 /// The engine opens a vocoder port only when its USB serial number is on this
 /// list. USB identity alone cannot tell a DVstick from a radio's CAT/PTT
@@ -31,6 +102,36 @@ public struct TrustedVocoder: Codable, Equatable, Identifiable, Sendable {
 
     public var id: String { serial }
 
+    /// The tag the engine's trust list carries after a DVstick 33's serial.
+    public static let ambe3003Tag = "AMBE3003"
+
+    /// Whether enrolment read an `AMBE3003*` PRODID: a DVstick 33, which the
+    /// engine drives as three vocoder channels.
+    public var isAMBE3003: Bool { prodid?.hasPrefix(Self.ambe3003Tag) ?? false }
+
+    /// This stick's entry in the engine's trust list: the bare serial for an
+    /// AMBE-3000, `SERIAL=AMBE3003` for a DVstick 33. Only a tagged serial is
+    /// opened as an AMBE-3003 (921 600 baud, RTS/CTS after its handshake);
+    /// the tag never widens the list.
+    public var trustEntry: String { isAMBE3003 ? "\(serial)=\(Self.ambe3003Tag)" : serial }
+
+    /// What kind of stick this is, from its enrolment PRODID: a DVstick 33
+    /// for `AMBE3003*`, a DVstick 30 (AMBE-3000) otherwise.
+    public var kind: VocoderStickKind { isAMBE3003 ? .dvstick33 : .dvstick30 }
+
+    /// How many vocoders this stick is: three for a DVstick 33, one otherwise.
+    public var channels: Int { kind.channels }
+
+    /// "3 channels" for a DVstick 33, shown beside its name; `nil` for a
+    /// single-channel stick, which needs no such note.
+    public var channelSummary: String? { channels > 1 ? "\(channels) channels" : nil }
+
+    /// The name Settings shows: the enrolment's model label, or — for a
+    /// record without one — the DVstick 33's own name when its PRODID says so.
+    public var displayName: String {
+        model ?? (isAMBE3003 ? "DVstick 33 / AMBE-3003" : "AMBE vocoder")
+    }
+
     public init(serial: String, prodid: String?, model: String?, lastSeen: Date?) {
         self.serial = serial
         self.prodid = prodid
@@ -43,11 +144,13 @@ public struct TrustedVocoder: Codable, Equatable, Identifiable, Sendable {
     /// The FFI reads the list as comma-, whitespace- or newline-separated, so
     /// a "serial" carrying any of those would arrive as two serials — a way
     /// for a hand-edited preferences domain to widen the list. Real FTDI
-    /// serials are short printable ASCII; anything else is refused.
+    /// serials are short printable ASCII; anything else is refused. `=` is
+    /// refused too: the engine reads `SERIAL=AMBE3003` as a tag, which only
+    /// ``trustEntry`` may add, from the enrolment's PRODID.
     public static func isAcceptable(serial: String) -> Bool {
         guard !serial.isEmpty, serial.count <= 64 else { return false }
         return serial.unicodeScalars.allSatisfy { s in
-            s.isASCII && s.value > 0x20 && s.value < 0x7F && s != ","
+            s.isASCII && s.value > 0x20 && s.value < 0x7F && s != "," && s != "="
         }
     }
 
@@ -102,8 +205,12 @@ public final class UserDefaultsVocoderTrustStore: VocoderTrustStore {
         defaults.set(data, forKey: Self.key)
     }
 
-    /// The serials alone, for the station config at launch.
+    /// The serials alone.
     public func serials() -> [String] { load().map(\.serial) }
+
+    /// The engine's trust list, for the station config at launch: one
+    /// ``TrustedVocoder/trustEntry`` per stick.
+    public func trustEntries() -> [String] { load().map(\.trustEntry) }
 }
 
 // MARK: - D-Star vocoder choice
@@ -202,15 +309,50 @@ public enum VocoderModeRow: String, CaseIterable, Identifiable, Sendable {
         + "can’t be dialled."
 }
 
+// MARK: - Stick choice
+
+/// Which trusted stick astar tries first: `vocoder.stick` in this Mac's
+/// preferences, `"auto"` (Automatic, the default) or a stick's USB serial.
+///
+/// Machine-local like the trust list it picks from: the `vocoder.` prefix
+/// keeps it out of exported configs (`ConfigArchive.machineLocalPrefixes`),
+/// and an import cannot write it.
+public enum StickChoiceSettings {
+    public static let key = "vocoder.stick"
+    public static let automatic = "auto"
+
+    /// Anything absent or unreadable reads as Automatic.
+    public static func load(_ defaults: UserDefaults) -> String {
+        guard let raw = defaults.string(forKey: key) else { return automatic }
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.isEmpty { return automatic }
+        if value == automatic { return automatic }
+        return TrustedVocoder.isAcceptable(serial: value) ? value : automatic
+    }
+
+    public static func save(_ choice: String, _ defaults: UserDefaults) {
+        defaults.set(choice, forKey: key)
+    }
+
+    /// serial → PRODID for every trusted stick whose chip is known.
+    public static func chips(from trusted: [TrustedVocoder]) -> [String: String] {
+        var out = [String: String]()
+        for v in trusted {
+            if let prodid = v.prodid, !prodid.isEmpty { out[v.serial] = prodid }
+        }
+        return out
+    }
+}
+
 // MARK: - Engine seam
 
-/// The two engine calls Settings → Vocoders makes. A protocol so tests run
+/// The two engine calls Settings → Hardware makes. A protocol so tests run
 /// against a fake: **the real `enrol` opens a serial port.**
 public protocol VocoderEnrolling: Sendable {
     /// Vocoder-class USB ports by serial. Enumeration only; opens nothing.
     func candidates() -> [VocoderCandidate]
     /// Open the port, drive DTR/RTS low, ask for PRODID, close, classify.
-    /// Blocks up to about two seconds. Only ever from an explicit user action.
+    /// Blocks up to about four seconds. Only ever from an explicit user action.
     func enrol(serial: String) throws -> VocoderEnrolment
 }
 
@@ -225,7 +367,7 @@ public struct LiveVocoderEnroller: VocoderEnrolling {
 
 // MARK: - View-model
 
-/// Settings → Vocoders: the trusted sticks, what is attached now, and the
+/// Settings → Hardware and Vocoders: the trusted sticks, what is attached now, and the
 /// add/remove actions.
 ///
 /// Listing is cheap and opens nothing, so `refresh()` may run whenever the
@@ -245,6 +387,14 @@ public final class VocoderSettings {
     private let enroller: VocoderEnrolling
     private let now: () -> Date
     private let onTrustChanged: ([String]) -> Void
+
+    /// Which trusted stick is tried first: `"auto"` or a serial.
+    public private(set) var stickChoice: String
+    /// The engine's last stick list; `nil` until `refreshStickReport()` has
+    /// heard from it.
+    public private(set) var stickReport: VocoderStickReport?
+    private let onStickChoiceChanged: (String, [String: String]) -> Void
+    private let stickReporter: () -> VocoderStickReport?
 
     /// D-Star's vocoder: the dongle unless the operator chose software.
     public private(set) var dstarVocoder: DStarVocoder
@@ -275,7 +425,9 @@ public final class VocoderSettings {
         p25Compiled: Bool = Station.p25Compiled,
         onDStarVocoderChanged: @escaping (DStarVocoder) -> Void = { _ in },
         vocalsCompiled: Bool = Station.vocalsCompiled,
-        onP25VocoderChanged: @escaping (P25Vocoder) -> Void = { _ in }
+        onP25VocoderChanged: @escaping (P25Vocoder) -> Void = { _ in },
+        onStickChoiceChanged: @escaping (String, [String: String]) -> Void = { _, _ in },
+        stickReporter: @escaping () -> VocoderStickReport? = { nil }
     ) {
         self.store = store
         self.enroller = enroller
@@ -290,6 +442,25 @@ public final class VocoderSettings {
         self.vocalsCompiled = vocalsCompiled
         self.onP25VocoderChanged = onP25VocoderChanged
         self.p25Vocoder = P25VocoderPreference.load(dstarDefaults)
+        self.onStickChoiceChanged = onStickChoiceChanged
+        self.stickReporter = stickReporter
+        self.stickChoice = StickChoiceSettings.load(dstarDefaults)
+    }
+
+    /// Choose the stick astar tries first; `nil` is Automatic. Saves it,
+    /// tells the engine with each trusted stick's PRODID, and re-reads the
+    /// engine's stick list.
+    public func chooseStick(_ serial: String?) {
+        let choice = serial.flatMap { serials.contains($0) ? $0 : nil } ?? StickChoiceSettings.automatic
+        stickChoice = choice
+        StickChoiceSettings.save(choice, dstarDefaults)
+        onStickChoiceChanged(choice, StickChoiceSettings.chips(from: trusted))
+        refreshStickReport()
+    }
+
+    /// Ask the engine for its stick list. Opens nothing.
+    public func refreshStickReport() {
+        stickReport = stickReporter()
     }
 
     /// What D-Star's picker offers: vocals only in a build that has it.
@@ -345,6 +516,9 @@ public final class VocoderSettings {
 
     /// The serials, in the order they were added.
     public var serials: [String] { trusted.map(\.serial) }
+
+    /// The engine's trust list: what `onTrustChanged` is handed.
+    public var trustEntries: [String] { trusted.map(\.trustEntry) }
 
     /// Attached ports not yet trusted — what "Add vocoder…" offers.
     public var addableCandidates: [VocoderCandidate] {
@@ -417,7 +591,7 @@ public final class VocoderSettings {
                     serial: serial, prodid: outcome.prodid, model: outcome.model,
                     lastSeen: now()))
             store.save(trusted)
-            onTrustChanged(serials)
+            onTrustChanged(trustEntries)
         }
         return outcome
     }
@@ -428,7 +602,10 @@ public final class VocoderSettings {
         trusted.removeAll { $0.serial == serial }
         guard trusted.count != before else { return }
         store.save(trusted)
-        onTrustChanged(serials)
+        onTrustChanged(trustEntries)
+        // The stick that was chosen is gone: back to Automatic, told to the
+        // engine explicitly (a trust change keeps the old choice).
+        if stickChoice == serial { chooseStick(nil) } else { refreshStickReport() }
     }
 }
 
@@ -441,17 +618,25 @@ public struct VocoderOutcomeSummary: Equatable {
     public let detail: String
     public let systemImage: String
     public let isSuccess: Bool
+    /// A line under the detail for a multi-channel stick (a DVstick 33);
+    /// `nil` for every other outcome.
+    public let channelNote: String?
 
     public init(_ outcome: VocoderEnrolment) {
         detail = outcome.message
         isSuccess = outcome.isTrusted
+        let is3003 = outcome.prodid?.hasPrefix(TrustedVocoder.ambe3003Tag) ?? false
+        channelNote =
+            outcome.result == .trusted && is3003
+            ? "It has three vocoder channels. A call uses one of them."
+            : nil
         switch outcome.result {
         case .trusted:
-            title = "Vocoder added"
+            title = is3003 ? "DVstick 33 added" : "Vocoder added"
             systemImage = "checkmark.circle.fill"
         case .unsupported:
-            title = "DVstick 33 isn’t supported yet"
-            systemImage = "clock.badge.exclamationmark"
+            title = "This vocoder chip isn’t supported"
+            systemImage = "xmark.octagon"
         case .wrongDevice:
             title = "Not a supported vocoder"
             systemImage = "xmark.octagon"
@@ -471,7 +656,7 @@ public struct VocoderOutcomeSummary: Equatable {
     }
 }
 
-/// Whether a connect failure should carry an "Open Settings → Vocoders"
+/// Whether a connect failure should carry an "Open Settings → Hardware"
 /// button: true exactly when the failure is the engine's (or the session's)
 /// "no trusted vocoder" refusal.
 public enum VocoderSetupPrompt {
@@ -485,7 +670,7 @@ public enum VocoderSetupPrompt {
     /// The same words as the engine's `NO_TRUSTED_VOCODER_DSTAR`.
     public static let dstarNoTrustedVocoderMessage =
         Station.noTrustedVocoderMessage
-        + ", or switch D-Star to the software vocoder there"
+        + ", or switch D-Star to the software vocoder in Settings → Vocoders"
 
     /// Whether a connect failure should also carry "Use the Software Vocoder
     /// for D-Star": true exactly for D-Star's own no-trusted-vocoder refusal,

@@ -1500,13 +1500,19 @@ pub struct M17Cfg {
 /// serials written here. `astar-server vocoder add <serial>` probes a stick
 /// and writes it here; listing a serial by hand trusts it without a probe.
 ///
+/// A `DVstick` 33 (AMBE-3003) is written `"SERIAL=AMBE3003"`: only a serial
+/// tagged that way is opened as a three-channel AMBE-3003 (921 600 baud,
+/// RTS/CTS after its handshake). `vocoder add` writes the tag itself when the
+/// probe reads an `AMBE3003*` PRODID. The tag never widens the list.
+///
 /// There is deliberately no `port`, `scan` or `any` key — nothing may widen
 /// the list beyond the serials written down — and `deny_unknown_fields`
 /// turns one into a startup error.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VocoderCfg {
-    /// USB serial numbers of the trusted sticks.
+    /// USB serial numbers of the trusted sticks, `=AMBE3003` after a
+    /// `DVstick` 33's.
     #[serde(default)]
     pub trusted_serials: Vec<String>,
     /// D-Star's vocoder (astar-dstar-perens): `"dongle"` (the default when
@@ -1541,6 +1547,40 @@ pub fn check_dstar_vocoder(
     }
 }
 
+/// `[hardware]`: which of the trusted vocoder sticks astar uses.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HardwareCfg {
+    /// `"auto"` (the default when absent) or the bare USB serial of one stick
+    /// that is in `[vocoder] trusted_serials`. A tag such as `=AMBE3003` is
+    /// never written here.
+    #[serde(default)]
+    pub vocoder_stick: Option<String>,
+}
+
+/// `[hardware] vocoder_stick`, checked against the bare serials of
+/// `[vocoder] trusted_serials` (the part before any `=`): the choice, or the
+/// start-up error.
+///
+/// # Errors
+/// A serial that is not trusted.
+pub fn check_vocoder_stick(
+    value: Option<&str>,
+    trusted: &[String],
+) -> Result<astar_station::StickChoice, String> {
+    let choice = astar_station::StickChoice::parse(value.unwrap_or("auto"));
+    if let astar_station::StickChoice::Serial(s) = &choice
+        && !trusted
+            .iter()
+            .any(|t| t.split_once('=').map_or(t.as_str(), |(bare, _)| bare) == s)
+    {
+        return Err(format!(
+            "hardware.vocoder_stick: \"{s}\" is not in [vocoder] trusted_serials"
+        ));
+    }
+    Ok(choice)
+}
+
 /// The longest serial `[vocoder] trusted_serials` accepts. FTDI's own are 8
 /// characters; the cap only keeps a pasted paragraph out of the file.
 pub const VOCODER_SERIAL_MAX: usize = 64;
@@ -1548,7 +1588,9 @@ pub const VOCODER_SERIAL_MAX: usize = 64;
 /// One `trusted_serials` entry, by the loader's rule: 1–64 printable ASCII
 /// characters, no whitespace and no comma (the separators every other trust
 /// list spelling uses), written exactly — edge whitespace is refused rather
-/// than trimmed, so the file says what is matched.
+/// than trimmed, so the file says what is matched. An `=` may only introduce
+/// the `AMBE3003` tag, after a non-empty serial: a misspelt tag would quietly
+/// drive a `DVstick` 33 as a single-channel stick, so it stops the node.
 ///
 /// # Errors
 /// The sentence, prefixed with `vocoder.trusted_serials: `.
@@ -1562,6 +1604,13 @@ pub fn check_vocoder_serial(serial: &str) -> Result<(), String> {
     } else if !serial.bytes().all(|b| b.is_ascii_graphic() && b != b',') {
         Some(format!(
             "{serial:?} is not a USB serial number (printable ASCII, no spaces or commas)"
+        ))
+    } else if let Some((bare, tag)) = serial.split_once('=')
+        && (bare.is_empty() || tag != astar_station::AMBE3003_TAG)
+    {
+        Some(format!(
+            "{serial:?}: after a serial, `=` may only be followed by `{}` (a DVstick 33)",
+            astar_station::AMBE3003_TAG
         ))
     } else {
         None
@@ -1644,6 +1693,8 @@ pub struct NodeFileConfig {
     pub m17: Option<M17Cfg>,
     /// `[vocoder]` trusted AMBE sticks. Absent ⇒ no vocoder is ever opened.
     pub vocoder: Option<VocoderCfg>,
+    /// `[hardware]` which trusted stick to use. Absent ⇒ Automatic.
+    pub hardware: Option<HardwareCfg>,
     /// `[echolink]` node login. Absent ⇒ `EchoLink` off.
     pub echolink: Option<EchoLinkCfg>,
     pub control: ControlCfg,
@@ -1697,6 +1748,7 @@ impl std::fmt::Debug for NodeFileConfig {
             .field("discord", &self.discord)
             .field("m17", &self.m17)
             .field("vocoder", &self.vocoder)
+            .field("hardware", &self.hardware)
             .field("echolink", &self.echolink)
             .field("control", &self.control)
             .field("codec_policy_raw", &self.codec_policy_raw)
@@ -2311,7 +2363,27 @@ impl NodeFileConfig {
             .iter()
             .flat_map(|v| &v.trusted_serials)
             .try_for_each(|s| check_vocoder_serial(s))?;
+        self.vocoder_stick_choice()?;
         self.dstar_vocoder().map(|_| ())
+    }
+
+    /// `[hardware] vocoder_stick`: which trusted stick to use. Automatic when
+    /// absent.
+    ///
+    /// # Errors
+    /// A serial that is not in `[vocoder] trusted_serials` — see
+    /// [`check_vocoder_stick`].
+    pub fn vocoder_stick_choice(&self) -> Result<astar_station::StickChoice, String> {
+        let trusted: &[String] = self
+            .vocoder
+            .as_ref()
+            .map_or(&[], |v| v.trusted_serials.as_slice());
+        check_vocoder_stick(
+            self.hardware
+                .as_ref()
+                .and_then(|h| h.vocoder_stick.as_deref()),
+            trusted,
+        )
     }
 
     /// `[vocoder] dstar`: which vocoder D-Star uses. The dongle when absent.
@@ -2330,11 +2402,13 @@ impl NodeFileConfig {
     /// trusted_serials`, de-duplicated. Empty when the section is absent.
     #[must_use]
     pub fn vocoder_trust(&self) -> astar_station::VocoderTrust {
-        astar_station::VocoderTrust::new(
+        let trust = astar_station::VocoderTrust::new(
             self.vocoder
                 .iter()
                 .flat_map(|v| v.trusted_serials.iter().cloned()),
-        )
+        );
+        // A bad choice is refused at load; Automatic is the safe fallback.
+        trust.with_choice(self.vocoder_stick_choice().unwrap_or_default())
     }
 
     /// Whether this node serves the public listener: a `[web] public_bind`
@@ -4392,6 +4466,106 @@ peer_connected = { enabled = true, destination = "to_air" }
         assert_eq!(trust.serials, vec!["TESTSER1", "TESTSER2"], "de-duplicated");
         assert!(trust.contains("TESTSER2"));
         assert!(!trust.contains("CATCABLE"));
+    }
+
+    #[test]
+    fn a_dvstick_33_entry_carries_its_tag_and_a_misspelt_tag_stops_the_node() {
+        let cfg = NodeFileConfig::from_toml_str(&vocoder_toml(
+            "[vocoder]\ntrusted_serials = [\"TESTSER1\", \"TESTSER3=AMBE3003\"]",
+        ))
+        .unwrap();
+        let trust = cfg.vocoder_trust();
+        assert_eq!(trust.serials, vec!["TESTSER1", "TESTSER3"]);
+        assert!(trust.is_ambe3003("TESTSER3"));
+        assert!(!trust.is_ambe3003("TESTSER1"));
+        for bad in [
+            "TESTSER3=AMBE303",
+            "TESTSER3=",
+            "=AMBE3003",
+            "TESTSER3=ambe3003",
+        ] {
+            let toml = vocoder_toml(&format!("[vocoder]\ntrusted_serials = [{bad:?}]"));
+            let err = NodeFileConfig::from_toml_str(&toml).unwrap_err();
+            assert!(err.starts_with("vocoder.trusted_serials: "), "{bad}: {err}");
+        }
+    }
+
+    #[test]
+    fn hardware_stick_defaults_to_auto() {
+        let cfg = NodeFileConfig::from_toml_str(&vocoder_toml("")).unwrap();
+        assert_eq!(
+            cfg.vocoder_stick_choice().unwrap(),
+            astar_station::StickChoice::Automatic
+        );
+        let cfg = NodeFileConfig::from_toml_str(&vocoder_toml("[hardware]")).unwrap();
+        assert_eq!(
+            cfg.vocoder_trust().choice,
+            astar_station::StickChoice::Automatic
+        );
+        let cfg = NodeFileConfig::from_toml_str(&vocoder_toml(
+            "[vocoder]\ntrusted_serials = [\"TESTSER1\"]\n[hardware]\nvocoder_stick = \"auto\"",
+        ))
+        .unwrap();
+        assert_eq!(
+            cfg.vocoder_trust().choice,
+            astar_station::StickChoice::Automatic
+        );
+        let cfg = NodeFileConfig::from_toml_str(&vocoder_toml(
+            "[vocoder]\ntrusted_serials = [\"TESTSER1\"]\n[hardware]\nvocoder_stick = \"TESTSER1\"",
+        ))
+        .unwrap();
+        assert_eq!(
+            cfg.vocoder_trust().choice,
+            astar_station::StickChoice::Serial("TESTSER1".into())
+        );
+    }
+
+    #[test]
+    fn a_stick_not_in_trusted_serials_is_a_startup_error() {
+        let err = NodeFileConfig::from_toml_str(&vocoder_toml(
+            "[vocoder]\ntrusted_serials = [\"TESTSER1\"]\n[hardware]\nvocoder_stick = \"TESTSER2\"",
+        ))
+        .unwrap_err();
+        assert_eq!(
+            err,
+            "hardware.vocoder_stick: \"TESTSER2\" is not in [vocoder] trusted_serials"
+        );
+        // No [vocoder] section at all: nothing is trusted either.
+        assert!(
+            NodeFileConfig::from_toml_str(&vocoder_toml(
+                "[hardware]\nvocoder_stick = \"TESTSER2\""
+            ))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_tagged_serial_accepts_its_bare_serial_as_the_stick() {
+        let cfg = NodeFileConfig::from_toml_str(&vocoder_toml(
+            "[vocoder]\ntrusted_serials = [\"TESTSER3=AMBE3003\"]\n[hardware]\nvocoder_stick = \"TESTSER3\"",
+        ))
+        .unwrap();
+        let trust = cfg.vocoder_trust();
+        assert_eq!(
+            trust.choice,
+            astar_station::StickChoice::Serial("TESTSER3".into())
+        );
+        assert!(trust.is_ambe3003("TESTSER3"));
+        // The tagged spelling is not a stick value.
+        assert!(
+            NodeFileConfig::from_toml_str(&vocoder_toml(
+                "[vocoder]\ntrusted_serials = [\"TESTSER3=AMBE3003\"]\n[hardware]\nvocoder_stick = \"TESTSER3=AMBE3003\""
+            ))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn an_unknown_hardware_key_is_a_startup_error() {
+        assert!(
+            NodeFileConfig::from_toml_str(&vocoder_toml("[hardware]\nport = \"/dev/ttyUSB0\""))
+                .is_err()
+        );
     }
 
     #[test]

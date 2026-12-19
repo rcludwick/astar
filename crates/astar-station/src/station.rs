@@ -936,8 +936,48 @@ impl Station {
     /// later D-Star/YSF/NXDN/DMR connects (and the `*_available` probes) may
     /// consider. A live session keeps the stick it already opened. Seeded
     /// from [`StationConfig::vocoder_trust`] at construction.
-    pub fn set_vocoder_trust(&self, trust: astar_codec::vocoder_trust::VocoderTrust) {
-        self.session.lock().unwrap().set_vocoder_trust(trust);
+    ///
+    /// The stick choice and the recorded chips survive: chips the new list
+    /// does not bring are kept for serials that are still trusted, and an
+    /// Automatic choice in `trust` keeps the current one (use
+    /// [`Station::set_vocoder_choice`] to change it).
+    pub fn set_vocoder_trust(&self, mut trust: astar_codec::vocoder_trust::VocoderTrust) {
+        let mut session = self.session.lock().unwrap();
+        let old = session.vocoder_trust().clone();
+        for (serial, chip) in &old.chips {
+            if trust.contains(serial) {
+                trust.chips.entry(serial.clone()).or_insert(*chip);
+            }
+        }
+        if trust.choice == astar_codec::stick::StickChoice::Automatic {
+            trust.choice = old.choice;
+        }
+        session.set_vocoder_trust(trust);
+    }
+
+    /// Choose which stick astar uses and record the chip of each trusted
+    /// stick (`chips`: USB serial → PRODID, as enrolment reported it).
+    /// Serials that are not trusted, and PRODIDs that are not an AMBE-3000 or
+    /// AMBE-3003, are ignored. Chips already recorded stay unless `chips`
+    /// replaces them. A live session keeps the stick it already opened.
+    pub fn set_vocoder_choice(
+        &self,
+        choice: astar_codec::stick::StickChoice,
+        chips: std::collections::BTreeMap<String, String>,
+    ) {
+        let mut session = self.session.lock().unwrap();
+        let mut trust = session.vocoder_trust().clone().with_choice(choice);
+        for (serial, prodid) in chips {
+            trust = trust.with_chip(&serial, &prodid);
+        }
+        session.set_vocoder_trust(trust);
+    }
+
+    /// The trusted sticks, which are plugged in, and which one astar will
+    /// use. Enumeration only: nothing is opened.
+    #[must_use]
+    pub fn vocoder_sticks(&self) -> astar_codec::stick::StickReport {
+        astar_codec::stick::vocoder_sticks(&self.vocoder_trust())
     }
 
     /// The current vocoder trust list.
@@ -5720,6 +5760,40 @@ fn map_console_err(e: astar_console::ConsoleError) -> StationError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vocoder_choice_round_trips() {
+        use astar_codec::stick::{StickChip, StickChoice};
+        let station = Station::with_backend_factory(
+            StationConfig::default(),
+            Box::new(|| Box::new(astar_audio::NullBackend::new())),
+        );
+        station.set_vocoder_trust(astar_codec::vocoder_trust::VocoderTrust::parse_list(
+            "XS1 XS2",
+        ));
+        let chips = std::collections::BTreeMap::from([
+            ("XS1".to_string(), "AMBE3003F".to_string()),
+            ("NOPE".to_string(), "AMBE3000R".to_string()),
+        ]);
+        station.set_vocoder_choice(StickChoice::Serial("XS1".into()), chips);
+        let t = station.vocoder_trust();
+        assert_eq!(t.choice, StickChoice::Serial("XS1".into()));
+        assert_eq!(t.chip_of("XS1"), StickChip::Ambe3003);
+        assert!(!t.chips.contains_key("NOPE"));
+        // A new trust list keeps the choice and the chips of serials still trusted.
+        station.set_vocoder_trust(astar_codec::vocoder_trust::VocoderTrust::parse_list("XS1"));
+        let t = station.vocoder_trust();
+        assert_eq!(t.choice, StickChoice::Serial("XS1".into()));
+        assert_eq!(t.chip_of("XS1"), StickChip::Ambe3003);
+        let report = station.vocoder_sticks();
+        assert_eq!(report.choice, StickChoice::Serial("XS1".into()));
+        assert_eq!(report.rows.len(), 1);
+        station.set_vocoder_choice(
+            StickChoice::Automatic,
+            std::collections::BTreeMap::default(),
+        );
+        assert_eq!(station.vocoder_trust().choice, StickChoice::Automatic);
+    }
 
     /// With this crate's `echolink` feature off, the facade says so, even
     /// though a test build's dev-dependency turns astar-console's on.

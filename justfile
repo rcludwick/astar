@@ -237,7 +237,7 @@ cbindgen:
     ./scripts/check-cbindgen.sh
     ./scripts/check-cbindgen-serial.sh
 
-# The fourteen merge invariants CI's `guard` stage enforces: no armed hardware /
+# The fifteen merge invariants CI's `guard` stage enforces: no armed hardware /
 # live-network opt-in, no git dependencies (ambe-thumbdv stays vendored, with
 # its licences), no invented install channel, an AGPL SPDX header on every
 # first-party rs/swift/sh/py file, no LGPL code in a default build (Codec 2
@@ -254,7 +254,9 @@ cbindgen:
 # build (only the forked `sstv` at vendor/sstv, its encoder reached only by
 # astar-station's `sstv-tx`, which only the app's xcframework script, the
 # bench and the sender's own tests turn on; astar-sstv a leaf, no headerless
-# starts). Each prints one line; run them before a push.
+# starts), and the xombe stick rules (no xombe code fetched or tracked, RATET
+# only for a xombe stick, 1200 baud refused, XOMBE_STICK_TESTS never armed).
+# Each prints one line; run them before a push.
 guards:
     ./ci/guard-safety-env.sh
     ./ci/guard-no-git-deps.sh
@@ -271,6 +273,7 @@ guards:
     ./ci/guard-packet-log.sh
     ./ci/guard-netrec-receive-only.sh
     ./ci/guard-sstv.sh
+    ./ci/guard-xombe.sh
     ./ci/guard-binding-path.sh
 
 # RFC audit verifier (tracker-free: ticket refs are format-checked, plus
@@ -623,6 +626,8 @@ ci-guards:
     ./ci/guard-ble-ptt.sh
     ./ci/guard-sstv.sh --self-test
     ./ci/guard-sstv.sh
+    ./ci/guard-xombe.sh --self-test
+    ./ci/guard-xombe.sh
     ./ci/guard-binding-path.sh
     ./ci/guard-p25-imbe.sh
     ./ci/guard-vocals.sh --self-test
@@ -826,3 +831,9 @@ release-test:
     ./ci/test_release_sh.sh
     ./ci/test_publish_sh.sh
     ./ci/test_clean_builds_sh.sh
+
+# The xombe stick hardware tests. Opens ONLY a stick whose USB identity is
+# 2e8a:0009 / x0rro / xombe-stick. Agents may run this (Rob, 2026-12-17);
+# IAX_THUMBDV_TESTS stays Rob's.
+xombe-test:
+    XOMBE_STICK_TESTS=1 cargo test -p astar-codec --features ambe-hw --test xombe_stick_hw -- --test-threads=1 --nocapture

@@ -748,7 +748,8 @@ pub const IAX_ERR_ECHOLINK: c_int = -24;
 /// its own key-down and wait for a fresh press.
 pub const IAX_ERR_NOT_LEASED: c_int = -25;
 
-/// An argument outside its documented range: an unknown PTT source, a lease
+/// An argument outside its documented range: a NULL or malformed stick-choice
+/// JSON, an unknown PTT source, a lease
 /// TTL of 0 or above 5000 ms, a lease on a source other than Bluetooth, a
 /// Bluetooth press without a lease (Bluetooth keys only with one, so the
 /// engine bounds every Bluetooth hold), or a
@@ -5274,10 +5275,12 @@ pub unsafe extern "C" fn iax_station_set_codec_dirs(
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum IaxVocoderEnrol {
-    /// An `AMBE3000*` chip answered: add the serial to the trust list.
+    /// An `AMBE3000*` or `AMBE3003*` chip answered: add it to the trust
+    /// list — the bare serial for an AMBE-3000, `SERIAL=AMBE3003` for an
+    /// AMBE-3003 (`DVstick` 33), whose PRODID the JSON detail carries.
     Trusted = 0,
-    /// An `AMBE3003*` chip (`DVstick` 33) answered: recognised, not supported
-    /// yet. Do NOT add it.
+    /// Another DVSI part answered (an `AMBE*` PRODID that is neither, e.g.
+    /// `AMBE4020`): recognised, not one astar can drive. Do NOT add it.
     Unsupported = 1,
     /// Something answered with another PRODID. Refused.
     WrongDevice = 2,
@@ -5321,9 +5324,11 @@ fn enrol_json(e: &VocoderEnrolment) -> String {
 
 /// Replace the station's vocoder trust list: the USB serial numbers of the
 /// AMBE sticks later D-Star/YSF/NXDN/DMR connects may open, separated by
-/// commas, whitespace or newlines. NULL or empty trusts nothing, so every
+/// commas, whitespace or newlines. A `DVstick` 33 is written
+/// `SERIAL=AMBE3003`; only a serial tagged that way is ever driven as an
+/// AMBE-3003 (three vocoder channels). NULL or empty trusts nothing, so every
 /// such connect fails with "No trusted vocoder — add one in Settings →
-/// Vocoders" (read it from [`iax_station_last_error`]) and nothing is
+/// Hardware" (read it from [`iax_station_last_error`]) and nothing is
 /// opened. A live session keeps the stick it already has. Call it right
 /// after [`iax_station_new`] with the persisted list, and again after a
 /// successful enrol or a removal.
@@ -5356,7 +5361,8 @@ pub unsafe extern "C" fn iax_station_set_vocoder_trust(
     .unwrap_or(IAX_ERR_PANIC)
 }
 
-/// Write the station's current trust list, newline-joined, into `buf`
+/// Write the station's current trust list, newline-joined, one entry per
+/// stick (`SERIAL`, or `SERIAL=AMBE3003` for a `DVstick` 33), into `buf`
 /// (NUL-terminated, truncate-safe). Returns the bytes the full list needs
 /// (excluding the NUL), or a negative `IAX_ERR_*`. `len == 0` sizes it.
 #[unsafe(no_mangle)]
@@ -5370,8 +5376,100 @@ pub unsafe extern "C" fn iax_station_vocoder_trust(
     }
     let station = unsafe { &*st };
     catch_unwind(AssertUnwindSafe(|| {
-        let joined = station.inner.vocoder_trust().serials.join("\n");
+        let joined = station.inner.vocoder_trust().entries().join("\n");
         unsafe { fill_buf(&joined, buf, len) }
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// Choose which AMBE stick astar uses, and record each trusted stick's chip.
+/// `json` is `{"stick":"auto"|"<serial>","chips":{"<serial>":"<prodid>"}}`:
+/// `"auto"` (or an empty string, or no `stick` key) means Automatic; `chips`
+/// is optional and maps a USB serial to the PRODID enrolment reported
+/// (`"AMBE3000R"`). Serials that are not trusted are ignored. Call it after
+/// [`iax_station_set_vocoder_trust`], and again when the user picks a stick.
+/// A live session keeps the stick it already opened.
+///
+/// Returns [`IAX_OK`], [`IAX_ERR_NULL`] (NULL `st`), [`IAX_ERR_UTF8`],
+/// [`IAX_ERR_INVALID`] (NULL or malformed `json`), or [`IAX_ERR_PANIC`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_station_set_vocoder_choice(
+    st: *mut IaxStation,
+    json: *const c_char,
+) -> c_int {
+    if st.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let station = unsafe { &*st };
+    catch_unwind(AssertUnwindSafe(|| {
+        if json.is_null() {
+            return IAX_ERR_INVALID;
+        }
+        let Ok(text) = unsafe { CStr::from_ptr(json) }.to_str() else {
+            return IAX_ERR_UTF8;
+        };
+        match parse_choice_json(text) {
+            Some((choice, chips)) => {
+                station.inner.set_vocoder_choice(choice, chips);
+                IAX_OK
+            }
+            None => IAX_ERR_INVALID,
+        }
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// Parse the JSON [`iax_station_set_vocoder_choice`] takes.
+fn parse_choice_json(
+    text: &str,
+) -> Option<(
+    astar_station::StickChoice,
+    std::collections::BTreeMap<String, String>,
+)> {
+    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    let obj = v.as_object()?;
+    let choice = match obj.get("stick") {
+        None | Some(serde_json::Value::Null) => astar_station::StickChoice::Automatic,
+        Some(serde_json::Value::String(s)) => astar_station::StickChoice::parse(s),
+        Some(_) => return None,
+    };
+    let mut chips = std::collections::BTreeMap::new();
+    match obj.get("chips") {
+        None | Some(serde_json::Value::Null) => {}
+        Some(serde_json::Value::Object(m)) => {
+            for (serial, prodid) in m {
+                chips.insert(serial.clone(), prodid.as_str()?.to_string());
+            }
+        }
+        Some(_) => return None,
+    }
+    Some((choice, chips))
+}
+
+/// Write the stick list as JSON into `buf` (NUL-terminated, truncate-safe):
+/// `{"choice":"auto"|"<serial>","notice":null|"…","sticks":[{"serial":"…",
+/// "port":"…"|null,"attached":true,"kind":"dvsi-3000"|"xombe-3000"|…|null,
+/// "label":"…"|null,"supported":true|null,"active":false}, …]}`. One entry per
+/// trusted serial, in trust order, plugged in or not; `active` marks the stick
+/// astar will try first, and `notice` is a sentence to show when the saved
+/// choice could not be honoured. **Enumeration only: no port is opened.**
+///
+/// Returns the bytes the full JSON needs (excluding the NUL), a negative
+/// `IAX_ERR_*` ([`IAX_ERR_NULL`] for a NULL `st`, [`IAX_ERR_PANIC`]). Pass
+/// `len == 0` to size it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_station_vocoder_sticks(
+    st: *mut IaxStation,
+    buf: *mut c_char,
+    len: usize,
+) -> c_int {
+    if st.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let station = unsafe { &*st };
+    catch_unwind(AssertUnwindSafe(|| {
+        let json = astar_station::stick_report_json(&station.inner.vocoder_sticks());
+        unsafe { fill_buf(&json, buf, len) }
     }))
     .unwrap_or(IAX_ERR_PANIC)
 }
@@ -5508,8 +5606,26 @@ pub extern "C" fn astar_vocals_compiled() -> c_int {
     c_int::from(astar_station::vocals_compiled())
 }
 
+/// The candidate list as JSON (see [`astar_vocoder_list_candidates`]).
+fn candidates_json(list: &[astar_station::VocoderCandidate]) -> String {
+    let list: Vec<serde_json::Value> = list
+        .iter()
+        .map(|c| {
+            serde_json::json!({
+                "serial": c.serial,
+                "port": c.port,
+                "product": c.product,
+                "kind": c.family.as_str(),
+            })
+        })
+        .collect();
+    serde_json::Value::Array(list).to_string()
+}
+
 /// List the vocoder-class USB serial ports that could be enrolled, as a JSON
-/// array `[{"serial":"…","port":"/dev/cu.…"}, …]`, into `buf`
+/// array `[{"serial":"…","port":"/dev/cu.…","product":"…"|null,
+/// "kind":"dvsi"|"xombe"}, …]` (`product` is the USB product string, when the
+/// device reports one; `kind` says who made the stick), into `buf`
 /// (NUL-terminated, truncate-safe). **Enumeration only: no port is opened.**
 /// Ports with no USB serial number are omitted (they can never be trusted).
 /// Includes sticks already trusted; the caller marks those. Empty (`[]`)
@@ -5520,23 +5636,29 @@ pub extern "C" fn astar_vocals_compiled() -> c_int {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn astar_vocoder_list_candidates(buf: *mut c_char, len: usize) -> c_int {
     catch_unwind(AssertUnwindSafe(|| {
-        let list: Vec<serde_json::Value> = astar_station::list_vocoder_candidates()
-            .into_iter()
-            .map(|c| serde_json::json!({ "serial": c.serial, "port": c.port }))
-            .collect();
-        let json = serde_json::Value::Array(list).to_string();
+        let json = candidates_json(&astar_station::list_vocoder_candidates());
         unsafe { fill_buf(&json, buf, len) }
     }))
     .unwrap_or(IAX_ERR_PANIC)
 }
 
 /// Enrol the stick with USB serial `serial`: open its port, drive DTR/RTS
-/// low before writing anything, send RESET + PRODID (bounded), close it, and
-/// classify the reply. **The only call that opens a port that is not yet
-/// trusted** — make it only from an explicit user action, after the user has
+/// low before writing anything, and ask the chip what it is, then close it
+/// and classify the reply. It asks at 921 600 baud first, with a bare PRODID
+/// question and no reset, because a `DVstick` 33 reads anything sent at a
+/// slower speed as a serial break and goes deaf. Only a `DVstick` 33 that
+/// answered there gets the AMBE-3003 parity handshake (leaving the chip
+/// reset); a xombe stick that answers as a 3003 is recognised and refused, so
+/// it never gets that handshake. Only when nothing answered at 921 600 does
+/// it try the AMBE-3000 rates (RESET + PRODID, bounded). A xombe stick never
+/// opens at 1200 baud: that restarts it into its bootloader.
+///
+/// **The only call that opens a port that is not yet trusted** — make it only
+/// from an explicit user action, after the user has
 /// confirmed the device is not a radio's CAT/PTT cable. It does not modify
 /// any trust list: on [`IaxVocoderEnrol::Trusted`] the caller persists the
-/// serial and calls [`iax_station_set_vocoder_trust`].
+/// serial (tagged `=AMBE3003` when the PRODID starts `AMBE3003`) and calls
+/// [`iax_station_set_vocoder_trust`].
 ///
 /// Returns an [`IaxVocoderEnrol`] value (`>= 0`), or [`IAX_ERR_NULL`] (NULL
 /// `serial`), [`IAX_ERR_UTF8`], or [`IAX_ERR_PANIC`]. When `buf` is non-NULL
@@ -5726,8 +5848,120 @@ mod dstar_vocoder_tests {
 
 #[cfg(test)]
 mod vocoder_trust_tests {
-    use super::{IaxVocoderEnrol, enrol_code, enrol_json};
+    use super::*;
     use astar_station::{MODEL_AMBE3003, VocoderEnrolment};
+
+    fn new_station() -> *mut IaxStation {
+        let cfg = IaxConfig {
+            input: std::ptr::null(),
+            output: std::ptr::null(),
+            portal_user: std::ptr::null(),
+            portal_pass: std::ptr::null(),
+            portal_node: std::ptr::null(),
+            secret: std::ptr::null(),
+            codec_policy: std::ptr::null(),
+            app_client_id: std::ptr::null(),
+            portal_auth: 0,
+        };
+        let st = unsafe { iax_station_new(std::ptr::from_ref(&cfg)) };
+        assert!(!st.is_null());
+        st
+    }
+
+    fn set_choice(st: *mut IaxStation, json: &str) -> c_int {
+        let c = std::ffi::CString::new(json).unwrap();
+        unsafe { iax_station_set_vocoder_choice(st, c.as_ptr()) }
+    }
+
+    fn sticks(st: *mut IaxStation) -> serde_json::Value {
+        let need = unsafe { iax_station_vocoder_sticks(st, std::ptr::null_mut(), 0) };
+        assert!(need > 0);
+        let mut buf = vec![0 as c_char; usize::try_from(need).unwrap() + 1];
+        let n = unsafe { iax_station_vocoder_sticks(st, buf.as_mut_ptr(), buf.len()) };
+        assert_eq!(n, need);
+        let text = unsafe { CStr::from_ptr(buf.as_ptr()) }.to_str().unwrap();
+        serde_json::from_str(text).unwrap()
+    }
+
+    fn set_trust(st: *mut IaxStation, list: &str) {
+        let c = std::ffi::CString::new(list).unwrap();
+        assert_eq!(
+            unsafe { iax_station_set_vocoder_trust(st, c.as_ptr()) },
+            IAX_OK
+        );
+    }
+
+    #[test]
+    fn setting_trust_keeps_the_stick_choice() {
+        let st = new_station();
+        set_trust(st, "XS1");
+        assert_eq!(set_choice(st, r#"{"stick":"XS1"}"#), IAX_OK);
+        set_trust(st, "XS1\nXS2");
+        let v = sticks(st);
+        assert_eq!(v["choice"], "XS1");
+        assert_eq!(v["sticks"].as_array().unwrap().len(), 2);
+        unsafe { iax_station_free(st) };
+    }
+
+    #[test]
+    fn the_choice_json_parses_auto_and_a_serial() {
+        let st = new_station();
+        set_trust(st, "XS1");
+        assert_eq!(
+            set_choice(st, r#"{"stick":"XS1","chips":{"XS1":"AMBE3003F"}}"#),
+            IAX_OK
+        );
+        assert_eq!(sticks(st)["choice"], "XS1");
+        assert_eq!(set_choice(st, r#"{"stick":"auto"}"#), IAX_OK);
+        let v = sticks(st);
+        assert_eq!(v["choice"], "auto");
+        assert!(v["notice"].is_null());
+        let row = &v["sticks"][0];
+        assert_eq!(row["serial"], "XS1");
+        assert_eq!(row["attached"], false);
+        assert!(row["kind"].is_null() && row["label"].is_null() && row["supported"].is_null());
+        unsafe { iax_station_free(st) };
+    }
+
+    #[test]
+    fn a_bad_choice_json_is_refused() {
+        let st = new_station();
+        assert_eq!(set_choice(st, "not json"), IAX_ERR_INVALID);
+        assert_eq!(set_choice(st, r#"{"stick":3}"#), IAX_ERR_INVALID);
+        assert_eq!(set_choice(st, r#"{"chips":{"A":1}}"#), IAX_ERR_INVALID);
+        assert_eq!(
+            unsafe { iax_station_set_vocoder_choice(st, std::ptr::null()) },
+            IAX_ERR_INVALID
+        );
+        assert_eq!(
+            unsafe { iax_station_set_vocoder_choice(std::ptr::null_mut(), c"{}".as_ptr()) },
+            IAX_ERR_NULL
+        );
+        unsafe { iax_station_free(st) };
+    }
+
+    #[test]
+    fn candidates_json_carries_product_and_kind() {
+        let list = vec![
+            astar_station::VocoderCandidate {
+                serial: "A1".into(),
+                port: "/dev/x".into(),
+                product: Some("xombe".into()),
+                family: astar_station::StickFamily::Xombe,
+            },
+            astar_station::VocoderCandidate {
+                serial: "B2".into(),
+                port: "/dev/y".into(),
+                product: None,
+                family: astar_station::StickFamily::Dvsi,
+            },
+        ];
+        let v: serde_json::Value = serde_json::from_str(&candidates_json(&list)).unwrap();
+        assert_eq!(v[0]["product"], "xombe");
+        assert_eq!(v[0]["kind"], "xombe");
+        assert!(v[1]["product"].is_null());
+        assert_eq!(v[1]["kind"], "dvsi");
+    }
 
     #[test]
     fn enrolment_outcomes_map_to_codes_and_json() {
@@ -5744,16 +5978,27 @@ mod vocoder_trust_tests {
         assert_eq!(v["serial"], "TESTSER1");
         assert_eq!(v["prodid"], "AMBE3000R");
 
-        let u = VocoderEnrolment::Unsupported {
+        let t33 = VocoderEnrolment::Trusted {
             serial: "TESTSER3".into(),
             port: "/dev/cu.usbserial-TESTSER3".into(),
             prodid: "AMBE3003F".into(),
             model: MODEL_AMBE3003.into(),
         };
+        assert_eq!(enrol_code(&t33), IaxVocoderEnrol::Trusted);
+        let v: serde_json::Value = serde_json::from_str(&enrol_json(&t33)).unwrap();
+        assert_eq!(v["trusted"], true);
+        assert_eq!(v["model"], MODEL_AMBE3003);
+        assert_eq!(v["prodid"], "AMBE3003F");
+
+        let u = VocoderEnrolment::Unsupported {
+            serial: "TESTSER4".into(),
+            port: "/dev/cu.usbserial-TESTSER4".into(),
+            prodid: "AMBE4020".into(),
+            model: "DVSI AMBE4020".into(),
+        };
         assert_eq!(enrol_code(&u), IaxVocoderEnrol::Unsupported);
         let v: serde_json::Value = serde_json::from_str(&enrol_json(&u)).unwrap();
         assert_eq!(v["trusted"], false);
-        assert_eq!(v["model"], MODEL_AMBE3003);
 
         let n = VocoderEnrolment::NotFound {
             serial: "TESTSER9".into(),

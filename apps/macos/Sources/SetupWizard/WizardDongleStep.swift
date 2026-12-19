@@ -28,7 +28,7 @@
                     title: "Add your dongle",
                     explanation:
                         "To use \(needingNames), you need an AMBE vocoder stick, such as a "
-                        + "DVstick 30 or ThumbDV. Plug it in, then add it here.")
+                        + "DVstick 30, DVstick 33 or ThumbDV. Plug it in, then add it here.")
 
                 if vocoders.trusted.isEmpty {
                     emptyState
@@ -63,7 +63,7 @@
                 Label {
                     Text(
                         "astar opens only the sticks you add. Remove one in Settings, under "
-                            + "Vocoders."
+                            + "Hardware."
                     )
                     .fixedSize(horizontal: false, vertical: true)
                 } icon: {

@@ -53,6 +53,20 @@ final class VocoderTrustSessionTests: XCTestCase {
         XCTAssertEqual(session.vocoderSerials, ["TESTSER1"])
     }
 
+    func testADVstick33ReachesTheStationWithItsTag() {
+        let (defaults, suite) = scratchDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        UserDefaultsVocoderTrustStore(defaults).save([
+            TrustedVocoder(serial: "TESTSER1", prodid: "AMBE3000R", model: nil, lastSeen: nil),
+            TrustedVocoder(serial: "TESTSER3", prodid: "AMBE3003F", model: nil, lastSeen: nil),
+        ])
+        let session = CallSession(station: FakeStation(), userDefaults: defaults)
+        XCTAssertEqual(session.vocoderSerials, ["TESTSER1", "TESTSER3=AMBE3003"])
+        XCTAssertEqual(
+            UserDefaultsVocoderTrustStore(defaults).trustEntries(),
+            ["TESTSER1", "TESTSER3=AMBE3003"])
+    }
+
     func testApplyingTrustPushesItToTheStation() {
         let (defaults, suite) = scratchDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -73,7 +87,7 @@ final class VocoderTrustSessionTests: XCTestCase {
         XCTAssertEqual(rebuilt.vocoderTrustCalls, [["TESTSER1"]])
     }
 
-    /// With nothing trusted the refusal names the fix — Settings → Vocoders —
+    /// With nothing trusted the refusal names the fix — Settings → Hardware —
     /// rather than telling the operator to plug in a stick that may already
     /// be plugged in.
     func testDiallingWithNothingTrustedSaysWhereToAddOne() {
@@ -101,17 +115,63 @@ final class VocoderTrustSessionTests: XCTestCase {
     func testTheEnginesRefusalIsShownPlainlyWithTheSettingsPrompt() {
         let error = StationError(
             code: -19, text: "dstar error",
-            detail: "dstar error: No trusted vocoder — add one in Settings → Vocoders")
+            detail: "dstar error: No trusted vocoder — add one in Settings → Hardware")
         let message = connectFailureMessage(for: error, node: "XLX836 A")
         XCTAssertTrue(VocoderSetupPrompt.offersSettings(for: message), message)
         // YSF and NXDN have no dedicated mapping; the trust refusal still reads plainly.
         for code: Int32 in [-20, -21, -22] {
             let e = StationError(
                 code: code, text: "x error",
-                detail: "x error: No trusted vocoder — add one in Settings → Vocoders")
+                detail: "x error: No trusted vocoder — add one in Settings → Hardware")
             let m = connectFailureMessage(for: e, node: "TG 91")
             XCTAssertTrue(VocoderSetupPrompt.offersSettings(for: m), m)
         }
+    }
+
+    // MARK: - Stick choice
+
+    func testStickChoiceIsMachineLocal() throws {
+        let defaults: [String: Any] = [
+            "vocoder.stick": "TEST0001",
+            "audio.inputGain": 0.4,
+        ]
+        let sources = ConfigArchive.Sources(
+            defaults: defaults, setups: [], micProfiles: [], selectedSetupID: nil,
+            defaultSetupID: nil, directory: [], callsign: nil)
+        let archive = ConfigArchive.make(sections: Set(ConfigSection.allCases), from: sources)
+        let json = String(decoding: try ConfigArchive.encode(archive), as: UTF8.self)
+        XCTAssertFalse(json.contains("TEST0001"), json)
+        XCTAssertFalse(json.contains("vocoder.stick"), json)
+        XCTAssertFalse(ConfigArchive.isImportable(key: StickChoiceSettings.key))
+    }
+
+    func testASessionStartsWithTheSavedChoiceAndTellsTheEngine() {
+        let (defaults, suite) = scratchDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        UserDefaultsVocoderTrustStore(defaults).save([
+            TrustedVocoder(serial: "TEST0001", prodid: "AMBE3000R", model: nil, lastSeen: nil)
+        ])
+        StickChoiceSettings.save("TEST0001", defaults)
+        let first = FakeStation()
+        let session = CallSession(station: first, userDefaults: defaults)
+        XCTAssertEqual(session.stickChoice, "TEST0001")
+        XCTAssertEqual(first.vocoderChoiceCalls.first?.stick, "TEST0001")
+        XCTAssertEqual(first.vocoderChoiceCalls.first?.chips, ["TEST0001": "AMBE3000R"])
+        let rebuilt = FakeStation()
+        session.reconfigure(station: rebuilt, hasCredentials: false)
+        XCTAssertEqual(rebuilt.vocoderTrustCalls, [["TEST0001"]])
+        XCTAssertEqual(rebuilt.vocoderChoiceCalls.count, 1)
+        XCTAssertEqual(rebuilt.vocoderChoiceCalls.first?.stick, "TEST0001")
+        XCTAssertEqual(rebuilt.vocoderChoiceCalls.first?.chips, ["TEST0001": "AMBE3000R"])
+    }
+
+    func testApplyingTrustTellsTheEngineTheChoiceAgain() {
+        let (defaults, suite) = scratchDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let fake = FakeStation()
+        let session = CallSession(station: fake, userDefaults: defaults)
+        session.applyVocoderTrust(["TEST0001"])
+        XCTAssertEqual(fake.vocoderChoiceCalls.last?.stick, "auto")
     }
 
     // MARK: - Config export / import

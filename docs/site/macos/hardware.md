@@ -82,7 +82,7 @@ See [Bluetooth PTT button](bluetooth-ptt.md) for setup, status chips, and discon
 
 ## Digital voice
 
-**System Fusion, NXDN, and DMR require a hardware vocoder dongle. D-Star uses a dongle by default**, or the built-in software vocoder if selected. Add your dongle once in **Settings → Vocoders** (see [Vocoders](vocoders.md)); supported networks then appear in the network picker while the dongle is connected and disappear when it is unplugged.
+**System Fusion, NXDN, and DMR require a vocoder stick. D-Star uses a stick by default**, or the built-in software vocoder if selected. Add your stick once in **Settings → Hardware** (see [Vocoder sticks](#vocoder-sticks) below); supported networks then appear in the network picker while the stick is connected and disappear when it is unplugged. Which vocoder each mode uses is on the [Vocoders](vocoders.md) page.
 
 ### Why the hardware is required
 
@@ -102,14 +102,41 @@ For the full patent record, see **[The patent landscape](https://rcludwick.githu
 |---|---|
 | **[DVMEGA DVstick 30](https://www.gigaparts.com/dvmega-dvstick-30.html)** | AMBE+2 on a USB stick, sold by GigaParts. Also on the [manufacturer's page](https://www.dvmega.nl/dvstick30/). Used with astar. |
 | **ThumbDV / DV3000** | Equivalent USB stick from NW Digital Radio. Used with astar. |
+| **DVMEGA DVstick 33** | A three-channel AMBE-3003 on a USB stick. Supported: astar drives each channel as a vocoder of its own. See [Vocoders](vocoders.md#dvstick-30-and-dvstick-33). |
+| **xombe stick** | A Raspberry Pi Pico 2 flashed with free firmware that behaves like an AMBE-3000. Supported, with the caveats [below](#a-xombe-stick). |
 
-Both dongles are tested with astar. D-Star was first verified live on a ThumbDV against the KC-Wide XLX458 reflector, and the DVstick 30 is used for day-to-day development.
+The DVstick 30 and the ThumbDV are tested with astar. The DVstick 33 is tested against a simulated chip, and has not yet been checked on a real stick. D-Star was first verified live on a ThumbDV against the KC-Wide XLX458 reflector, and the DVstick 30 is used for day-to-day development.
 
 !!! note "Why both work, and what would not"
 
-    astar lists a dongle for addition when it presents the FTDI USB ID **`0x0403:0x6015`** (FT230X), and opens only dongles whose USB serial number you have added in [Settings → Vocoders](vocoders.md). Both dongles above use that chip. Dongles built around a different USB-serial chip are not supported.
+    astar lists a stick for addition when it presents the FTDI USB ID **`0x0403:0x6015`** (FT230X), or when it is a xombe stick (see [below](#a-xombe-stick)), and opens only sticks whose USB serial number you have added in [Settings → Hardware](#adding-a-stick). The DVSI sticks above use the FTDI chip. Sticks built around any other USB-serial chip are not supported.
 
     Matching the USB ID alone is unsafe because many radio CAT/PTT cables use the same FT230X chip, and opening one can key a transmitter. Requiring explicit per-serial registration prevents accidental keying.
+
+### A xombe stick
+
+A **xombe stick** is a Raspberry Pi Pico 2 (a small, inexpensive microcontroller board) flashed with x0rro's free *xombe-stick* firmware. The firmware answers the same serial commands a DVstick 30 does, so astar treats it as a stick of its own kind. astar does not ship, fetch or build that firmware: you flash it yourself.
+
+This is how it divides up. astar sends the stick packets of voice data. The voice coding itself, AMBE+2 included, happens in the stick's own firmware, which you chose to flash. astar has no AMBE+2 code of its own.
+
+!!! warning "Patents"
+
+    The firmware's own README says: "patents covering methods used in this code may still be in force in some jurisdictions. if that applies to you, get a license from the patent holder before using it." Whether that applies to you is your call.
+
+astar supports two builds of the firmware:
+
+| Build | How the Mac sees it |
+|---|---|
+| `dv3k` | A USB serial device from Raspberry Pi (`2e8a:0009`), manufacturer `x0rro`, product `xombe-stick` (macOS spells it `xombe_stick`). |
+| `dv3k_ftdi` | The same board pretending to be an FTDI chip (`0403:6001`), manufacturer `x0rro`, product `USB-3000` or `USB-3003`. |
+
+astar recognises a xombe stick only when the identity *and* the manufacturer *and* the product all match. A plain FTDI cable never counts.
+
+Each build comes as a **3000** (one vocoder, like a DVstick 30) or a **3003** (three, like a DVstick 33). astar drives a xombe 3000 in every mode. The **3003 builds are recognised but refused for now**: adding one fails with a message that astar does not support it yet.
+
+!!! danger "Never open a xombe stick at 1200 baud"
+
+    Setting a serial port to 1200 baud is the standard signal that tells a Pico to restart into its bootloader. Do not set a xombe stick's port to 1200 baud in any other program. astar refuses to do it. Nothing is damaged: the stick just stops answering until you unplug it and plug it back in.
 
 ### Which modes this covers
 
@@ -126,7 +153,89 @@ Detection is hotplug rather than checked only at launch, so unplugging a trusted
 
 !!! danger "astar opens only the dongles you added"
 
-    astar opens a vocoder port only when its USB serial number is listed in [Settings → Vocoders](vocoders.md). `IAX_THUMBDV_PORT` only **narrows** selection among trusted dongles and cannot direct astar to open an unlisted serial port. Opening a USB radio interface's tty asserts RTS, which keys a transmitter. See [On-air safety](../about/safety.md).
+    astar opens a vocoder port only when its USB serial number is listed in [Settings → Hardware](#adding-a-stick). `IAX_THUMBDV_PORT` only **narrows** selection among trusted dongles and cannot direct astar to open an unlisted serial port. Opening a USB radio interface's tty asserts RTS, which keys a transmitter. See [On-air safety](../about/safety.md).
+
+## Vocoder sticks
+
+Everything about your sticks lives in **Settings → Hardware**: which ones astar may open, which one it uses, and whether each is plugged in. This part explains each piece. [Vocoders](vocoders.md) covers which vocoder each mode uses.
+
+### Adding a stick
+
+1. Plug in the vocoder stick.
+2. Open **Settings** (the gear icon in the footer, or ⌘,) and go to
+   **Hardware**. Click **+** in the section header or **Add Vocoder…**.
+3. The sheet lists currently attached vocoder-class USB devices by serial number
+   and port. This step reads USB descriptors only and **opens no ports**.
+   Sticks already on the list are omitted.
+4. Select your stick, read the warning, and check **This is a vocoder stick,
+   not a radio cable**. The checkbox clears whenever you select a different
+   device.
+5. Click **Check and Add**. astar opens only that port, holds DTR and RTS low
+   before writing, queries the chip's product ID with a short timeout, and
+   closes the port. It asks first at 921 600 baud, the speed a DVstick 33
+   runs at, and only if nothing answers there does it ask at a DVstick 30's
+   speeds (see [Vocoders](vocoders.md#dvstick-30-and-dvstick-33) for why the order matters).
+   This takes a few seconds.
+
+The sheet reports the probe result:
+
+| Result | What happens |
+|---|---|
+| **Vocoder added** (`AMBE3000` chip: DVstick 30, ThumbDV, DV3000) | The stick is added to the trusted list. D-Star, Fusion, NXDN, and DMR appear in the network picker while it is connected. |
+| **Vocoder added** (a xombe 3000) | The stick is added as a *xombe stick (AMBE-3000R emulation)* and works like a DVstick 30. |
+| **This is a xombe stick (AMBE-3003 emulation), which astar does not support yet** | A xombe 3003 answered. Recognised, but **not** added. |
+| **DVstick 33 added** (`AMBE3003` chip) | The stick is added to the trusted list as *DVstick 33 / AMBE-3003*, and the sheet notes that it has three vocoder channels. The networks appear as for any other stick. |
+| **This vocoder chip isn't supported** | Another DVSI chip answered (for example an AMBE-4020). Recognized, but **not** added, because astar cannot drive it. |
+| **Not a supported vocoder** | The device responded with a product ID that is not an AMBE chip. Not added. |
+| **Not a vocoder** | No vocoder response was received. The device may be a radio cable. Not added. |
+| **Couldn't open the device** | The port could not be opened (for example, another app is using it). Nothing was written. |
+
+!!! danger "Never add a radio cable"
+
+    Only add a device you know is a vocoder stick. If you are unsure which
+    `usbserial` port belongs to the stick, unplug the radio cable before adding
+    the stick. Once a serial number is on the trusted list, astar opens it
+    whenever you connect to D-Star, Fusion, NXDN, or DMR.
+
+If no devices appear in the sheet, verify that the stick is plugged in and click
+**Refresh**. Devices without a USB serial number cannot be added because astar
+cannot reliably identify them.
+
+### The list
+
+Each trusted stick in the list displays:
+
+* a **status dot**: green when connected, gray when unplugged;
+* the **model** (DVstick 30, xombe stick and so on), **serial number**, and chip product ID; a DVstick 33 also carries a **3 channels** badge; the stick astar will use first carries an **In use** badge;
+* the current device path (**Connected · /dev/cu.usbserial-…**) or, when
+  unplugged, when this Mac **last saw** it.
+
+The list refreshes every few seconds while Settings is open, reading USB
+descriptors without opening any ports.
+
+**Removing a stick.** Click the trash button on a row, or right-click the row
+and select **Remove**. astar stops opening the port immediately. An active
+connection using the stick continues until you disconnect. To use the stick
+again later, add it again.
+
+### Choosing which stick to use
+
+With one stick plugged in, there is nothing to choose. With several, the **Stick** picker at the top of the list decides:
+
+* **Automatic** (the default) tries the sticks that astar supports in this order: DVstick 30 or ThumbDV, then xombe 3000, then DVstick 33, then xombe 3003 (last in line, and skipped while astar cannot drive it). Two sticks of the same kind go by serial number, lowest first. The list shows an **In use** badge on the one astar will open first.
+* **One stick** by name: astar opens only that stick. If it is busy, astar does not borrow another one.
+
+If the stick you chose is unplugged, or is one astar cannot drive, astar uses Automatic and says so in the Hardware settings, for example *The chosen stick … is not plugged in, so astar is using Automatic.* or *The chosen stick … is a xombe stick (AMBE-3003 emulation), which astar does not support yet, so astar is using Automatic.* Your choice is kept, so plugging the stick back in brings it back into use.
+
+`IAX_THUMBDV_PORT`, a developer environment variable, can only narrow the scan to one port among trusted sticks. It never adds one.
+
+### It stays on this Mac
+
+The trusted list is stored in local preferences under `vocoder.trusted`, and the **Stick** choice under `vocoder.stick`. Neither
+is included in an exported config, regardless of which sections you
+select, and importing a config never modifies it. Because a USB serial number
+identifies a physical device on a specific machine, add your sticks separately
+on each Mac.
 
 ## Audio devices
 

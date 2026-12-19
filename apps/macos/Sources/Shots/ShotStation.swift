@@ -143,6 +143,10 @@
         func m17Disconnect() throws {}
         func setCodecDirs(_ dirs: [String]) throws {}
         func setVocoderTrust(_ serials: [String]) throws {}
+        func setVocoderChoice(stick: String, chips: [String: String]) throws {}
+        func vocoderSticks() throws -> VocoderStickReport {
+            VocoderStickReport(choice: "auto", notice: nil, sticks: [])
+        }
         func connectDStar(
             host: String, port: UInt16, module: Character, callsign: String,
             reflectorCallsign: String?

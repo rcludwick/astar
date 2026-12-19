@@ -154,13 +154,30 @@ const RECV_TIMEOUT: Duration = Duration::from_millis(250);
 /// [`RECV_TIMEOUT`] for a link that is decoding audio.
 ///
 /// A master sends one burst every 60 ms carrying three 20 ms voice frames, and
-/// the vocoder accepts only [`AMBE_STREAM_MAX_IN_FLIGHT`] (4) at a time — so a
+/// the vocoder accepts only its `max_in_flight()` ([`AMBE_STREAM_MAX_IN_FLIGHT`],
+/// 4, on an AMBE-3000) at a time — so a
 /// burst that arrives while one is still in flight cannot be submitted in one
 /// go, and the loop has to come back around to feed the rest. Waking roughly
 /// three times per arriving burst keeps the device fed without blocking the
 /// link thread in a drain loop, which would add jitter to the pings that hold
 /// the session open.
 const AUDIO_RECV_TIMEOUT: Duration = Duration::from_millis(20);
+
+/// [`AUDIO_RECV_TIMEOUT`] for a vocoder that takes fewer frames in flight
+/// than an AMBE-3000 — one channel of an AMBE-3003 takes one. Fed one frame
+/// per wake, a 20 ms wake would only just keep up with 20 ms frames, so a
+/// shallow pipeline is fed on a 5 ms wake instead.
+const SHALLOW_AUDIO_RECV_TIMEOUT: Duration = Duration::from_millis(5);
+
+/// The socket wake for a link decoding through a vocoder that accepts
+/// `max_in_flight` frames at a time.
+fn audio_recv_timeout(max_in_flight: usize) -> Duration {
+    if max_in_flight < AMBE_STREAM_MAX_IN_FLIGHT {
+        SHALLOW_AUDIO_RECV_TIMEOUT
+    } else {
+        AUDIO_RECV_TIMEOUT
+    }
+}
 
 /// Bound on the end-of-transmission drain, so a wedged or unplugged dongle
 /// ends a transmission late rather than hanging the link thread — and with it
@@ -665,11 +682,9 @@ impl DmrLink {
             "[::]:0".parse().expect("valid v6 bind")
         };
         let socket = UdpSocket::bind(bind).map_err(|e| ConsoleError::Dmr(format!("bind: {e}")))?;
-        let timeout = if audio.is_some() {
-            AUDIO_RECV_TIMEOUT
-        } else {
-            RECV_TIMEOUT
-        };
+        let timeout = audio
+            .as_ref()
+            .map_or(RECV_TIMEOUT, |a| audio_recv_timeout(a.ambe.max_in_flight()));
         socket
             .set_read_timeout(Some(timeout))
             .map_err(|e| ConsoleError::Dmr(format!("socket timeout: {e}")))?;
@@ -1200,7 +1215,7 @@ fn decode_burst(burst: &[u8; wire::BURST_LEN], audio: &mut Audio, shared: &Arc<S
 /// it is always accepted rather than dropped, and `poll_decoded` is
 /// non-blocking by contract.
 fn pump(audio: &mut Audio) {
-    while audio.ambe.in_flight() < AMBE_STREAM_MAX_IN_FLIGHT {
+    while audio.ambe.in_flight() < audio.ambe.max_in_flight() {
         let Some(frame) = audio.pending.pop_front() else {
             break;
         };

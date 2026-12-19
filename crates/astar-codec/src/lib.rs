@@ -26,6 +26,19 @@ pub mod codec2;
 #[cfg(feature = "ambe-hw")]
 pub mod ambe;
 
+/// The AMBE-3003 (`DVstick` 33): three AMBE-3000 channels behind one port,
+/// each a vocoder of its own. Ported from unamblify; see the module doc.
+#[cfg(feature = "ambe-hw")]
+pub mod ambe3003;
+
+/// The vocoder pool: every trusted stick as slots (one per AMBE-3000, three
+/// per AMBE-3003), handed out one stream at a time.
+#[cfg(feature = "ambe-hw")]
+pub mod vocoder_pool;
+
+/// Simulated AMBE-3000 and AMBE-3003 chips for the hardware-free tests.
+#[cfg(all(test, feature = "ambe-hw"))]
+pub(crate) mod ambe_sim;
 /// Which vocoder D-Star uses: the dongle (the default) or, in a build with
 /// the opt-in `dstar-soft-ambe` feature, the software one. Always compiled, so
 /// configuration can name the choice in every build. D-Star only: there is no
@@ -53,6 +66,10 @@ pub mod vocals_backend;
 /// Vocoder trust and enrolment: which AMBE sticks may be opened. Always
 /// compiled, so configuration can carry it in every build.
 pub mod vocoder_trust;
+
+/// Stick kinds, the Automatic order and the stick choice. Pure: no port is
+/// opened, so it is compiled in every build.
+pub mod stick;
 
 /// System Fusion DN voice: the AMBE+2 half-rate frames inside a YSF
 /// payload, and the AMBE-3000 words that decode them (`iax-e8a4` §1). Pure

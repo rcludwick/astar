@@ -570,8 +570,8 @@ final class StationTests: XCTestCase {
         let unsupported = VocoderEnrolment.decode(
             code: 1,
             json: """
-                {"result":"unsupported","trusted":false,"serial":"TESTSER3","port":"p",\
-                "prodid":"AMBE3003F","model":"DVstick 33 / AMBE-3003","message":"not supported yet"}
+                {"result":"unsupported","trusted":false,"serial":"TESTSER4","port":"p",\
+                "prodid":"AMBE4020","model":"DVSI AMBE4020","message":"cannot drive"}
                 """)
         XCTAssertEqual(unsupported.result, .unsupported)
         XCTAssertFalse(unsupported.isTrusted)

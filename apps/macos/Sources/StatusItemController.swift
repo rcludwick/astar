@@ -34,7 +34,7 @@
         private let reflectors: ReflectorDirectory
         /// The AllStar node directory, for the same search pane.
         private let allstar: AllStarDirectory
-        /// Settings → Vocoders' model (vocoder trust). Owned by the AppDelegate,
+        /// Settings → Hardware's model (vocoder trust). Owned by the AppDelegate,
         /// which wires its changes into the session's station.
         private let vocoders: VocoderSettings
         /// The dial field and its routing, shared with the window's views.

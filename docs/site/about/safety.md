@@ -44,10 +44,19 @@ bypassed.
 
 ### Only trusted vocoder sticks are opened
 
-The engine opens a vocoder port only when it is an FTDI `0x0403:0x6015` device
-**and** its USB serial number is on the operator's trust list, configured in
-[Settings → Vocoders](../macos/vocoders.md) or in `node.toml`'s `[vocoder]`
-table for the daemon. An empty trust list opens nothing and scans nothing.
+The engine opens a vocoder port only when its USB identity is one it
+recognises **and** its USB serial number is on the operator's trust list,
+configured in [Settings → Hardware](../macos/hardware.md#vocoder-sticks) or in
+`node.toml`'s `[vocoder]` table for the daemon. An empty trust list opens
+nothing and scans nothing.
+
+The identities that count are:
+
+* an FTDI `0x0403:0x6015` device (the FT-X chip in a DVstick or ThumbDV);
+* a [xombe stick](../macos/hardware.md#a-xombe-stick), but only when its USB
+  ID, its manufacturer (`x0rro`) and its product name all match one of the
+  firmware's builds. A bare FTDI cable that happens to share a chip with a
+  xombe build does not count.
 
 Many radio CAT/PTT cables use the same FTDI chip as a vocoder stick and
 enumerate identically over USB. Opening a USB radio interface's tty **asserts
@@ -57,6 +66,10 @@ port would key any radio connected to such a cable.
 Adding a stick is the only operation that opens a port before it is trusted. It
 is always initiated by the user after confirming the device is not a radio
 cable, and it holds DTR and RTS low before writing anything.
+
+Opening a xombe stick at 1200 baud restarts it into its bootloader, so the
+serial layer refuses that speed outright. Nothing is damaged, but the stick
+stops answering until it is replugged.
 
 `IAX_THUMBDV_PORT` narrows selection among trusted ports. It can **never** add a
 port: specifying a port whose serial number is not trusted causes the open to

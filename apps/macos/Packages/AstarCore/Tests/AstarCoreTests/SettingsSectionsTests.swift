@@ -42,6 +42,15 @@ final class SettingsSectionsTests: XCTestCase {
         XCTAssertEqual(SettingsSectionID.vocoders.defaultsKey, "ui.settings.vocoders.expanded")
     }
 
+    func testHardwareSectionComesBeforeVocoders() {
+        let all = SettingsSectionID.allCases
+        let vocoders = try! XCTUnwrap(all.firstIndex(of: .vocoders))
+        XCTAssertEqual(all[vocoders - 1], .hardware)
+        XCTAssertEqual(SettingsSectionID.hardware.title, "Hardware")
+        XCTAssertEqual(SettingsSectionID.hardware.defaultsKey, "ui.settings.hardware.expanded")
+        XCTAssertFalse(SettingsSectionID.hardware.defaultExpanded)
+    }
+
     func testEverySectionHasATitleAndSymbol() {
         for id in SettingsSectionID.allCases {
             XCTAssertFalse(id.title.isEmpty, "\(id)")
@@ -102,6 +111,7 @@ final class SettingsSectionsTests: XCTestCase {
     }
 
     func testEveryAnchorMapsToItsSection() {
+        XCTAssertEqual(SettingsAnchor.hardware.section, .hardware)
         XCTAssertEqual(SettingsAnchor.vocoders.section, .vocoders)
         XCTAssertEqual(SettingsAnchor.echolink.section, .echolink)
     }

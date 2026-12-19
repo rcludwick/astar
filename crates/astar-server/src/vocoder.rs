@@ -14,8 +14,11 @@
 //! * `add` is the one operation that opens a port before it is trusted. It
 //!   runs only after the operator has confirmed the device is not a radio's
 //!   cable, and it runs the engine's enrolment probe (DTR/RTS held low,
-//!   RESET + PRODID only, bounded). The serial is written to `node.toml`
-//!   only when an AMBE-3000 answered, through the settings page's own write
+//!   RESET + PRODID, then the AMBE-3003's parity handshake if nothing
+//!   answered that, bounded). The serial is written to `node.toml` only when
+//!   an AMBE-3000 or an AMBE-3003 answered — a `DVstick` 33 as
+//!   `SERIAL=AMBE3003`, the tag that lets the engine drive it as three
+//!   vocoder channels — through the settings page's own write
 //!   path — the same patch, the same loader-as-oracle, the same atomic
 //!   rename — so the CLI and the page can never disagree about the file.
 //!
@@ -45,17 +48,28 @@ pub fn list_report(candidates: &[VocoderCandidate], trust: &VocoderTrust) -> Str
     let mut out = String::new();
     if candidates.is_empty() {
         out.push_str(
-            "No vocoder-class USB devices (FTDI FT-X with a serial number) are attached.\n",
+            "No vocoder-class USB devices (DVstick/ThumbDV or xombe stick with a serial number) are attached.\n",
         );
     } else {
-        out.push_str("Vocoder-class USB devices (nothing was opened to list them):\n");
+        out.push_str(
+            "Vocoder-class USB devices (DVstick/ThumbDV or xombe stick with a serial number; \
+             nothing was opened to list them):\n",
+        );
         for c in candidates {
-            let mark = if trust.contains(&c.serial) {
+            let mark = if trust.is_ambe3003(&c.serial) {
+                "trusted (DVstick 33, 3 channels)"
+            } else if trust.contains(&c.serial) {
                 "trusted"
             } else {
                 "not trusted"
             };
-            let _ = writeln!(out, "  {:<16} {:<32} {mark}", c.serial, c.port);
+            let _ = writeln!(
+                out,
+                "  {:<16} {:<6} {:<32} {mark}",
+                c.serial,
+                c.family.as_str(),
+                c.port
+            );
         }
     }
     let absent: Vec<&String> = trust
@@ -66,7 +80,11 @@ pub fn list_report(candidates: &[VocoderCandidate], trust: &VocoderTrust) -> Str
     if !absent.is_empty() {
         out.push_str("Trusted but not attached:\n");
         for s in absent {
-            let _ = writeln!(out, "  {s}");
+            if trust.is_ambe3003(s) {
+                let _ = writeln!(out, "  {s}  (DVstick 33, 3 channels)");
+            } else {
+                let _ = writeln!(out, "  {s}");
+            }
         }
     }
     if trust.is_empty() {
@@ -81,7 +99,8 @@ pub fn list_report(candidates: &[VocoderCandidate], trust: &VocoderTrust) -> Str
 /// What a successful `add` did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AddOutcome {
-    /// The probe answered as an AMBE-3000; the serial is now in `node.toml`.
+    /// The probe answered as an AMBE-3000 or AMBE-3003; its trust entry is
+    /// now in `node.toml`.
     Added {
         /// The enrolment result, for its `message()`.
         enrolment: VocoderEnrolment,
@@ -101,7 +120,9 @@ pub enum AddOutcome {
 /// 3. an already-trusted serial returns at once — no probe;
 /// 4. only then is `enrol` called, and anything but `Trusted` is an error
 ///    carrying the engine's own sentence, with nothing written;
-/// 5. the serial is appended through [`SettingsStore::save`].
+/// 5. the trust entry ([`VocoderEnrolment::trust_entry`]: the serial, or
+///    `SERIAL=AMBE3003` for a `DVstick` 33) is appended through
+///    [`SettingsStore::save`].
 ///
 /// # Errors
 /// A sentence for the operator: the file, the serial, the probe's verdict, or
@@ -120,16 +141,16 @@ pub fn add(
         .as_ref()
         .map(|v| v.trusted_serials.clone())
         .unwrap_or_default();
-    if serials.iter().any(|s| s == serial) {
+    if VocoderTrust::new(&serials).contains(serial) {
         return Ok(AddOutcome::AlreadyTrusted);
     }
 
     let enrolment = enrol(serial);
-    if !enrolment.is_trusted() {
+    let Some(entry) = enrolment.trust_entry() else {
         return Err(enrolment.message());
-    }
+    };
 
-    serials.push(serial.to_string());
+    serials.push(entry);
     let store = SettingsStore::new(
         config_path.to_path_buf(),
         cfg.credentials_path(config_path),
@@ -212,6 +233,27 @@ mod tests {
     }
 
     #[test]
+    fn a_dvstick_33_is_written_with_its_tag() {
+        let (_d, path) = node_toml("");
+        let out = add(&path, "TESTSER3", |s| VocoderEnrolment::Trusted {
+            serial: s.to_string(),
+            port: "/dev/cu.usbserial-TESTSER3".to_string(),
+            prodid: "AMBE3003F".to_string(),
+            model: astar_station::MODEL_AMBE3003.to_string(),
+        })
+        .expect("an AMBE-3003 answer is added");
+        assert!(matches!(out, AddOutcome::Added { .. }));
+        let trust = trust_on_disk(&path);
+        assert_eq!(trust.serials, vec!["TESTSER3"]);
+        assert!(trust.is_ambe3003("TESTSER3"));
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"TESTSER3=AMBE3003\""), "{text}");
+        // Tagged, it is still the same serial: adding it again probes nothing.
+        let again = add(&path, "TESTSER3", |_| panic!("must not probe")).unwrap();
+        assert_eq!(again, AddOutcome::AlreadyTrusted);
+    }
+
+    #[test]
     fn an_already_trusted_serial_is_never_probed() {
         let (_d, path) = node_toml("\n[vocoder]\ntrusted_serials = [\"TESTSER1\"]\n");
         let before = std::fs::read_to_string(&path).unwrap();
@@ -226,8 +268,8 @@ mod tests {
             VocoderEnrolment::Unsupported {
                 serial: "TESTSER3".into(),
                 port: "/dev/cu.usbserial-TESTSER3".into(),
-                prodid: "AMBE3003".into(),
-                model: astar_station::MODEL_AMBE3003.into(),
+                prodid: "AMBE4020".into(),
+                model: "DVSI AMBE4020".into(),
             },
             VocoderEnrolment::WrongDevice {
                 serial: "TESTSER3".into(),
@@ -279,14 +321,23 @@ mod tests {
             VocoderCandidate {
                 serial: "TESTSER1".into(),
                 port: "/dev/cu.usbserial-TESTSER1".into(),
+                product: None,
+                family: astar_codec::stick::StickFamily::Dvsi,
             },
             VocoderCandidate {
                 serial: "CATCABLE".into(),
                 port: "/dev/cu.usbserial-CATCABLE".into(),
+                product: None,
+                family: astar_codec::stick::StickFamily::Dvsi,
             },
         ];
         let trust = VocoderTrust::new(["TESTSER1", "TESTSER9"]);
         let out = list_report(&cands, &trust);
+        let tagged = list_report(&cands, &VocoderTrust::new(["TESTSER1=AMBE3003"]));
+        assert!(
+            tagged.contains("trusted (DVstick 33, 3 channels)"),
+            "{tagged}"
+        );
         let line = |s: &str| {
             out.lines()
                 .find(|l| l.contains(s))
@@ -300,6 +351,37 @@ mod tests {
             "{out}"
         );
         assert!(out.contains("nothing was opened"), "{out}");
+        let absent33 = list_report(&cands, &VocoderTrust::new(["TESTSER3=AMBE3003"]));
+        assert!(
+            absent33.contains("Trusted but not attached:\n  TESTSER3  (DVstick 33, 3 channels)\n"),
+            "{absent33}"
+        );
+    }
+
+    #[test]
+    fn list_report_shows_the_family() {
+        let cands = vec![
+            VocoderCandidate {
+                serial: "TESTSER1".into(),
+                port: "/dev/cu.usbserial-TESTSER1".into(),
+                product: None,
+                family: astar_codec::stick::StickFamily::Dvsi,
+            },
+            VocoderCandidate {
+                serial: "TESTSER2".into(),
+                port: "/dev/cu.usbmodem-TESTSER2".into(),
+                product: None,
+                family: astar_codec::stick::StickFamily::Xombe,
+            },
+        ];
+        let out = list_report(&cands, &VocoderTrust::new(["TESTSER1", "TESTSER2"]));
+        let line = |s: &str| out.lines().find(|l| l.contains(s)).unwrap().to_string();
+        assert!(line("TESTSER1").contains(" dvsi "), "{out}");
+        assert!(line("TESTSER2").contains(" xombe "), "{out}");
+        assert!(
+            out.contains("DVstick/ThumbDV or xombe stick with a serial number"),
+            "{out}"
+        );
     }
 
     #[test]

@@ -30,8 +30,8 @@ pub enum ChipClass {
     /// `AMBE3000*`: the single-channel chip in a ThumbDV or a DVstick 30.
     /// The engine supports it.
     Ambe3000,
-    /// `AMBE3003*`: the multi-channel chip in a DVstick 33. Recognised, not
-    /// supported yet.
+    /// `AMBE3003*`: the three-channel chip in a DVstick 33. This crate only
+    /// recognises it; astar drives it with its own code, outside this crate.
     Ambe3003,
     /// Anything else.
     Other,
@@ -135,6 +135,11 @@ fn ask_prodid<T: Transport>(transport: &mut T) -> Result<String, DeviceError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_probe_never_uses_the_bootloader_baud() {
+        assert!(!PROBE_BAUDS.contains(&crate::transport::BOOTLOADER_BAUD));
+    }
+
     use crate::testutil::hex;
     use std::sync::{Arc, Mutex};
 

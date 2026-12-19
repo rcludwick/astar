@@ -428,6 +428,50 @@ mod tests {
     }
 
     #[test]
+    fn replies_with_a_parity_tail_parse_the_same() {
+        // A xombe stick appends `2F` + an XOR byte and counts both in the
+        // length. The tail rides in the payload and every parser ignores it.
+        fn with_parity(mut v: Vec<u8>) -> Vec<u8> {
+            let len = u16::from_be_bytes([v[1], v[2]]) + 2;
+            v[1..3].copy_from_slice(&len.to_be_bytes());
+            v.push(0x2F);
+            let x = v[1..].iter().fold(0u8, |a, b| a ^ b);
+            v.push(x);
+            v
+        }
+        let parse = |bytes: Vec<u8>| {
+            let mut d = Deframer::new();
+            d.push(&bytes);
+            parse_response(&d.next_packet().expect("framed")).unwrap()
+        };
+        assert_eq!(
+            parse(with_parity(hex("61 00 02 00 0A 00"))),
+            Response::Status {
+                field: 0x0A,
+                status: 0
+            }
+        );
+        let mut prod = hex("61 00 0B 00 30");
+        prod.extend_from_slice(b"AMBE3000R\0");
+        assert_eq!(
+            parse(with_parity(prod)),
+            Response::ProdId("AMBE3000R".into())
+        );
+        let mut ch = hex("61 00 09 01 01 31");
+        ch.extend_from_slice(&[0x5A; 7]);
+        let Response::Channel { bits, data } = parse(with_parity(ch)) else {
+            panic!("channel")
+        };
+        assert_eq!(bits, 49);
+        assert_eq!(&data[..7], &[0x5A; 7]);
+        let mut sp = hex("61 01 42 02 00 A0");
+        for _ in 0..160 {
+            sp.extend_from_slice(&500i16.to_be_bytes());
+        }
+        assert_eq!(parse(with_parity(sp)), Response::Speech([500; 160]));
+    }
+
+    #[test]
     fn control_builders_match_the_documented_wire_bytes() {
         // ambe3000-protocol.md §3.2, §3.4, §3.5, §3.9, §8.1.
         assert_eq!(reset(), hex("61 00 01 00 33"));

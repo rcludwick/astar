@@ -341,7 +341,8 @@
 #define IAX_ERR_NOT_LEASED -25
 
 /**
- * An argument outside its documented range: an unknown PTT source, a lease
+ * An argument outside its documented range: a NULL or malformed stick-choice
+ * JSON, an unknown PTT source, a lease
  * TTL of 0 or above 5000 ms, a lease on a source other than Bluetooth, a
  * Bluetooth press without a lease (Bluetooth keys only with one, so the
  * engine bounds every Bluetooth hold), or a
@@ -767,12 +768,14 @@ typedef enum {
  */
 typedef enum {
   /**
-   * An `AMBE3000*` chip answered: add the serial to the trust list.
+   * An `AMBE3000*` or `AMBE3003*` chip answered: add it to the trust
+   * list — the bare serial for an AMBE-3000, `SERIAL=AMBE3003` for an
+   * AMBE-3003 (`DVstick` 33), whose PRODID the JSON detail carries.
    */
   IaxVocoderEnrol_Trusted = 0,
   /**
-   * An `AMBE3003*` chip (`DVstick` 33) answered: recognised, not supported
-   * yet. Do NOT add it.
+   * Another DVSI part answered (an `AMBE*` PRODID that is neither, e.g.
+   * `AMBE4020`): recognised, not one astar can drive. Do NOT add it.
    */
   IaxVocoderEnrol_Unsupported = 1,
   /**
@@ -2962,9 +2965,11 @@ int iax_station_set_codec_dirs(IaxStation *st, const char *dirs);
 /**
  * Replace the station's vocoder trust list: the USB serial numbers of the
  * AMBE sticks later D-Star/YSF/NXDN/DMR connects may open, separated by
- * commas, whitespace or newlines. NULL or empty trusts nothing, so every
+ * commas, whitespace or newlines. A `DVstick` 33 is written
+ * `SERIAL=AMBE3003`; only a serial tagged that way is ever driven as an
+ * AMBE-3003 (three vocoder channels). NULL or empty trusts nothing, so every
  * such connect fails with "No trusted vocoder — add one in Settings →
- * Vocoders" (read it from [`iax_station_last_error`]) and nothing is
+ * Hardware" (read it from [`iax_station_last_error`]) and nothing is
  * opened. A live session keeps the stick it already has. Call it right
  * after [`iax_station_new`] with the persisted list, and again after a
  * successful enrol or a removal.
@@ -2975,11 +2980,41 @@ int iax_station_set_codec_dirs(IaxStation *st, const char *dirs);
 int iax_station_set_vocoder_trust(IaxStation *st, const char *serials);
 
 /**
- * Write the station's current trust list, newline-joined, into `buf`
+ * Write the station's current trust list, newline-joined, one entry per
+ * stick (`SERIAL`, or `SERIAL=AMBE3003` for a `DVstick` 33), into `buf`
  * (NUL-terminated, truncate-safe). Returns the bytes the full list needs
  * (excluding the NUL), or a negative `IAX_ERR_*`. `len == 0` sizes it.
  */
 int iax_station_vocoder_trust(IaxStation *st, char *buf, uintptr_t len);
+
+/**
+ * Choose which AMBE stick astar uses, and record each trusted stick's chip.
+ * `json` is `{"stick":"auto"|"<serial>","chips":{"<serial>":"<prodid>"}}`:
+ * `"auto"` (or an empty string, or no `stick` key) means Automatic; `chips`
+ * is optional and maps a USB serial to the PRODID enrolment reported
+ * (`"AMBE3000R"`). Serials that are not trusted are ignored. Call it after
+ * [`iax_station_set_vocoder_trust`], and again when the user picks a stick.
+ * A live session keeps the stick it already opened.
+ *
+ * Returns [`IAX_OK`], [`IAX_ERR_NULL`] (NULL `st`), [`IAX_ERR_UTF8`],
+ * [`IAX_ERR_INVALID`] (NULL or malformed `json`), or [`IAX_ERR_PANIC`].
+ */
+int iax_station_set_vocoder_choice(IaxStation *st, const char *json);
+
+/**
+ * Write the stick list as JSON into `buf` (NUL-terminated, truncate-safe):
+ * `{"choice":"auto"|"<serial>","notice":null|"…","sticks":[{"serial":"…",
+ * "port":"…"|null,"attached":true,"kind":"dvsi-3000"|"xombe-3000"|…|null,
+ * "label":"…"|null,"supported":true|null,"active":false}, …]}`. One entry per
+ * trusted serial, in trust order, plugged in or not; `active` marks the stick
+ * astar will try first, and `notice` is a sentence to show when the saved
+ * choice could not be honoured. **Enumeration only: no port is opened.**
+ *
+ * Returns the bytes the full JSON needs (excluding the NUL), a negative
+ * `IAX_ERR_*` ([`IAX_ERR_NULL`] for a NULL `st`, [`IAX_ERR_PANIC`]). Pass
+ * `len == 0` to size it.
+ */
+int iax_station_vocoder_sticks(IaxStation *st, char *buf, uintptr_t len);
 
 /**
  * Choose D-Star's vocoder (astar-dstar-perens): `"dongle"` (the default),
@@ -3045,7 +3080,9 @@ int astar_vocals_compiled(void);
 
 /**
  * List the vocoder-class USB serial ports that could be enrolled, as a JSON
- * array `[{"serial":"…","port":"/dev/cu.…"}, …]`, into `buf`
+ * array `[{"serial":"…","port":"/dev/cu.…","product":"…"|null,
+ * "kind":"dvsi"|"xombe"}, …]` (`product` is the USB product string, when the
+ * device reports one; `kind` says who made the stick), into `buf`
  * (NUL-terminated, truncate-safe). **Enumeration only: no port is opened.**
  * Ports with no USB serial number are omitted (they can never be trusted).
  * Includes sticks already trusted; the caller marks those. Empty (`[]`)
@@ -3058,12 +3095,22 @@ int astar_vocoder_list_candidates(char *buf, uintptr_t len);
 
 /**
  * Enrol the stick with USB serial `serial`: open its port, drive DTR/RTS
- * low before writing anything, send RESET + PRODID (bounded), close it, and
- * classify the reply. **The only call that opens a port that is not yet
- * trusted** — make it only from an explicit user action, after the user has
+ * low before writing anything, and ask the chip what it is, then close it
+ * and classify the reply. It asks at 921 600 baud first, with a bare PRODID
+ * question and no reset, because a `DVstick` 33 reads anything sent at a
+ * slower speed as a serial break and goes deaf. Only a `DVstick` 33 that
+ * answered there gets the AMBE-3003 parity handshake (leaving the chip
+ * reset); a xombe stick that answers as a 3003 is recognised and refused, so
+ * it never gets that handshake. Only when nothing answered at 921 600 does
+ * it try the AMBE-3000 rates (RESET + PRODID, bounded). A xombe stick never
+ * opens at 1200 baud: that restarts it into its bootloader.
+ *
+ * **The only call that opens a port that is not yet trusted** — make it only
+ * from an explicit user action, after the user has
  * confirmed the device is not a radio's CAT/PTT cable. It does not modify
  * any trust list: on [`IaxVocoderEnrol::Trusted`] the caller persists the
- * serial and calls [`iax_station_set_vocoder_trust`].
+ * serial (tagged `=AMBE3003` when the PRODID starts `AMBE3003`) and calls
+ * [`iax_station_set_vocoder_trust`].
  *
  * Returns an [`IaxVocoderEnrol`] value (`>= 0`), or [`IAX_ERR_NULL`] (NULL
  * `serial`), [`IAX_ERR_UTF8`], or [`IAX_ERR_PANIC`]. When `buf` is non-NULL

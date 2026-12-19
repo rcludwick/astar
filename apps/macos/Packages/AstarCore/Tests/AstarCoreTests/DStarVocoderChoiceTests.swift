@@ -181,8 +181,8 @@ final class DStarVocoderChoiceTests: XCTestCase {
         // The engine's NO_TRUSTED_VOCODER_DSTAR, word for word.
         XCTAssertEqual(
             VocoderSetupPrompt.dstarNoTrustedVocoderMessage,
-            "No trusted vocoder — add one in Settings → Vocoders, "
-                + "or switch D-Star to the software vocoder there")
+            "No trusted vocoder — add one in Settings → Hardware, "
+                + "or switch D-Star to the software vocoder in Settings → Vocoders")
     }
 
     func testTheShippedBindingHasTheSoftwareVocoder() {

@@ -124,7 +124,7 @@ pub const SOFTWARE_DSTAR_VOCODER_NOT_COMPILED: &str = "The software D-Star vocod
 /// plus the other way to get D-Star going. It starts with the same words, so
 /// a front-end that offers "Open Vocoder Settings…" on that sentence still
 /// does. Never an automatic switch: the operator chooses.
-pub const NO_TRUSTED_VOCODER_DSTAR: &str = "No trusted vocoder — add one in Settings → Vocoders, or switch D-Star to the software vocoder there";
+pub const NO_TRUSTED_VOCODER_DSTAR: &str = "No trusted vocoder — add one in Settings → Hardware, or switch D-Star to the software vocoder in Settings → Vocoders";
 
 #[cfg(test)]
 mod tests {

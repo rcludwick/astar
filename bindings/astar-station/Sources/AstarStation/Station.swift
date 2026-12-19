@@ -1500,20 +1500,70 @@ public struct VocoderCandidate: Codable, Equatable, Sendable, Hashable {
     public let serial: String
     /// The OS port path it enumerates as now, for display.
     public let port: String
+    /// The USB product string when the device reports one (e.g. `xombe`).
+    /// Null or absent when it does not, and absent from older JSON.
+    public let product: String?
+    /// The stick family, `dvsi` or `xombe`. Absent from older JSON.
+    public let kind: String?
 
-    public init(serial: String, port: String) {
+    public init(serial: String, port: String, product: String? = nil, kind: String? = nil) {
         self.serial = serial
         self.port = port
+        self.product = product
+        self.kind = kind
+    }
+}
+
+/// One trusted stick as the engine's stick list reports it. `port`, `kind`,
+/// `label` and `supported` are `nil` when the stick is not plugged in.
+public struct VocoderStickRow: Codable, Equatable, Sendable {
+    public let serial: String
+    public let port: String?
+    public let attached: Bool
+    public let kind: String?
+    public let label: String?
+    public let supported: Bool?
+    /// The stick astar will try first.
+    public let active: Bool
+
+    public init(
+        serial: String, port: String? = nil, attached: Bool, kind: String? = nil,
+        label: String? = nil, supported: Bool? = nil, active: Bool = false
+    ) {
+        self.serial = serial
+        self.port = port
+        self.attached = attached
+        self.kind = kind
+        self.label = label
+        self.supported = supported
+        self.active = active
+    }
+}
+
+/// The engine's stick list: the saved choice, a notice when it could not be
+/// honoured, and one row per trusted stick.
+public struct VocoderStickReport: Codable, Equatable, Sendable {
+    /// `"auto"` or the chosen stick's serial.
+    public let choice: String
+    public let notice: String?
+    public let sticks: [VocoderStickRow]
+
+    public init(choice: String, notice: String? = nil, sticks: [VocoderStickRow] = []) {
+        self.choice = choice
+        self.notice = notice
+        self.sticks = sticks
     }
 }
 
 /// The outcome of ``Station/enrolVocoder(serial:)``. Raw values mirror the
 /// C ABI's `IaxVocoderEnrol` and must not be renumbered.
 public enum VocoderEnrolResult: Int32, Sendable {
-    /// An AMBE-3000 answered: trust it.
+    /// An AMBE-3000, or an AMBE-3003 (DVstick 33), answered: trust it. A
+    /// DVstick 33 goes into the trust list as `SERIAL=AMBE3003` (its PRODID
+    /// starts `AMBE3003`).
     case trusted = 0
-    /// An AMBE-3003 (DVstick 33) answered: recognised, not supported yet.
-    /// Not trusted.
+    /// Another DVSI part answered (e.g. an AMBE4020): recognised, not one
+    /// astar can drive. Not trusted.
     case unsupported = 1
     /// Something answered with another PRODID. Refused.
     case wrongDevice = 2
@@ -2888,15 +2938,43 @@ public final class Station {
     /// What a refused AMBE connect says when nothing is trusted. Also the
     /// tail of the thrown error's ``StationError/detail``.
     public static let noTrustedVocoderMessage =
-        "No trusted vocoder — add one in Settings → Vocoders"
+        "No trusted vocoder — add one in Settings → Hardware"
 
     /// Replace the vocoder trust list: the USB serials of the AMBE sticks
-    /// later D-Star/YSF/NXDN/DMR connects may open. An empty array trusts
-    /// nothing. A live session keeps the stick it already opened. Call after
+    /// later D-Star/YSF/NXDN/DMR connects may open, a DVstick 33's written
+    /// `SERIAL=AMBE3003` so it is driven as three vocoder channels. An empty
+    /// array trusts nothing. A live session keeps the stick it already opened. Call after
     /// a successful ``enrolVocoder(serial:)`` and after a removal.
     public func setVocoderTrust(_ serials: [String]) throws {
         let joined = serials.isEmpty ? nil : serials.joined(separator: "\n")
         try check(withOptionalCString(joined) { iax_station_set_vocoder_trust(handle, $0) })
+    }
+
+    /// Choose which trusted stick astar tries first: `stick` is `"auto"` (or
+    /// empty) for Automatic, or a trusted stick's USB serial. `chips` maps
+    /// serials to the PRODID enrolment reported and is merged over what the
+    /// engine already knows. Call it after ``setVocoderTrust(_:)``, which
+    /// keeps the old choice when handed Automatic: to go back to Automatic,
+    /// call this. A live session keeps the stick it already opened.
+    public func setVocoderChoice(stick: String, chips: [String: String] = [:]) throws {
+        let body: [String: Any] = ["stick": stick, "chips": chips]
+        let data = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        let json = String(decoding: data, as: UTF8.self)
+        try check(json.withCString { iax_station_set_vocoder_choice(handle, $0) })
+    }
+
+    /// The stick list: the saved choice and one row per trusted stick.
+    /// Enumeration only; no port is opened.
+    public func vocoderSticks() throws -> VocoderStickReport {
+        let json = try readJSON { h, buf, len in iax_station_vocoder_sticks(h, buf, len) }
+        guard let data = json.data(using: .utf8) else {
+            throw StationError.from(-26, detail: "stick list was not UTF-8")
+        }
+        do {
+            return try JSONDecoder().decode(VocoderStickReport.self, from: data)
+        } catch {
+            throw StationError.from(-26, detail: "stick list: \(error)")
+        }
     }
 
     /// The station's current vocoder trust list.

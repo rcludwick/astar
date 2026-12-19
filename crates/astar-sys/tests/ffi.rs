@@ -2136,6 +2136,14 @@ fn vocoder_trust_round_trips_and_null_clears() {
     );
     assert_eq!(read_trust(st), "TESTSER1\nTESTSER2");
 
+    // A DVstick 33's tag survives the round trip.
+    let list = CString::new("TESTSER1,TESTSER3=AMBE3003").unwrap();
+    assert_eq!(
+        unsafe { iax_station_set_vocoder_trust(st, list.as_ptr()) },
+        IAX_OK
+    );
+    assert_eq!(read_trust(st), "TESTSER1\nTESTSER3=AMBE3003");
+
     assert_eq!(
         unsafe { iax_station_set_vocoder_trust(st, ptr::null()) },
         IAX_OK
@@ -2186,7 +2194,7 @@ fn connect_dstar_with_no_trusted_vocoder_is_refused_by_name() {
     unsafe { iax_station_last_error(st, buf.as_mut_ptr().cast(), buf.len()) };
     let msg = CStr::from_bytes_until_nul(&buf).unwrap().to_str().unwrap();
     assert!(
-        msg.ends_with("No trusted vocoder — add one in Settings → Vocoders"),
+        msg.ends_with("No trusted vocoder — add one in Settings → Hardware"),
         "the refusal names its reason, got {msg:?}"
     );
     unsafe { iax_station_free(st) };

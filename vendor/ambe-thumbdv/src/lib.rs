@@ -22,8 +22,9 @@ pub use packet::{
 pub use device::{detect_trusted, DeviceError, ThumbDv};
 pub use enrol::{probe_with, ChipClass, ProbeOutcome, PROBE_BAUDS};
 pub use transport::{
-    candidates_from, trusted_ports_from, MockTransport, SerialTransport, Transport, UsbListing,
-    VocoderCandidate, FTDI_VID, FT_X_PID,
+    candidates_from, stick_family, trusted_ports_from, trusted_sticks_from, MockTransport,
+    SerialTransport, StickFamily, Transport, TrustedPort, UsbListing, VocoderCandidate,
+    BOOTLOADER_BAUD, FT232R_PID, FTDI_VID, FT_X_PID, XOMBE_CDC_PID, XOMBE_MANUFACTURER, XOMBE_VID,
 };
 
 /// Test utilities (hex helper for tests).

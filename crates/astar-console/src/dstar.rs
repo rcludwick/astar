@@ -126,7 +126,7 @@
 //! same pass.
 //!
 //! The raw-frame queue is what decouples the vocoder's in-flight bound
-//! ([`AMBE_STREAM_MAX_IN_FLIGHT`], a property of the device) from network
+//! ([`AMBE_STREAM_MAX_IN_FLIGHT`](astar_codec::ambe::AMBE_STREAM_MAX_IN_FLIGHT), a property of the device) from network
 //! arrival jitter (a property of the reflector path, which the device bound
 //! does not model). Without it, a UDP burst delivering 2–3 frames back to
 //! back — the ordinary case jitter buffers exist for — silently discarded
@@ -172,7 +172,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
 use astar_audio::CallAudio;
-use astar_codec::ambe::{AMBE_STREAM_MAX_IN_FLIGHT, AmbeBackend, AmbeStream};
+use astar_codec::ambe::{AmbeBackend, AmbeStream};
 use astar_dstar::tx::general_call_header;
 use astar_dstar::{
     DSVT_MAGIC, DextraFsm, DsvtPacket, FsmAction, LinkState, NULL_AMBE, RfHeader, SYNC_INTERVAL,
@@ -216,7 +216,7 @@ const DRAIN_POLL_INTERVAL: Duration = Duration::from_millis(2);
 /// shutdown isn't observed — they must therefore always terminate, and
 /// quickly. A healthy end-of-stream/end-of-transmission flush is a few tens
 /// of ms (at most [`MAX_PENDING_FRAMES`]/[`MAX_PENDING_TX_FRAMES`] +
-/// [`AMBE_STREAM_MAX_IN_FLIGHT`] frames at the device's ~7.45 ms each,
+/// [`AMBE_STREAM_MAX_IN_FLIGHT`](astar_codec::ambe::AMBE_STREAM_MAX_IN_FLIGHT) frames at the device's ~7.45 ms each,
 /// usually far fewer).
 ///
 /// The bound matters most when the vocoder is NOT healthy: `in_flight()`/
@@ -1396,7 +1396,7 @@ struct RxState<'a> {
 /// in-flight bound so it is always accepted rather than dropped, and
 /// `poll_decoded` is non-blocking by contract.
 fn pump(rx: &mut RxState<'_>) {
-    while rx.ambe.in_flight() < AMBE_STREAM_MAX_IN_FLIGHT {
+    while rx.ambe.in_flight() < rx.ambe.max_in_flight() {
         let Some((frame, seq)) = rx.pending.pop_front() else {
             break;
         };
@@ -1434,7 +1434,7 @@ fn pump(rx: &mut RxState<'_>) {
 fn flush_pipeline(rx: &mut RxState<'_>, forward: bool) {
     let deadline = Instant::now() + FLUSH_DEADLINE;
     loop {
-        while rx.ambe.in_flight() < AMBE_STREAM_MAX_IN_FLIGHT {
+        while rx.ambe.in_flight() < rx.ambe.max_in_flight() {
             let Some((frame, seq)) = rx.pending.pop_front() else {
                 break;
             };
@@ -1534,7 +1534,7 @@ fn drain_tx_mic_frames(ctx: &TxCtx<'_>, tx: &mut TxState) {
 /// while keyed, but defensive) simply drops whatever came back rather than
 /// panicking.
 fn pump_tx(ctx: &mut TxCtx<'_>, tx: &mut TxState) {
-    while ctx.ambe.in_flight_encoded() < AMBE_STREAM_MAX_IN_FLIGHT {
+    while ctx.ambe.in_flight_encoded() < ctx.ambe.max_in_flight() {
         let Some(pcm) = tx.pending_pcm.pop_front() else {
             break;
         };
@@ -1649,7 +1649,7 @@ fn flush_tx_pipeline(
     let deadline = Instant::now() + FLUSH_DEADLINE;
     let mut out = Vec::new();
     loop {
-        while ambe.in_flight_encoded() < AMBE_STREAM_MAX_IN_FLIGHT {
+        while ambe.in_flight_encoded() < ambe.max_in_flight() {
             let Some(pcm) = tx.pending_pcm.pop_front() else {
                 break;
             };

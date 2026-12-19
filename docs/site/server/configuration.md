@@ -415,22 +415,41 @@ one monitor can run at a time.
 
 ## `[vocoder]` — trusted AMBE vocoder sticks
 
-Optional. Lists the AMBE vocoder sticks (DVstick, ThumbDV, DV3000) this node is
+Optional. Lists the AMBE vocoder sticks (DVstick, ThumbDV, DV3000, or a xombe
+stick) this node is
 permitted to open, by **USB serial number**. Absent or empty means the node
 opens no vocoder port and never scans for one.
 
 ```toml
 [vocoder]                          # OPTIONAL. Absent = no vocoder is ever opened.
-trusted_serials = ["TESTSER1"]     # USB serial numbers, exactly as `vocoder list` shows them
+trusted_serials = ["TESTSER1", "TESTSER3=AMBE3003"]  # USB serials, as `vocoder list` shows them
 dstar = "dongle"                   # OPTIONAL. "dongle" (default) or "software"
 ```
 
 | Key | Default | Meaning |
 |---|---|---|
-| `trusted_serials` | `[]` | Exact USB serial numbers of sticks the node may open. Each is 1–64 printable ASCII characters with no spaces or commas. Duplicates are ignored. Read at startup. |
+| `trusted_serials` | `[]` | Exact USB serial numbers of sticks the node may open. Each is 1–64 printable ASCII characters with no spaces or commas. Duplicates are ignored. Read at startup. A DVstick 33 is written `"SERIAL=AMBE3003"`: only a serial tagged that way is driven as a three-channel AMBE-3003, at 921 600 baud. `=` followed by anything else is a startup error. |
 | `dstar` | `"dongle"` | Vocoder backend for D-Star. `"dongle"` uses a trusted stick from `trusted_serials`. `"software"` uses Bruce Perens' software AMBE vocoder, which requires no stick and opens no port. Read at startup. |
 
-A malformed serial or any unknown key in this section is a startup error. There
+### `[hardware]` — which trusted stick to use
+
+Optional. With more than one trusted stick plugged in, this says which one the
+node uses.
+
+```toml
+[hardware]                         # OPTIONAL. Absent = Automatic.
+vocoder_stick = "TESTSER1"         # "auto" (default) or one serial from trusted_serials
+```
+
+`"auto"`, or no `[hardware]` section, is Automatic: a DVstick 30 or ThumbDV
+first, then a xombe 3000, then a DVstick 33, then a xombe 3003 (which the node
+cannot drive yet and skips); sticks of the same kind go by serial, lowest first. A serial names the only stick the
+node tries; if that stick is unplugged or its chip is not supported, the node
+uses Automatic and says why. Write the bare serial, without the `=AMBE3003`
+tag. A serial that is not in `[vocoder] trusted_serials`, or any unknown key
+in `[hardware]`, is a startup error. Read at startup.
+
+A malformed serial or any unknown key in the `[vocoder]` section is a startup error. There
 is no `port`, `scan`, or `any` key, so nothing can widen access beyond the
 explicit serial list.
 
@@ -460,22 +479,39 @@ astar-server vocoder list --config node.toml
 astar-server vocoder add <serial> --config node.toml
 ```
 
-`vocoder list` displays each vocoder-class USB device with its serial, port, and
+`vocoder list` displays each vocoder-class USB device with its serial, kind
+(`dvsi` for a DVstick or ThumbDV, `xombe` for a xombe stick), port, and
 trust status, plus any trusted serial currently unplugged. It opens no ports.
 
 `vocoder add` first asks you to confirm the device is not a radio CAT/PTT cable
 (type `yes`, or pass `--yes` in a script). It opens that port with DTR and RTS
-held low, sends AMBE reset and product-ID requests with a short timeout, and
-closes the port. The serial is written to `node.toml` only if an AMBE-3000
-responds:
+held low and asks for the chip's product ID with a short timeout, in this
+order:
+
+1. at 921 600 baud, the speed a DVstick 33 runs at: two product-ID requests,
+   one with the parity check a 33 expects at power-up and one without, and
+   nothing else;
+2. if a DVstick 33 answered, its full handshake at the same speed: the reset
+   and a "parity off" request sent with a parity check, the product-ID
+   request, and a final reset so the chip is left as it powered up;
+3. only if nothing answered at 921 600, the AMBE-3000 probe: reset and
+   product-ID requests at 460 800 and then 230 400 baud.
+
+The order matters because bytes sent to a DVstick 33 at a slower speed can
+look like a serial break to it, which leaves it deaf until it is unplugged.
+The port is closed after each step. The serial is written to `node.toml` only
+if an AMBE-3000 or an AMBE-3003 responds:
 
 | Reply | Result |
 |---|---|
-| `AMBE3000…` (DVstick 30, ThumbDV-class) | Added to `trusted_serials`. Restart the node to use it. |
-| `AMBE3003…` (DVstick 33) | Recognized but not yet supported; **not** added. |
+| `AMBE3000…` (DVstick 30, ThumbDV-class, or a xombe 3000) | Added to `trusted_serials`. Restart the node to use it. |
+| `AMBE3003…` from a xombe stick (a xombe 3003) | Recognized, but astar does not support it yet, so it is **not** added. |
+| `AMBE3003…` (DVstick 33) | Added to `trusted_serials` as `SERIAL=AMBE3003`, three vocoder channels. Restart the node to use it. |
+| Another DVSI chip (`AMBE4020…`, …) | Recognized, but not one astar can drive, so it is **not** added. |
 | Anything else, or no reply | Refused with reason (may be a radio cable). |
 
-Already-trusted serials are reported without opening the port. Writing uses the
+A xombe stick is never opened at 1200 baud, which would restart it into its
+bootloader. Already-trusted serials are reported without opening the port. Writing uses the
 same path as the settings page, preserving comments and other keys in
 `node.toml`.
 
@@ -485,10 +521,15 @@ because it requires `libudev` on Linux and is omitted from the published
 container image. Without it, `list` finds nothing and `add` responds
 "This build has no hardware vocoder support".
 
-**On the settings page.** The **Vocoders** card (`/settings#vocoder`) lists
-trusted serials and allows removing them or typing a serial manually (with a
+**On the settings page.** The **Hardware** card (`/settings#hardware`) lists
+trusted serials, says for each whether it is plugged in and what kind of stick it
+is, and has a **Stick** picker for `[hardware] vocoder_stick` (Automatic, or one
+trusted stick). It allows removing serials or typing one manually (with a
 confirmation prompt, since the page cannot probe USB ports; prefer
-`vocoder add`). The card also has a **D-Star vocoder** selector for `dstar`;
+`vocoder add`; a DVstick 33 typed by hand must carry its `=AMBE3003` tag,
+because an untagged serial is opened the way a DVstick 30 is, at a speed that
+can leave a 33 deaf until it is unplugged). The **Vocoders** card (`/settings#vocoder`)
+has the **D-Star vocoder** selector for `dstar`;
 selecting Software in a build without it is rejected on save. Changes take
 effect after restart.
 
@@ -685,7 +726,7 @@ Then open `http://localhost:8730/settings`.
 
 **In-place editing.** Saves update `node.toml` in place while preserving
 comments, key order, and unknown keys. Each section has its own card (Identity,
-Listener, Audio & bridge, Announcements, Discord, Linking, M17, Vocoders,
+Listener, Audio & bridge, Announcements, Discord, Linking, M17, Hardware, Vocoders,
 Advanced) with an independent **Save** button. Credentials use write-only
 password inputs beside a `set` / `not set` chip; `GET /settings/state` reports
 presence only and never echoes secret values.

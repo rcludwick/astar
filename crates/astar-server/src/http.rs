@@ -666,6 +666,7 @@ pub fn handle_request_with_headers(
         ("GET", "/settings") => asset("text/html; charset=utf-8", SETTINGS_HTML),
         ("GET", "/settings.js") => asset("application/javascript; charset=utf-8", SETTINGS_JS),
         ("GET", "/settings/state") => settings_state(ctrl),
+        ("GET", "/settings/hardware") => settings_hardware(ctrl),
         ("POST", "/settings") => settings_save(ctrl, body, headers),
         ("POST", "/settings/credential") => settings_credential(ctrl, body, headers),
         ("POST", "/settings/portal/test") => settings_portal_test(ctrl, body, headers),
@@ -961,6 +962,30 @@ fn settings_state(ctrl: &NodeController) -> HttpResponse {
     match store.state(ctrl.secrets(), &state_facts(ctrl)) {
         Ok(v) => HttpResponse::json(200, &v),
         Err(e) => HttpResponse::error_json(500, &e),
+    }
+}
+
+/// `GET /settings/hardware` — the trusted vocoder sticks: each one's kind and
+/// whether it is plugged in, the saved choice, and the notice when the choice
+/// was set aside. Enumeration only: no port is opened. Built from the node's
+/// own `node.toml` trust list, so it shows the file, not the running node.
+fn settings_hardware(ctrl: &NodeController) -> HttpResponse {
+    let Some(store) = ctrl.settings_store() else {
+        return settings_unavailable();
+    };
+    let cfg = match std::fs::read_to_string(store.config_path())
+        .map_err(|e| format!("cannot read config: {e}"))
+        .and_then(|t| crate::config::NodeFileConfig::from_toml_str(&t))
+    {
+        Ok(c) => c,
+        Err(e) => return HttpResponse::error_json(500, &e),
+    };
+    let report = astar_station::vocoder_sticks(&cfg.vocoder_trust());
+    HttpResponse {
+        status: 200,
+        content_type: "application/json",
+        body: astar_station::stick_report_json(&report).into_bytes(),
+        headers: Vec::new(),
     }
 }
 
@@ -2915,6 +2940,24 @@ mod tests {
     ];
 
     #[test]
+    fn settings_hardware_needs_the_admin() {
+        // The route is on the admin router and gated exactly like
+        // /settings/state; the sign-in layer's own 401 for it is pinned in
+        // server.rs (`loopback_login_needs_a_session_for_every_route...`).
+        assert!(crate::access::is_admin_route("GET", "/settings/hardware"));
+        assert_eq!(
+            crate::access::route_class("GET", "/settings/hardware"),
+            crate::access::route_class("GET", "/settings/state"),
+        );
+        // Not a route of the public router.
+        assert!(!crate::access::is_admin_route("POST", "/settings/hardware"));
+        // Without a store (nothing to read) it says so, like state does.
+        let c = test_controller();
+        let r = handle_request(&c, "GET", "/settings/hardware", b"");
+        assert_eq!(r.status, 503, "{r:?}");
+    }
+
+    #[test]
     fn settings_routes_are_503_without_a_store() {
         // A test or embedded controller has no node.toml to edit. Every
         // settings route says so with one sentence, after the guard.
@@ -4867,6 +4910,15 @@ mod tests {
         }
     }
 
+    /// The Vocoders card names the `DVstick` 33 as addable, with its tag and
+    /// its three channels, and no longer says only an AMBE-3000 is trusted.
+    #[test]
+    fn the_vocoders_card_says_a_dvstick_33_is_supported() {
+        assert!(SETTINGS_JS.contains("A DVstick 33 (AMBE-3003) is written SERIAL=AMBE3003"));
+        assert!(SETTINGS_JS.contains("AMBE-3003 (DVstick 33, three channels"));
+        assert!(!SETTINGS_JS.contains("only if an AMBE-3000 answered"));
+    }
+
     /// The pages' half of the CSP bargain. The policy refuses inline script
     /// and style; what it cannot see is a string off the wire — a device
     /// name, an error sentence — handed to a sink that parses HTML. So no
@@ -5164,7 +5216,7 @@ mod tests {
         let js = handle_request(&c, "GET", "/settings.js", b"");
         let js = String::from_utf8(js.body).expect("the script is utf-8");
         for needle in [
-            "const CARD_NAMES = [\"identity\", \"listener\", \"audio\", \"announce\", \"discord\", \"linking\", \"m17\", \"vocoder\", \"public\", \"recording\", \"packet_log\", \"advanced\"];",
+            "const CARD_NAMES = [\"identity\", \"listener\", \"audio\", \"announce\", \"discord\", \"linking\", \"m17\", \"hardware\", \"vocoder\", \"public\", \"recording\", \"packet_log\", \"advanced\"];",
             "  m17: renderCardM17,",
             "  m17: m17Patch,",
             "patch[\"m17.enabled\"] = false;",
@@ -5196,38 +5248,58 @@ mod tests {
     }
 
     #[test]
-    fn the_settings_page_has_a_vocoder_card_that_asks_before_trusting_a_stick() {
+    fn the_settings_page_has_a_hardware_card_that_asks_before_trusting_a_stick() {
         let c = test_controller();
         let page = handle_request(&c, "GET", "/settings", b"");
         assert_eq!(page.status, 200);
         let html = String::from_utf8(page.body).expect("the page is utf-8");
         for needle in [
+            "<section class=\"card\" id=\"card-hardware\" hidden>",
+            "<a id=\"hardware\"></a>",
+            "<div class=\"card-head\"><h2>Hardware</h2></div>",
+            "<div id=\"body-hardware\"></div>",
+            "<button type=\"button\" class=\"btn\" id=\"save-hardware\" disabled>Save</button>",
             "<section class=\"card\" id=\"card-vocoder\" hidden>",
-            "<a id=\"vocoder\"></a>",
             "<div class=\"card-head\"><h2>Vocoders</h2></div>",
             "<div id=\"body-vocoder\"></div>",
-            "<button type=\"button\" class=\"btn\" id=\"save-vocoder\" disabled>Save</button>",
         ] {
             assert!(html.contains(needle), "settings.html must contain {needle}");
         }
         let at = |id: &str| html.find(id).expect("the card is on the page");
         assert!(
-            at("id=\"card-m17\"") < at("id=\"card-vocoder\"")
+            at("id=\"card-m17\"") < at("id=\"card-hardware\"")
+                && at("id=\"card-hardware\"") < at("id=\"card-vocoder\"")
                 && at("id=\"card-vocoder\"") < at("id=\"card-public\""),
-            "the Vocoders card sits between M17 and Public page, in node.toml order"
+            "the Hardware and Vocoders cards sit between M17 and Public page, in that order"
         );
 
         let js = handle_request(&c, "GET", "/settings.js", b"");
         let js = String::from_utf8(js.body).expect("the script is utf-8");
         for needle in [
+            "  hardware: renderCardHardware,",
             "  vocoder: renderCardVocoder,",
             "field(card, \"vocoder.trusted_serials\", {",
+            "field(card, \"hardware.vocoder_stick\", {",
+            "fetch(\"settings/hardware\"",
+            "Automatic uses a DVstick 30 or ThumbDV first, then a xombe stick, then a DVstick 33.",
+            "not plugged in",
             "\"vocoder.trusted_serials\": (patch) =>",
             "Opening a radio's CAT/PTT cable keys its transmitter, and this page cannot check — astar-server vocoder add can. Trust it anyway?",
             "astar-server vocoder add <serial>",
+            "always use a stick",
         ] {
             assert!(js.contains(needle), "settings.js must contain {needle:?}");
         }
+        // The trusted list lives on the Hardware card now, not the Vocoders one.
+        let vocoders_card = js
+            .split("function renderCardVocoder()")
+            .nth(1)
+            .and_then(|r| r.split("\n}\n").next())
+            .expect("the Vocoders card renderer");
+        assert!(
+            !vocoders_card.contains("vocoder.trusted_serials"),
+            "the Vocoders card keeps only vocoder.dstar"
+        );
         // Nothing on the page may widen the list beyond the serials written.
         for absent in ["vocoder.port", "vocoder.scan", "vocoder.any"] {
             assert!(

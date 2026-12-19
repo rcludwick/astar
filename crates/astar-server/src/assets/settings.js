@@ -31,9 +31,12 @@ let etag = null;
 const dirty = new Set();
 // Outstanding POSTs. No render and no poll while one is in flight.
 let inFlight = 0;
+// GET /settings/hardware: { choice, notice, sticks: [{ serial, port, kind,
+// label, supported, attached, active }] }, or null before it arrives.
+let hardware = null;
 
-// The twelve cards in page order. A card is shown when it has a renderer.
-const CARD_NAMES = ["identity", "listener", "audio", "announce", "discord", "linking", "m17", "vocoder", "public", "recording", "packet_log", "advanced"];
+// The thirteen cards in page order. A card is shown when it has a renderer.
+const CARD_NAMES = ["identity", "listener", "audio", "announce", "discord", "linking", "m17", "hardware", "vocoder", "public", "recording", "packet_log", "advanced"];
 
 // ---- small pure helpers ----------------------------------------------------
 
@@ -519,7 +522,20 @@ async function fetchState() {
   if (!body) return;
   state = body;
   etag = body.etag;
+  await getHardware();
   renderAll();
+}
+
+/// The stick list: which trusted sticks are plugged in and of what kind.
+/// Enumeration only on the node: nothing is opened. A failure leaves the
+/// last list (or none) in place; the card then says it cannot tell.
+async function getHardware() {
+  try {
+    const res = await fetch("settings/hardware", { headers: { Accept: "application/json" } });
+    hardware = res.ok ? await res.json() : null;
+  } catch (_e) {
+    hardware = null;
+  }
 }
 
 /// The light refresh: everything that can move under the operator without
@@ -539,6 +555,8 @@ async function refreshLight() {
     return;
   }
   state = body;
+  await getHardware();
+  if (!dirty.has("hardware") && $("card-hardware") && !$("card-hardware").hidden) renderCardHardware();
   renderBadges();
   renderFileBanner();
   renderAuthBanner();
@@ -809,6 +827,7 @@ const CARD_RENDERERS = {
   discord: renderCardDiscord,
   linking: renderCardLinking,
   m17: renderCardM17,
+  hardware: renderCardHardware,
   vocoder: renderCardVocoder,
   public: renderCardPublic,
   recording: renderCardRecording,
@@ -1934,29 +1953,35 @@ function renderCardM17() {
   mount(card, adv, true);
 }
 
-// ---- card: Vocoders ----------------------------------------------------------
+// ---- card: Hardware ------------------------------------------------------------
 //
-// [vocoder] trusted_serials: the only AMBE sticks (DVstick / ThumbDV) the node
-// may open, by USB serial number. A stick and a radio's CAT/PTT cable look
-// the same on USB, so the node never scans; adding a serial asks first, and
-// the safe way to add one is the CLI, which probes it. Serials arrive off the
-// wire and reach the DOM only through createElement and textContent.
+// [vocoder] trusted_serials: the only AMBE sticks (DVstick / ThumbDV, or a
+// xombe stick) the node may open, by USB serial number. A stick and a radio's
+// CAT/PTT cable look the same on USB, so the node never scans; adding a serial
+// asks first, and the safe way to add one is the CLI, which probes it.
+// [hardware] vocoder_stick: which of them to use. Serials, ports and labels
+// arrive off the wire and reach the DOM only through createElement and
+// textContent.
 
 const VOCODER_HINT =
-  "USB serial numbers of the sticks this node may open. Empty: the node opens no vocoder at all. Takes effect at the next start.";
+  "USB serial numbers of the sticks this node may open. A DVstick 33 (AMBE-3003) is written SERIAL=AMBE3003 and runs as three vocoder channels. Empty: the node opens no vocoder at all. Takes effect at the next start.";
 const VOCODER_HOWTO =
-  "To add a stick safely, run astar-server vocoder add <serial> --config <node.toml> on the node: it probes the stick with DTR/RTS held low, and writes the serial here only if an AMBE-3000 answered. astar-server vocoder list shows the candidates without opening anything. A serial typed here is trusted without that check.";
+  "To add a stick safely, run astar-server vocoder add <serial> --config <node.toml> on the node: it probes the stick with DTR/RTS held low, and writes the serial here only if an AMBE-3000 (DVstick 30, ThumbDV) or an AMBE-3003 (DVstick 33, three channels, written SERIAL=AMBE3003) answered. astar-server vocoder list shows the candidates without opening anything. A serial typed here is trusted without that check.";
+const STICK_AUTOMATIC_CAPTION =
+  "Automatic uses a DVstick 30 or ThumbDV first, then a xombe stick, then a DVstick 33.";
 
-// [vocoder] dstar (astar-dstar-perens): D-Star only. System Fusion, NXDN and
-// DMR have no such key, because their AMBE+2 vocoder is still patented.
-const VOCODER_DSTAR_HINT =
-  "Which vocoder D-Star uses. Software needs no stick but only exists in an astar-server built with the dstar-soft-ambe feature; the node refuses to start with it otherwise. System Fusion, NXDN and DMR always use the dongle: their AMBE+2 vocoder is covered by US patent 8,359,197 until 2028-05-20. Takes effect at the next start.";
+/// The bare serial of a trusted_serials entry: SERIAL=AMBE3003 is SERIAL.
+function bareSerial(entry) {
+  const i = String(entry).indexOf("=");
+  return i < 0 ? String(entry) : String(entry).slice(0, i);
+}
 
-function renderCardVocoder() {
-  const card = "vocoder";
+function renderCardHardware() {
+  const card = "hardware";
   if (dirty.has(card)) return;
   clearMounted(card);
 
+  const trusted = (disk("vocoder.trusted_serials") || []).map(bareSerial);
   const main = el("div");
   main.append(
     field(card, "vocoder.trusted_serials", {
@@ -1967,12 +1992,69 @@ function renderCardVocoder() {
       hint: VOCODER_HINT,
     }),
     el("p", "hint", VOCODER_HOWTO),
+  );
+  const options = [{ value: "", label: "Automatic" }];
+  const sticks = (hardware && hardware.sticks) || [];
+  for (const serial of trusted) {
+    const row = sticks.find((r) => r.serial === serial);
+    options.push({ value: serial, label: (row && row.label ? row.label + " · " : "") + serial });
+  }
+  const pick = field(card, "hardware.vocoder_stick", {
+    label: "Stick",
+    kind: "select",
+    options,
+    hint: "Which trusted stick the node uses. Takes effect at the next start.",
+  });
+  // A file saying "auto" (or a stick no longer on the list) has no option
+  // to match: show Automatic rather than a blank picker.
+  const select = pick.querySelector("select");
+  if (select && !options.some((o) => o.value === select.value)) {
+    select.value = "";
+    select.dataset.baseline = JSON.stringify(valueOf(select));
+  }
+  main.append(pick);
+  if (!select || select.value === "") {
+    pick.querySelector(".field-control").append(el("p", "hint", STICK_AUTOMATIC_CAPTION));
+  }
+  if (hardware && hardware.notice) {
+    const note = el("p", "hint", hardware.notice);
+    note.setAttribute("role", "status");
+    pick.querySelector(".field-control").append(note);
+  }
+  // Each trusted stick: its kind, and whether it is plugged in.
+  const list = el("ul", "hint");
+  for (const serial of trusted) {
+    const row = sticks.find((r) => r.serial === serial);
+    let text = serial + ": ";
+    if (!hardware) text += "cannot tell";
+    else if (row && row.attached) text += (row.label || row.kind || "stick") + ", attached";
+    else text += "not plugged in";
+    list.append(el("li", null, text));
+  }
+  if (trusted.length) main.append(list);
+  mount(card, main, false);
+}
+
+// ---- card: Vocoders ----------------------------------------------------------
+//
+// [vocoder] dstar (astar-dstar-perens): D-Star only. System Fusion, NXDN and
+// DMR have no such key, because their AMBE+2 vocoder is still patented.
+const VOCODER_DSTAR_HINT =
+  "Which vocoder D-Star uses. Software needs no stick but only exists in an astar-server built with the dstar-soft-ambe feature; the node refuses to start with it otherwise. System Fusion, NXDN and DMR always use a stick: their AMBE+2 vocoder is covered by US patent 8,359,197 until 2028-05-20. Takes effect at the next start.";
+
+function renderCardVocoder() {
+  const card = "vocoder";
+  if (dirty.has(card)) return;
+  clearMounted(card);
+
+  const main = el("div");
+  main.append(
     field(card, "vocoder.dstar", {
       label: "D-Star vocoder",
       kind: "select",
       options: [
-        { value: "", label: "default (dongle)" },
-        { value: "dongle", label: "Dongle" },
+        { value: "", label: "default (stick)" },
+        { value: "dongle", label: "Stick" },
         { value: "software", label: "Software (Bruce Perens' implementation)" },
       ],
       hint: VOCODER_DSTAR_HINT,

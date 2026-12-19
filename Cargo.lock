@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "astar-asl3"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-http",
  "serde_json",
@@ -334,7 +334,7 @@ dependencies = [
 
 [[package]]
 name = "astar-audio"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -353,7 +353,7 @@ dependencies = [
 
 [[package]]
 name = "astar-ble-ptt"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "proptest",
  "serde_json",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "astar-cli"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-asl3",
  "astar-audio",
@@ -378,7 +378,7 @@ dependencies = [
 
 [[package]]
 name = "astar-codec"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "ambe-thumbdv",
  "astar-dmr",
@@ -390,6 +390,7 @@ dependencies = [
  "libloading 0.9.1",
  "oxideav-core",
  "oxideav-gsm",
+ "serialport",
  "sha2 0.11.3",
  "thiserror 2.0.21",
  "tracing",
@@ -398,7 +399,7 @@ dependencies = [
 
 [[package]]
 name = "astar-conformance"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-iax-core",
  "pcap-parser",
@@ -409,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "astar-console"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-asl3",
  "astar-audio",
@@ -438,7 +439,7 @@ dependencies = [
 
 [[package]]
 name = "astar-discord"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-audio",
  "astar-iax",
@@ -452,18 +453,18 @@ dependencies = [
 
 [[package]]
 name = "astar-dmr"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "sha2 0.11.3",
 ]
 
 [[package]]
 name = "astar-dstar"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 
 [[package]]
 name = "astar-echolink"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-codec",
  "miniz_oxide 0.9.1",
@@ -473,7 +474,7 @@ dependencies = [
 
 [[package]]
 name = "astar-gui"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-station",
  "directories",
@@ -488,7 +489,7 @@ dependencies = [
 
 [[package]]
 name = "astar-http"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "proptest",
  "rcgen",
@@ -500,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "astar-iax"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -523,7 +524,7 @@ dependencies = [
 
 [[package]]
 name = "astar-iax-core"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "bitflags 2.13.2",
  "bytes",
@@ -539,7 +540,7 @@ dependencies = [
 
 [[package]]
 name = "astar-inspect"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-asl3",
  "astar-audio",
@@ -556,14 +557,14 @@ dependencies = [
 
 [[package]]
 name = "astar-m17"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "rand 0.10.5",
 ]
 
 [[package]]
 name = "astar-netarchive"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-http",
  "astar-netarchive",
@@ -578,7 +579,7 @@ dependencies = [
 
 [[package]]
 name = "astar-netrec"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -610,7 +611,7 @@ dependencies = [
 
 [[package]]
 name = "astar-netvideo"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "ab_glyph",
  "astar-netarchive",
@@ -634,7 +635,7 @@ dependencies = [
 
 [[package]]
 name = "astar-nodebench"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -655,15 +656,15 @@ dependencies = [
 
 [[package]]
 name = "astar-nxdn"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 
 [[package]]
 name = "astar-p25"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 
 [[package]]
 name = "astar-ptt"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "nusb",
  "serialport",
@@ -671,7 +672,7 @@ dependencies = [
 
 [[package]]
 name = "astar-record"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "claxon",
  "flacenc",
@@ -686,7 +687,7 @@ dependencies = [
 
 [[package]]
 name = "astar-secrets"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "tempfile",
  "toml_edit",
@@ -694,7 +695,7 @@ dependencies = [
 
 [[package]]
 name = "astar-serial-sys"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-ptt",
  "futures-lite",
@@ -703,7 +704,7 @@ dependencies = [
 
 [[package]]
 name = "astar-server"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -750,7 +751,7 @@ dependencies = [
 
 [[package]]
 name = "astar-sstv"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-record",
  "claxon",
@@ -764,7 +765,7 @@ dependencies = [
 
 [[package]]
 name = "astar-station"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-asl3",
  "astar-audio",
@@ -792,7 +793,7 @@ dependencies = [
 
 [[package]]
 name = "astar-sys"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "astar-audio",
  "astar-ble-ptt",
@@ -810,7 +811,7 @@ dependencies = [
 
 [[package]]
 name = "astar-wireguard"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 dependencies = [
  "base64 0.23.1",
  "boringtun",
@@ -820,7 +821,7 @@ dependencies = [
 
 [[package]]
 name = "astar-ysf"
-version = "0.1.31-beta"
+version = "0.1.32-beta"
 
 [[package]]
 name = "async-broadcast"

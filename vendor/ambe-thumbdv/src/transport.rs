@@ -178,6 +178,14 @@ impl SerialTransport {
     /// # Errors
     /// Returns an `io::Error` if the port cannot be opened or configured.
     pub fn open(path: &str, baud: u32) -> io::Result<Self> {
+        // Opening a xombe stick at 1200 baud reboots it into its bootloader.
+        // Refuse before anything touches the port.
+        if baud == BOOTLOADER_BAUD {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "1200 baud reboots a xombe stick into its bootloader; refused",
+            ));
+        }
         let port = serialport::new(path, baud)
             .data_bits(serialport::DataBits::Eight)
             .parity(serialport::Parity::None)
@@ -193,7 +201,7 @@ impl SerialTransport {
         Ok(transport)
     }
 
-    /// Every FT-X-class port present, by USB serial number and path, for
+    /// Every vocoder-class port present (FT-X DVsticks and ThumbDVs, xombe sticks), by USB serial number and path, for
     /// the enrolment picker. **Enumeration only: nothing is opened.**
     ///
     /// Ports without a USB serial number are left out, because they can
@@ -202,7 +210,7 @@ impl SerialTransport {
         candidates_from(&enumerate())
     }
 
-    /// The port paths of attached FT-X-class devices whose USB serial number
+    /// The port paths of attached vocoder-class devices whose USB serial number
     /// is in `trusted`. **Enumeration only: nothing is opened.**
     ///
     /// This is the only list any opener outside enrolment may walk. An empty
@@ -213,6 +221,17 @@ impl SerialTransport {
         }
         trusted_ports_from(&enumerate(), trusted)
     }
+
+    /// Like [`candidate_ports_trusted`](Self::candidate_ports_trusted), but
+    /// each port carries its serial number and stick family.
+    /// **Enumeration only: nothing is opened.** An empty `trusted` yields an
+    /// empty list.
+    pub fn trusted_sticks(trusted: &[String]) -> Vec<TrustedPort> {
+        if trusted.iter().all(|t| t.trim().is_empty()) {
+            return Vec::new();
+        }
+        trusted_sticks_from(&enumerate(), trusted)
+    }
 }
 
 /// FTDI's USB vendor id.
@@ -220,6 +239,36 @@ pub const FTDI_VID: u16 = 0x0403;
 /// The FT-X family (FT230X / FT231X) product id: DVsticks, ThumbDVs, and a
 /// great many CAT/PTT cables. USB identity alone cannot tell them apart.
 pub const FT_X_PID: u16 = 0x6015;
+/// The Raspberry Pi USB vendor id a xombe stick enumerates under.
+pub const XOMBE_VID: u16 = 0x2E8A;
+/// The product id of the xombe stick's CDC-serial build.
+pub const XOMBE_CDC_PID: u16 = 0x0009;
+/// The FT232R product id the xombe stick's FTDI-emulating builds use.
+pub const FT232R_PID: u16 = 0x6001;
+/// The USB manufacturer string every xombe stick build reports.
+pub const XOMBE_MANUFACTURER: &str = "x0rro";
+/// Opening a xombe stick at this baud reboots it into its bootloader, so
+/// [`SerialTransport::open`] refuses it.
+pub const BOOTLOADER_BAUD: u32 = 1200;
+
+/// Which kind of vocoder stick a USB identity names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StickFamily {
+    /// A DVSI DVstick or ThumbDV (FT-X, or a product naming ThumbDV).
+    Dvsi,
+    /// A xombe stick (Pico 2 running AMBE-3000R emulation firmware).
+    Xombe,
+}
+
+impl StickFamily {
+    /// A stable lower-case name: `"dvsi"` or `"xombe"`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            StickFamily::Dvsi => "dvsi",
+            StickFamily::Xombe => "xombe",
+        }
+    }
+}
 
 /// One USB serial port as enumeration reports it. A plain mirror of the
 /// fields of `serialport::UsbPortInfo` this crate reads, so the trust policy
@@ -236,9 +285,22 @@ pub struct UsbListing {
     pub serial_number: Option<String>,
     /// USB product string, when the device reports one.
     pub product: Option<String>,
+    /// USB manufacturer string, when the device reports one.
+    pub manufacturer: Option<String>,
 }
 
-/// An FT-X-class port offered for enrolment. Never opened by listing.
+/// A trusted, attached vocoder port with the identity it was matched on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrustedPort {
+    /// The OS path it enumerates as right now.
+    pub path: String,
+    /// Its USB serial number.
+    pub serial: String,
+    /// Which kind of stick it is.
+    pub family: StickFamily,
+}
+
+/// A vocoder-class port offered for enrolment. Never opened by listing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VocoderCandidate {
     /// USB serial number: the identity trust is recorded against.
@@ -247,6 +309,8 @@ pub struct VocoderCandidate {
     pub port: String,
     /// USB product string, for display.
     pub product: Option<String>,
+    /// Which kind of stick it is.
+    pub family: StickFamily,
 }
 
 fn enumerate() -> Vec<UsbListing> {
@@ -262,16 +326,51 @@ fn enumerate() -> Vec<UsbListing> {
                 pid: usb.pid,
                 serial_number: usb.serial_number,
                 product: usb.product,
+                manufacturer: usb.manufacturer,
             }),
             _ => None,
         })
         .collect()
 }
 
-/// FT-X VID/PID, or a product string naming a ThumbDV.
-fn is_vocoder_class(l: &UsbListing) -> bool {
-    (l.vid == FTDI_VID && l.pid == FT_X_PID)
+/// Product strings compare trimmed, lower-case, with `_` read as `-`:
+/// macOS reports the xombe product as `xombe_stick`, the firmware says
+/// `xombe-stick`.
+fn normalised_product(l: &UsbListing) -> Option<String> {
+    l.product
+        .as_deref()
+        .map(|p| p.trim().to_ascii_lowercase().replace('_', "-"))
+}
+
+/// What a USB identity says the device is, or `None` for anything that is
+/// not a vocoder stick.
+///
+/// A DVSI stick is the FT-X VID/PID, or a product string naming a ThumbDV.
+/// A xombe stick needs the manufacturer `x0rro` and either the Pico CDC
+/// identity with product `xombe-stick`, or the FT232R identity with product
+/// `USB-3000` / `USB-3003`. An FT232R cable alone is not a vocoder.
+pub fn stick_family(l: &UsbListing) -> Option<StickFamily> {
+    let from_x0rro = l
+        .manufacturer
+        .as_deref()
+        .is_some_and(|m| m.trim().eq_ignore_ascii_case(XOMBE_MANUFACTURER));
+    if from_x0rro {
+        let product = normalised_product(l);
+        let product = product.as_deref();
+        let cdc = l.vid == XOMBE_VID && l.pid == XOMBE_CDC_PID && product == Some("xombe-stick");
+        let ftdi = l.vid == FTDI_VID
+            && l.pid == FT232R_PID
+            && matches!(product, Some("usb-3000" | "usb-3003"));
+        if cdc || ftdi {
+            return Some(StickFamily::Xombe);
+        }
+    }
+    if (l.vid == FTDI_VID && l.pid == FT_X_PID)
         || l.product.as_deref().is_some_and(|p| p.contains("ThumbDV"))
+    {
+        return Some(StickFamily::Dvsi);
+    }
+    None
 }
 
 fn usable_serial(l: &UsbListing) -> Option<&str> {
@@ -287,13 +386,31 @@ fn usable_serial(l: &UsbListing) -> Option<&str> {
 /// A port with no serial number never matches, and neither does a trusted
 /// serial on a device of another USB class.
 pub fn trusted_ports_from(ports: &[UsbListing], trusted: &[String]) -> Vec<String> {
-    let paths: Vec<String> = ports
+    trusted_sticks_from(ports, trusted)
+        .into_iter()
+        .map(|t| t.path)
+        .collect()
+}
+
+/// [`trusted_ports_from`], keeping each port's serial and stick family.
+pub fn trusted_sticks_from(ports: &[UsbListing], trusted: &[String]) -> Vec<TrustedPort> {
+    let keep = dedup_paths(ports.iter().map(|l| l.port_name.clone()).collect());
+    ports
         .iter()
-        .filter(|l| is_vocoder_class(l))
-        .filter(|l| usable_serial(l).is_some_and(|s| trusted.iter().any(|t| t.trim() == s)))
-        .map(|l| l.port_name.clone())
-        .collect();
-    dedup_paths(paths)
+        .filter(|l| keep.contains(&l.port_name))
+        .filter_map(|l| {
+            let family = stick_family(l)?;
+            let serial = usable_serial(l)?;
+            trusted
+                .iter()
+                .any(|t| t.trim() == serial)
+                .then(|| TrustedPort {
+                    path: l.port_name.clone(),
+                    serial: serial.to_string(),
+                    family,
+                })
+        })
+        .collect()
 }
 
 /// Every vocoder-class port with a serial number, one entry per port after
@@ -302,12 +419,14 @@ pub fn candidates_from(ports: &[UsbListing]) -> Vec<VocoderCandidate> {
     let keep = dedup_paths(ports.iter().map(|l| l.port_name.clone()).collect());
     ports
         .iter()
-        .filter(|l| is_vocoder_class(l) && keep.contains(&l.port_name))
+        .filter(|l| keep.contains(&l.port_name))
         .filter_map(|l| {
+            let family = stick_family(l)?;
             usable_serial(l).map(|s| VocoderCandidate {
                 serial: s.to_string(),
                 port: l.port_name.clone(),
                 product: l.product.clone(),
+                family,
             })
         })
         .collect()
@@ -453,6 +572,25 @@ mod tests {
             pid: FT_X_PID,
             serial_number: serial.map(str::to_string),
             product: Some(product.to_string()),
+            manufacturer: None,
+        }
+    }
+
+    fn listing(
+        port: &str,
+        vid: u16,
+        pid: u16,
+        manufacturer: Option<&str>,
+        product: Option<&str>,
+        serial: Option<&str>,
+    ) -> UsbListing {
+        UsbListing {
+            port_name: port.to_string(),
+            vid,
+            pid,
+            serial_number: serial.map(str::to_string),
+            product: product.map(str::to_string),
+            manufacturer: manufacturer.map(str::to_string),
         }
     }
 
@@ -527,6 +665,7 @@ mod tests {
             pid: 0x55d3,
             serial_number: Some("TESTSER1".to_string()),
             product: Some("USB Single Serial".to_string()),
+            manufacturer: None,
         }];
         assert!(trusted_ports_from(&ports, &trust(&["TESTSER1"])).is_empty());
     }
@@ -552,6 +691,7 @@ mod tests {
                 pid: 0x55d3,
                 serial_number: Some("RADIO".to_string()),
                 product: None,
+                manufacturer: None,
             },
             ftx(
                 "/dev/cu.usbserial-CATCABLE",
@@ -567,11 +707,13 @@ mod tests {
                     serial: "TESTSER1".into(),
                     port: "/dev/cu.usbserial-TESTSER1".into(),
                     product: Some("FT230X Basic UART".into()),
+                    family: StickFamily::Dvsi,
                 },
                 VocoderCandidate {
                     serial: "CATCABLE".into(),
                     port: "/dev/cu.usbserial-CATCABLE".into(),
                     product: Some("FT231X USB UART".into()),
+                    family: StickFamily::Dvsi,
                 },
             ],
             "every FT-X port is listed for enrolment, the WCH radio interface is not"
@@ -600,6 +742,151 @@ mod tests {
         let c = candidates_from(&ports);
         assert_eq!(c.len(), 1);
         assert_eq!(c[0].port, "/dev/cu.usbserial-TESTSER1");
+    }
+
+    const CDC: &str = "/dev/cu.usbmodem-XOMBE";
+
+    fn xombe_cdc(product: &str) -> UsbListing {
+        listing(
+            CDC,
+            XOMBE_VID,
+            XOMBE_CDC_PID,
+            Some("x0rro"),
+            Some(product),
+            Some("XOMBE1"),
+        )
+    }
+
+    #[test]
+    fn a_xombe_cdc_stick_is_a_xombe_with_either_product_spelling() {
+        assert_eq!(
+            stick_family(&xombe_cdc("xombe-stick")),
+            Some(StickFamily::Xombe)
+        );
+        assert_eq!(
+            stick_family(&xombe_cdc("xombe_stick")),
+            Some(StickFamily::Xombe)
+        );
+        let mut l = xombe_cdc("xombe-stick");
+        l.manufacturer = Some("X0RRO ".into());
+        assert_eq!(stick_family(&l), Some(StickFamily::Xombe));
+    }
+
+    #[test]
+    fn a_stock_pico_serial_port_is_not_a_vocoder() {
+        let mut l = xombe_cdc("Pico");
+        l.manufacturer = Some("Raspberry Pi".into());
+        assert_eq!(stick_family(&l), None);
+        assert_eq!(stick_family(&xombe_cdc("something-else")), None);
+        let mut l = xombe_cdc("xombe-stick");
+        l.manufacturer = None;
+        assert_eq!(stick_family(&l), None);
+    }
+
+    #[test]
+    fn a_xombe_ftdi_build_is_a_xombe() {
+        for product in ["USB-3000", "USB_3003"] {
+            let l = listing(
+                "/dev/cu.usbserial-X",
+                FTDI_VID,
+                FT232R_PID,
+                Some("x0rro"),
+                Some(product),
+                Some("XOMBE2"),
+            );
+            assert_eq!(stick_family(&l), Some(StickFamily::Xombe), "{product}");
+        }
+    }
+
+    #[test]
+    fn an_ft232r_cable_named_usb_3000_without_x0rro_is_not_a_vocoder() {
+        let l = listing(
+            "/dev/cu.usbserial-C",
+            FTDI_VID,
+            FT232R_PID,
+            Some("FTDI"),
+            Some("USB-3000"),
+            Some("C"),
+        );
+        assert_eq!(stick_family(&l), None);
+        let l = listing(
+            "/dev/cu.usbserial-C",
+            FTDI_VID,
+            FT232R_PID,
+            Some("x0rro"),
+            Some("FT232R USB UART"),
+            Some("C"),
+        );
+        assert_eq!(stick_family(&l), None);
+    }
+
+    #[test]
+    fn dvsticks_are_still_dvsi() {
+        let l = listing(
+            "/dev/cu.usbserial-D",
+            FTDI_VID,
+            FT_X_PID,
+            Some("FTDI"),
+            Some("FT230X Basic UART"),
+            Some("D"),
+        );
+        assert_eq!(stick_family(&l), Some(StickFamily::Dvsi));
+        let l = listing("/dev/cu.x", 0x1234, 0x5678, None, Some("ThumbDV 3.0"), None);
+        assert_eq!(stick_family(&l), Some(StickFamily::Dvsi));
+    }
+
+    #[test]
+    fn trusted_sticks_carry_their_family() {
+        let mut other = xombe_cdc("xombe-stick");
+        other.port_name = "/dev/cu.usbmodem-OTHER".into();
+        other.serial_number = Some("XOMBE9".into());
+        let ports = [
+            ftx(
+                "/dev/cu.usbserial-TESTSER1",
+                Some("TESTSER1"),
+                "FT230X Basic UART",
+            ),
+            xombe_cdc("xombe-stick"),
+            other,
+        ];
+        assert_eq!(
+            trusted_sticks_from(&ports, &trust(&["TESTSER1", "XOMBE1"])),
+            vec![
+                TrustedPort {
+                    path: "/dev/cu.usbserial-TESTSER1".into(),
+                    serial: "TESTSER1".into(),
+                    family: StickFamily::Dvsi,
+                },
+                TrustedPort {
+                    path: CDC.into(),
+                    serial: "XOMBE1".into(),
+                    family: StickFamily::Xombe,
+                },
+            ]
+        );
+        assert!(SerialTransport::trusted_sticks(&[]).is_empty());
+    }
+
+    #[test]
+    fn candidates_list_a_xombe_with_its_family() {
+        let got = candidates_from(&[xombe_cdc("xombe-stick")]);
+        assert_eq!(
+            got,
+            vec![VocoderCandidate {
+                serial: "XOMBE1".into(),
+                port: CDC.into(),
+                product: Some("xombe-stick".into()),
+                family: StickFamily::Xombe,
+            }]
+        );
+    }
+
+    #[test]
+    fn open_refuses_the_bootloader_baud() {
+        let err = SerialTransport::open("/dev/cu.this-port-does-not-exist", BOOTLOADER_BAUD)
+            .err()
+            .expect("1200 baud must be refused");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
     }
 
     #[test]

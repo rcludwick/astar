@@ -19,8 +19,8 @@ astar is a digital-voice softclient for **AllStarLink**, **EchoLink**, and
 repeater, handling audio, push-to-talk, DTMF, and level metering.
 
 The macOS app also supports **D-Star** (DExtra to XLX/XRF reflectors) and
-**System Fusion** (YSF reflectors). System Fusion requires an AMBE-3000 USB
-vocoder dongle (**DVMEGA DVstick 30** or **ThumbDV / DV3000**). D-Star uses the
+**System Fusion** (YSF reflectors). System Fusion requires a USB AMBE vocoder
+dongle (**DVMEGA DVstick 30**, **DVMEGA DVstick 33** or **ThumbDV / DV3000**). D-Star uses the
 dongle by default, or its built-in software vocoder with no extra hardware.
 
 Protocol, codec, and audio logic live in a shared Rust engine, with native
@@ -134,7 +134,7 @@ keys astar, with its mic and speaker used as a standard Bluetooth headset. See
 [Bluetooth PTT button](macos/bluetooth-ptt.md).
 
 System Fusion, NXDN, and DMR require a hardware vocoder dongle (**DVMEGA
-DVstick 30** or **ThumbDV / DV3000**) because AMBE+2 remains under patent with
+DVstick 30**, **DVMEGA DVstick 33** or **ThumbDV / DV3000**) because AMBE+2 remains under patent with
 no freely licensable software implementation. D-Star uses the older AMBE codec
 (expired patent) and runs on either the dongle or the built-in software
 vocoder. See [Vocoders](macos/vocoders.md).

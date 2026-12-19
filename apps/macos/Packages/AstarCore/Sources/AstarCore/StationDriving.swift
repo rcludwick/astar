@@ -107,6 +107,15 @@ public protocol StationDriving {
     /// `Station.setVocoderTrust(_:)` 1:1.
     func setVocoderTrust(_ serials: [String]) throws
 
+    /// Choose which trusted stick is tried first: `"auto"` or a serial, with
+    /// the PRODID of each trusted stick. Mirrors
+    /// `Station.setVocoderChoice(stick:chips:)` 1:1.
+    func setVocoderChoice(stick: String, chips: [String: String]) throws
+
+    /// The stick list: the saved choice and one row per trusted stick.
+    /// Mirrors `Station.vocoderSticks()` 1:1.
+    func vocoderSticks() throws -> VocoderStickReport
+
     /// Choose D-Star's vocoder: the dongle (the default) or the software
     /// vocoder. D-Star only. Mirrors `Station.setDStarVocoder(_:)` 1:1.
     func setDStarVocoder(_ vocoder: DStarVocoder) throws

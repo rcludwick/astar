@@ -267,6 +267,11 @@ public struct NullStation: StationDriving {
     public func echolinkRefreshList() throws -> Bool { throw NullStationError.noEngine }
     public func setCodecDirs(_ dirs: [String]) throws {}
     public func setVocoderTrust(_ serials: [String]) throws {}
+    public func setVocoderChoice(stick: String, chips: [String: String]) throws {}
+    /// No engine, so no sticks: Automatic and an empty list.
+    public func vocoderSticks() throws -> VocoderStickReport {
+        VocoderStickReport(choice: "auto", notice: nil, sticks: [])
+    }
     public func listInputs() throws -> [String] { [] }
     public func listOutputs() throws -> [String] { [] }
     public func setDevices(input: String?, output: String?) throws {}
@@ -334,7 +339,7 @@ extension CallSession {
     ) {
         let config = stationConfig(
             credentials: credentials, audio: audio,
-            vocoderSerials: vocoderTrust.load().map(\.serial),
+            vocoderSerials: vocoderTrust.load().map(\.trustEntry),
             appClientId: AppAuthClientID.load(), portalAuth: AllStarSignIn.load())
         if let station = try? Station(config: config) {
             return (station, credentials != nil)

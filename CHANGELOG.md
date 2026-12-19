@@ -13,6 +13,39 @@ pre-release to the patch number, which sorts wrongly: `0.1.10beta` is newer
 than `0.1.9beta` and a string comparison says the opposite. Shipped versions
 are left as they were spelled.
 
+## 0.1.32-beta — 2026-12-18
+
+Two more vocoder sticks: the DVstick 33, and the xombe stick. A new Settings →
+Hardware section lists the sticks astar has found and lets you choose which
+one it uses.
+
+### Added
+
+- **DVstick 33 (AMBE-3003) support.** A DVstick 33 is now trusted like a
+  DVstick 30, and each of its three channels can serve a call. Settings →
+  Vocoders shows the stick and its channels, and astar-server enrols it with
+  `vocoder add` the same way.
+- **xombe stick support.** A xombe stick (a Raspberry Pi Pico 2 running the
+  xombe-stick firmware, which you supply) works in every mode a DVstick 30
+  does: D-Star, DMR, System Fusion and NXDN. astar recognises it by its USB
+  identity and never opens it at 1200 baud, the speed that would reboot it
+  into its bootloader. astar does not ship or download the firmware.
+- **Settings → Hardware chooses the stick.** The section lists every stick
+  that has been added, with its kind, and a picker. **Automatic** (the
+  default) tries a DVstick 30 first, then a xombe stick, then a DVstick 33,
+  then a xombe 3003 build. If the stick you chose is unplugged, astar uses
+  Automatic and says so in that section, and goes back to your stick when it
+  returns. The choice belongs to this Mac and is not exported with a config.
+  astar-server has the same choice as `[hardware] vocoder_stick` in
+  `node.toml`. See [Hardware](https://rcludwick.github.io/astar/macos/hardware/).
+
+### Fixed
+
+- A DVstick 33 no longer misses its first command: enrolment now asks at
+  921 600 baud first.
+- A vocoder channel that is handed to a new call throws away replies still
+  owed to its last one, so the new call never hears a fragment of the old.
+
 ## 0.1.31-beta — 2026-12-17
 
 A setup wizard for a first launch, a test card for Send Picture, and Robot 36

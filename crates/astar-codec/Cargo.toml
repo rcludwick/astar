@@ -26,7 +26,7 @@ astar-ysf = { path = "../astar-ysf" }
 # `nxdn.rs` — two 49-bit AMBE+2 frames per 14-byte block, at bit offsets 0
 # and 49 — was read out of other people's implementations, so it is exactly
 # the code that must be under test on every `just ci` run.
-astar-nxdn = { path = "../astar-nxdn", version = "0.1.31-beta" }
+astar-nxdn = { path = "../astar-nxdn", version = "0.1.32-beta" }
 # DMR protocol primitives. Same reasoning as `astar-ysf` and `astar-nxdn`
 # above: pure protocol, no licensing question, and deliberately NOT behind a
 # feature. `dmr.rs`'s rate word and 72-bit frame layout were read out of
@@ -34,13 +34,20 @@ astar-nxdn = { path = "../astar-nxdn", version = "0.1.31-beta" }
 # AMBE-3000 answers a wrongly-configured link with confident noise rather
 # than an error — so that byte layout must be under test on every `just ci`
 # run, not behind a flag nobody turns on.
-astar-dmr = { path = "../astar-dmr", version = "0.1.31-beta" }
+astar-dmr = { path = "../astar-dmr", version = "0.1.32-beta" }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 codec2 = { workspace = true, optional = true }
 libloading = { workspace = true, optional = true }
 # Vendored MIT/Apache-2.0 ThumbDV driver — see vendor/ambe-thumbdv/VENDORED.md.
 ambe-thumbdv = { path = "../../vendor/ambe-thumbdv", optional = true }
+# The AMBE-3003's own port (`ambe3003::Serial3003`): 921 600 baud, opened with
+# no flow control and switched to RTS/CTS only after the chip has answered as
+# an AMBE-3003. The vendored driver's `SerialTransport` cannot change its flow
+# control after open, and the 3003 support is AGPL code that stays out of the
+# MIT/Apache vendor crate, so this crate opens that port itself. Same crate
+# and major version the vendored driver already pulls in.
+serialport = { version = "4", optional = true }
 # Vendored LGPL-3.0-or-later D-Star AMBE vocoder (Bruce Perens) — see
 # vendor/ham-digital-modes-ambe/VENDORED.md and LICENSE-EXCEPTIONS.md §9.
 ham-digital-modes-ambe = { workspace = true, optional = true }
@@ -80,7 +87,8 @@ codec2-runtime = ["dep:libloading"]
 # AMBE vocoder backend (iax-a9d4): the ThumbDV dongle. OFF by default, like
 # codec2-*: a plain `cargo build` must never pull the vocoder driver. Verify
 # with `cargo tree -p astar-codec` (no ambe-thumbdv) vs `--features ambe-hw`.
-ambe-hw = ["dep:ambe-thumbdv"]
+# `serialport` is the AMBE-3003's own port (`ambe3003::Serial3003`).
+ambe-hw = ["dep:ambe-thumbdv", "dep:serialport"]
 # LICENSING + PATENTS: a software vocoder for D-STAR ONLY (astar-dstar-perens),
 # Bruce Perens' AMBE 3600x2400, LGPL-3.0-or-later. Every shipped build turns it
 # on by name (Rob, 2026-11-01: the macOS app via build-xcframework.sh, and
@@ -122,3 +130,6 @@ vocals = ["dep:vocals"]
 [dev-dependencies]
 # `tests/gsm_etsi.rs` checks the ETSI vectors against ETSI-SHA256SUMS.
 sha2 = { workspace = true }
+# `tests/xombe_stick_hw.rs` finds the xombe stick by its full USB identity.
+# Same major as vendor/ambe-thumbdv, so the lockfile gains no new version.
+serialport = "4"

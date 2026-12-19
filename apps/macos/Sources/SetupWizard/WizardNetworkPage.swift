@@ -167,7 +167,7 @@
                     WizardChoiceRow(
                         title: "A dongle",
                         detail: model.facts.trustedDongles.isEmpty
-                            ? "A DVstick 30 or ThumbDV. You add it on the next page."
+                            ? "A DVstick 30, DVstick 33 or ThumbDV. You add it on the next page."
                             : "Uses the dongle you added.",
                         isSelected: model.dstarDraft == .dongle, isEnabled: true
                     ) { model.dstarDraft = .dongle }

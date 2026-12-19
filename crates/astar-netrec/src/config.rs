@@ -79,7 +79,9 @@ pub struct VocoderCfg {
     /// The D-Star vocoder: dongle (default) or software.
     pub dstar: DstarVocoder,
     /// USB serial numbers of the sticks the dongle may be, trimmed and
-    /// de-duplicated. Same meaning as `node.toml`'s: nothing but a serial
+    /// de-duplicated, a `DVstick` 33 still carrying its `=AMBE3003` tag (a
+    /// bare serial would open it as an AMBE-3000 at a baud that can leave it
+    /// deaf). Same meaning as `node.toml`'s: nothing but a serial
     /// written here is ever opened, and none means no port is touched.
     pub trusted_serials: Vec<String>,
 }
@@ -576,7 +578,7 @@ pub fn from_toml_str(s: &str) -> Result<Config, ConfigError> {
         recorder,
         vocoder: VocoderCfg {
             dstar,
-            trusted_serials: VocoderTrust::new(raw.vocoder.trusted_serials).serials,
+            trusted_serials: VocoderTrust::new(raw.vocoder.trusted_serials).entries(),
         },
         web: WebCfg {
             local: raw.web.local,
@@ -1043,6 +1045,17 @@ youtube_upload = false
         assert_eq!(c.vocoder.dstar, DstarVocoder::Dongle);
         assert_eq!(c.vocoder.trusted_serials, ["DV1", "DV2"]);
         validate(&c, now).unwrap();
+    }
+
+    #[test]
+    fn a_dvstick_33_keeps_its_tag() {
+        let c = dstar_spec("trusted_serials = [\"DV1\", \"DV3=AMBE3003\"]");
+        assert_eq!(c.vocoder.trusted_serials, ["DV1", "DV3=AMBE3003"]);
+        // And the station's trust list built from it still drives DV3 as a
+        // DVstick 33, never as an AMBE-3000 at 460 800 baud.
+        let trust = crate::listen::trust_for(DstarVocoder::Dongle, &c.vocoder.trusted_serials);
+        assert!(trust.is_ambe3003("DV3"));
+        assert!(trust.contains("DV1") && !trust.is_ambe3003("DV1"));
     }
 
     /// `check` refuses what this build left out, so this holds under both

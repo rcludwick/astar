@@ -71,6 +71,7 @@ pub const ADMIN_ROUTES: &[(&str, &str)] = &[
     ("GET", "/settings"),
     ("GET", "/settings.js"),
     ("GET", "/settings/state"),
+    ("GET", "/settings/hardware"),
     ("POST", "/settings"),
     ("POST", "/settings/credential"),
     ("POST", "/settings/portal/test"),
@@ -198,6 +199,10 @@ mod tests {
         }
         assert_eq!(
             route_class("GET", "/settings/state"),
+            Some(RouteClass::Admin)
+        );
+        assert_eq!(
+            route_class("GET", "/settings/hardware"),
             Some(RouteClass::Admin)
         );
         assert_eq!(route_class("GET", "/events"), Some(RouteClass::Admin));

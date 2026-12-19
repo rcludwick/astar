@@ -71,13 +71,20 @@ enum VocoderFixtures {
             message: "Added: DVstick 30 / ThumbDV-class (AMBE3000R).")
     }
 
+    static func trusted33(_ c: VocoderCandidate) -> VocoderEnrolment {
+        VocoderEnrolment(
+            result: .trusted, serial: c.serial, port: c.port, prodid: "AMBE3003F",
+            model: "DVstick 33 / AMBE-3003",
+            message: "Added: DVstick 33 / AMBE-3003 (AMBE3003F), three vocoder channels.")
+    }
+
     static func unsupported(_ c: VocoderCandidate) -> VocoderEnrolment {
         VocoderEnrolment(
-            result: .unsupported, serial: c.serial, port: c.port, prodid: "AMBE3003F",
-            model: "DVstick 33 / AMBE-3003",
+            result: .unsupported, serial: c.serial, port: c.port, prodid: "AMBE4020",
+            model: "DVSI AMBE4020",
             message:
-                "This is a DVstick 33 / AMBE-3003 (AMBE3003F). It is recognised but not "
-                + "supported yet, so it was not added.")
+                "This is a DVSI AMBE4020, a vocoder chip astar cannot drive (it supports the "
+                + "AMBE-3000 and the AMBE-3003). It was not added.")
     }
 
     static func noAnswer(_ c: VocoderCandidate) -> VocoderEnrolment {
@@ -189,22 +196,54 @@ final class VocoderSettingsTests: XCTestCase {
         XCTAssertEqual(pushed, [["TESTSER1"]])
     }
 
-    func testADVstick33IsRecognisedButNotTrusted() async {
-        enroller.candidatesToReturn = [VocoderFixtures.stick33]
-        enroller.script("TESTSER3", VocoderFixtures.unsupported(VocoderFixtures.stick33))
+    func testADVstick33IsTrustedWithItsTag() async {
+        enroller.candidatesToReturn = [VocoderFixtures.stick, VocoderFixtures.stick33]
+        enroller.script("TESTSER1", VocoderFixtures.trusted(VocoderFixtures.stick))
+        enroller.script("TESTSER3", VocoderFixtures.trusted33(VocoderFixtures.stick33))
         let vm = model()
         vm.refresh()
 
+        _ = await vm.enrol(VocoderFixtures.stick)
         let outcome = await vm.enrol(VocoderFixtures.stick33)
+
+        XCTAssertEqual(outcome?.result, .trusted)
+        XCTAssertEqual(vm.serials, ["TESTSER1", "TESTSER3"])
+        XCTAssertEqual(vm.trustEntries, ["TESTSER1", "TESTSER3=AMBE3003"])
+        XCTAssertEqual(store.stored.last?.prodid, "AMBE3003F")
+        XCTAssertEqual(store.stored.last?.model, "DVstick 33 / AMBE-3003")
+        XCTAssertTrue(store.stored.last?.isAMBE3003 ?? false)
+        XCTAssertEqual(pushed, [["TESTSER1"], ["TESTSER1", "TESTSER3=AMBE3003"]])
+        let summary = VocoderOutcomeSummary(outcome!)
+        XCTAssertEqual(summary.title, "DVstick 33 added")
+        XCTAssertTrue(summary.isSuccess)
+    }
+
+    func testAnotherDVSIPartIsRecognisedButNotTrusted() async {
+        let other = VocoderCandidate(serial: "TESTSER4", port: "/dev/cu.usbserial-TESTSER4")
+        enroller.candidatesToReturn = [other]
+        enroller.script("TESTSER4", VocoderFixtures.unsupported(other))
+        let vm = model()
+        vm.refresh()
+
+        let outcome = await vm.enrol(other)
 
         XCTAssertEqual(outcome?.result, .unsupported)
         XCTAssertTrue(vm.trusted.isEmpty)
         XCTAssertTrue(store.stored.isEmpty)
         XCTAssertEqual(pushed, [])
         let summary = VocoderOutcomeSummary(outcome!)
-        XCTAssertEqual(summary.title, "DVstick 33 isn’t supported yet")
+        XCTAssertEqual(summary.title, "This vocoder chip isn’t supported")
         XCTAssertFalse(summary.isSuccess)
-        XCTAssertTrue(summary.detail.contains("not supported yet"))
+        XCTAssertTrue(summary.detail.contains("cannot drive"))
+    }
+
+    func testTrustEntriesTagOnlyAnAMBE3003() {
+        let v30 = TrustedVocoder(serial: "TESTSER1", prodid: "AMBE3000R", model: nil, lastSeen: nil)
+        let v33 = TrustedVocoder(serial: "TESTSER3", prodid: "AMBE3003F", model: nil, lastSeen: nil)
+        let old = TrustedVocoder(serial: "TESTSER2", prodid: nil, model: nil, lastSeen: nil)
+        XCTAssertEqual(v30.trustEntry, "TESTSER1")
+        XCTAssertEqual(v33.trustEntry, "TESTSER3=AMBE3003")
+        XCTAssertEqual(old.trustEntry, "TESTSER2", "no PRODID recorded: a plain serial")
     }
 
     func testAnUnansweringCableIsRefused() async {
@@ -252,6 +291,51 @@ final class VocoderSettingsTests: XCTestCase {
         XCTAssertTrue(vm.trusted.isEmpty)
         XCTAssertTrue(store.stored.isEmpty)
         XCTAssertEqual(pushed, [["TESTSER1"], []])
+    }
+
+    func testRemovingAStickKeepsADVstick33Tagged() async {
+        // The list handed over after a removal must still tag a DVstick 33:
+        // a bare serial would be opened as an AMBE-3000 at 460 800 baud,
+        // which can leave a 33 deaf until it is unplugged (iax-dv33deaf).
+        enroller.candidatesToReturn = [VocoderFixtures.stick, VocoderFixtures.stick33]
+        enroller.script("TESTSER1", VocoderFixtures.trusted(VocoderFixtures.stick))
+        enroller.script("TESTSER3", VocoderFixtures.trusted33(VocoderFixtures.stick33))
+        let vm = model()
+        _ = await vm.enrol(VocoderFixtures.stick)
+        _ = await vm.enrol(VocoderFixtures.stick33)
+
+        vm.remove(serial: "TESTSER1")
+
+        XCTAssertEqual(pushed.last, ["TESTSER3=AMBE3003"])
+    }
+
+    // MARK: - Stick kinds
+
+    func testStickKindsSortInTheDefaultPreferenceOrder() {
+        XCTAssertEqual(
+            VocoderStickKind.allCases, [.dvstick30, .xombe3000, .dvstick33, .xombe3003])
+        XCTAssertEqual(
+            [VocoderStickKind.xombe3003, .dvstick33, .xombe3000, .dvstick30].sorted(),
+            [.dvstick30, .xombe3000, .dvstick33, .xombe3003])
+        XCTAssertEqual(VocoderStickKind.dvstick30.defaultPreferenceRank, 0)
+        XCTAssertEqual(VocoderStickKind.xombe3003.defaultPreferenceRank, 3)
+        XCTAssertEqual(VocoderStickKind.dvstick33.channels, 3)
+        XCTAssertEqual(VocoderStickKind.xombe3000.channels, 1)
+    }
+
+    func testASerialCannotCarryItsOwnTag() {
+        XCTAssertFalse(TrustedVocoder.isAcceptable(serial: "TESTSER3=AMBE3003"))
+        XCTAssertTrue(TrustedVocoder.isAcceptable(serial: "TESTSER3"))
+    }
+
+    func testATrustedVocoderKnowsItsKindFromItsPRODID() {
+        let v30 = TrustedVocoder(serial: "TESTSER1", prodid: "AMBE3000R", model: nil, lastSeen: nil)
+        let v33 = TrustedVocoder(serial: "TESTSER3", prodid: "AMBE3003F", model: nil, lastSeen: nil)
+        let old = TrustedVocoder(serial: "TESTSER2", prodid: nil, model: nil, lastSeen: nil)
+        XCTAssertEqual(v30.kind, .dvstick30)
+        XCTAssertEqual(v33.kind, .dvstick33)
+        XCTAssertEqual(old.kind, .dvstick30)
+        XCTAssertEqual(v33.channels, 3)
     }
 
     // MARK: - Persistence
@@ -354,10 +438,37 @@ final class VocoderSettingsTests: XCTestCase {
         let ok = VocoderOutcomeSummary(VocoderFixtures.trusted(VocoderFixtures.stick))
         XCTAssertTrue(ok.isSuccess)
         XCTAssertEqual(ok.title, "Vocoder added")
+        XCTAssertNil(ok.channelNote, "a single-channel stick says nothing about channels")
 
         let cable = VocoderOutcomeSummary(VocoderFixtures.noAnswer(VocoderFixtures.catCable))
         XCTAssertEqual(cable.title, "Not a vocoder")
         XCTAssertTrue(cable.detail.contains("CAT/PTT"))
+    }
+
+    func testADVstick33OutcomeNamesItsThreeChannels() {
+        let ok = VocoderOutcomeSummary(VocoderFixtures.trusted33(VocoderFixtures.stick33))
+        XCTAssertTrue(ok.isSuccess)
+        XCTAssertEqual(ok.title, "DVstick 33 added")
+        XCTAssertEqual(ok.systemImage, "checkmark.circle.fill")
+        XCTAssertTrue(ok.detail.contains("DVstick 33 / AMBE-3003"), ok.detail)
+        XCTAssertEqual(
+            ok.channelNote,
+            "It has three vocoder channels. A call uses one of them.")
+    }
+
+    func testATrustedDVstick33ShowsThreeChannels() {
+        let v30 = TrustedVocoder(
+            serial: "TESTSER1", prodid: "AMBE3000R", model: "DVstick 30 / ThumbDV-class",
+            lastSeen: nil)
+        let v33 = TrustedVocoder(serial: "TESTSER3", prodid: "AMBE3003F", model: nil, lastSeen: nil)
+        XCTAssertEqual(v30.channels, 1)
+        XCTAssertNil(v30.channelSummary)
+        XCTAssertEqual(v30.displayName, "DVstick 30 / ThumbDV-class")
+        XCTAssertEqual(v33.channels, 3)
+        XCTAssertEqual(v33.channelSummary, "3 channels")
+        XCTAssertEqual(v33.displayName, "DVstick 33 / AMBE-3003", "named from its PRODID")
+        let old = TrustedVocoder(serial: "TESTSER2", prodid: nil, model: nil, lastSeen: nil)
+        XCTAssertEqual(old.displayName, "AMBE vocoder")
     }
 
     // MARK: - Connect-error affordance
@@ -366,7 +477,7 @@ final class VocoderSettingsTests: XCTestCase {
         XCTAssertTrue(
             VocoderSetupPrompt.offersSettings(
                 for:
-                    "Couldn’t connect to XLX836 A: No trusted vocoder — add one in Settings → Vocoders."
+                    "Couldn’t connect to XLX836 A: No trusted vocoder — add one in Settings → Hardware."
             ))
         XCTAssertTrue(
             VocoderSetupPrompt.offersSettings(

@@ -62,8 +62,33 @@ wrote AMBE bytes into, any such cable. Changed here, in this copy only:
   `cargo test --workspace`.
 - `thumbdv-rig` opens only ports whose serial is in `ASTAR_VOCODER_SERIALS`.
 
+**2026-12-17 — DVstick 33 doc wording.** The `ChipClass::Ambe3003` doc
+comment no longer says the chip is "not supported yet": astar now drives the
+AMBE-3003 with its own AGPL code (`crates/astar-codec/src/ambe3003.rs`), which
+stays outside this MIT/Apache crate. No code changed here.
+
 These are deliberate and must survive a re-vendor: port them upstream or
 re-apply them, never drop them.
+
+### 2026-12-17 — xombe stick
+
+A xombe stick is a Raspberry Pi Pico 2 running AMBE-3000R emulation firmware.
+Changed here, in this copy only:
+
+- `UsbListing` gains `manufacturer`, filled from the OS enumeration.
+- New `StickFamily { Dvsi, Xombe }` and `stick_family(&UsbListing)`, replacing
+  the private `is_vocoder_class`. A xombe stick needs manufacturer `x0rro`
+  plus either `2e8a:0009` with product `xombe-stick` (`_` read as `-`), or
+  `0403:6001` with product `USB-3000` / `USB-3003`. A bare FT232R cable is
+  not a vocoder.
+- `VocoderCandidate` gains `family`. New `TrustedPort { path, serial, family }`,
+  `trusted_sticks_from` and `SerialTransport::trusted_sticks`;
+  `trusted_ports_from` now maps `.path` from it.
+- New constants `XOMBE_VID`, `XOMBE_CDC_PID`, `FT232R_PID`,
+  `XOMBE_MANUFACTURER`, `BOOTLOADER_BAUD`.
+- `SerialTransport::open` refuses `BOOTLOADER_BAUD` (1200) with
+  `InvalidInput` before touching the port: that baud reboots a xombe stick
+  into its bootloader. A test pins that the enrolment probe never uses it.
 
 ## Updating
 

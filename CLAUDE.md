@@ -148,6 +148,7 @@ committed `astar.h` / `astarserial.h` must not drift.
 * **Secrets** (node secret, portal pass) are connect/init in-args ONLY: never
   stored on a Station, never in snapshots/events/errors, never logged.
 * Hardware-gated suites (`IAX_THUMBDV_TESTS=1`) are never run by an agent.
+* `XOMBE_STICK_TESTS=1` is the one hardware gate an agent may arm, and only for the xombe stick.
 * **nodebench links astar-server to stock AllStarLink software, and it
   stays sealed** (`harness/nodebench/`). Its ASL3 node and
   astar-server run in podman, with no radio, sound card or serial device
@@ -198,6 +199,8 @@ permission, the hard-coded licence and the shipped-build opt-in.
 | AMBE 3600×2400 | D-Star | Patent term expired. A software backend is allowed. |
 | IMBE | P25 Phase 1 | Patent terms expired. Software only (`vendor/imbe-vocoder`); no DVSI stick astar supports can do it. |
 | AMBE+2 | DMR, NXDN, YSF, P25 Phase 2 | Reads on **US8359197 until 2028-05-20**. Hardware only. Do not add a software backend, and do not let a "software vocoder" config option reach these modes. |
+
+**Sticks the user supplies may do AMBE+2** (Rob, 2026-12-08: "It's the user's choice if they want to violate patents or not"). A xombe stick (a Pico 2 running x0rro/xombe-stick) runs D-Star and AMBE+2 in its own firmware, and astar drives it in every mode, exactly like a DVstick 30. astar itself still ships no AMBE+2 code, never vendors or fetches xombe's source, and the software selector stays per-mode. System Fusion and NXDN send it `RATET 34` (it plays silence for the DVSI `RATEP` word); DVSI sticks keep `RATEP`. `ci/guard-xombe.sh` enforces this.
 
 So the software/hardware selector is **per-mode, never global**: offering it
 for DMR, NXDN, YSF or P25 Phase 2 would ship an encumbered codec. A UI that
@@ -298,6 +301,8 @@ interface's tty asserts RTS, which is the radio-key line.
 The tty path is opt-in, has no UI (only the `serial.transport` default reaches
 it), and on macOS needs WCH's driver:
 `brew install --cask wch-ch34x-usb-serial-driver`. PTT DEST switch = CTS.
+
+**xombe stick:** USB `2e8a:0009` (manufacturer `x0rro`, product `xombe-stick`, which macOS reports as `xombe_stick`) or an FTDI build at `0403:6001` named `USB-3000`/`USB-3003`. Never open it at 1200 baud: that reboots it into its bootloader (`SerialTransport::open` refuses). Agents may drive Rob's xombe stick through `just xombe-test` (`XOMBE_STICK_TESTS=1`, Rob 2026-12-17); every other stick stays off-limits.
 
 All serial I/O runs on a Rust worker thread: a wedged USB transfer surfaces as
 "Serial device error (disabled)", never a UI hang.

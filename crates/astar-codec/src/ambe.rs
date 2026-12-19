@@ -79,6 +79,10 @@ pub enum VocoderMode {
     /// System Fusion DN (V/D modes 1 and 2): AMBE+2 half-rate, 49-bit
     /// channel frames, FEC off — YSF carries its own, and
     /// [`crate::ysf::unpack_dn`] has already stripped it.
+    ///
+    /// A DVSI stick is told this with `RATEP` ([`crate::ysf::ratep_dn`]); a
+    /// xombe stick gets `RATET 34` ([`crate::ysf::ratet_dn`]) because it
+    /// accepts the RATEP and then yields silence.
     YsfDn,
     /// DMR: AMBE+2 at 2450 + 1150, 72-bit channel frames, the chip's FEC
     /// included in those 72 bits — which is exactly what an MMDVM/homebrew
@@ -271,6 +275,105 @@ pub trait AmbeStream: Send {
     /// returned by `poll_encoded`. Independent of [`in_flight`](AmbeStream::in_flight),
     /// which tracks the decode side only.
     fn in_flight_encoded(&self) -> usize;
+
+    /// How many frames of each kind this stream accepts in flight at once
+    /// ([`Pacing::max_in_flight`]). Callers that keep their own backlog feed
+    /// it while `in_flight() < max_in_flight()`. The default, and every
+    /// AMBE-3000, is [`AMBE_STREAM_MAX_IN_FLIGHT`]; one channel of an
+    /// AMBE-3003 takes 1.
+    fn max_in_flight(&self) -> usize {
+        AMBE_STREAM_MAX_IN_FLIGHT
+    }
+
+    /// This stream's running counters, when its backend keeps them: frames
+    /// delivered, requests the device never answered in time (each one a
+    /// substituted frame — an underrun the listener hears), and frames
+    /// dropped because the pipeline was full.
+    fn counters(&self) -> Option<StreamCounters> {
+        None
+    }
+}
+
+/// How hard a stream drives one vocoder: how many requests of each kind it
+/// keeps outstanding, and how long the oldest may wait before it is answered
+/// with a substituted frame.
+///
+/// Ported from unamblify 50290f4's `Pacing` (`pipeline.rs`), where both
+/// numbers were measured: an AMBE-3003 stalls beyond three encodes plus three
+/// decodes in flight across the whole chip, so one of each per channel keeps
+/// three busy channels inside that budget, and the longer timeout covers a
+/// reply queued behind the other two channels' work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pacing {
+    /// Outstanding requests per side (decode, and separately encode).
+    pub max_in_flight: usize,
+    /// Age of the oldest outstanding request at which it is answered with a
+    /// substituted frame.
+    pub reply_timeout: std::time::Duration,
+}
+
+impl Pacing {
+    /// An AMBE-3000 (`ThumbDV`, `DVstick` 30): [`AMBE_STREAM_MAX_IN_FLIGHT`]
+    /// per side and 100 ms.
+    pub const AMBE3000: Pacing = Pacing {
+        max_in_flight: AMBE_STREAM_MAX_IN_FLIGHT,
+        reply_timeout: std::time::Duration::from_millis(100),
+    };
+
+    /// One channel of an AMBE-3003 (`DVstick` 33): 1 per side and 300 ms.
+    /// A channel measured about 66 round trips a second with all three busy,
+    /// against the 50 a second real time needs per active side: enough, but
+    /// not by much, which is what [`AmbeStream::counters`] is for.
+    pub const AMBE3003_CHANNEL: Pacing = Pacing {
+        max_in_flight: 1,
+        reply_timeout: std::time::Duration::from_millis(300),
+    };
+}
+
+/// A snapshot of a stream's counters ([`AmbeStream::counters`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StreamCounters {
+    /// Decoded frames delivered from the device.
+    pub decoded: u64,
+    /// Encoded frames delivered from the device.
+    pub encoded: u64,
+    /// Decode requests that timed out and were answered with silence.
+    pub decode_timeouts: u64,
+    /// Encode requests that timed out and were answered with a null frame.
+    pub encode_timeouts: u64,
+    /// Frames refused at submit because that side was already at
+    /// [`AmbeStream::max_in_flight`].
+    pub dropped_full: u64,
+}
+
+/// The live counters behind [`StreamCounters`], shared by a stream's handle,
+/// its worker and the pool slot it came from.
+#[derive(Debug, Default)]
+pub struct StreamStats {
+    decoded: std::sync::atomic::AtomicU64,
+    encoded: std::sync::atomic::AtomicU64,
+    decode_timeouts: std::sync::atomic::AtomicU64,
+    encode_timeouts: std::sync::atomic::AtomicU64,
+    dropped_full: std::sync::atomic::AtomicU64,
+}
+
+impl StreamStats {
+    /// The counters as they stand.
+    #[must_use]
+    pub fn snapshot(&self) -> StreamCounters {
+        use std::sync::atomic::Ordering::Relaxed;
+        StreamCounters {
+            decoded: self.decoded.load(Relaxed),
+            encoded: self.encoded.load(Relaxed),
+            decode_timeouts: self.decode_timeouts.load(Relaxed),
+            encode_timeouts: self.encode_timeouts.load(Relaxed),
+            dropped_full: self.dropped_full.load(Relaxed),
+        }
+    }
+
+    fn bump(counter: &std::sync::atomic::AtomicU64) {
+        counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 /// Bound on outstanding (submitted, not yet retrieved) frames for any
@@ -325,17 +428,21 @@ impl AmbeBackend {
     }
 }
 
+#[cfg(feature = "ambe-hw")]
+use crate::stick::{AttachedStick, StickFamily, StickKind, plan_sticks};
+use crate::stick::{StickReport, stick_report};
 #[cfg(test)]
 use crate::vocoder_trust::enrol_vocoder_with;
 pub use crate::vocoder_trust::{
-    MODEL_AMBE3000, MODEL_AMBE3003, NO_TRUSTED_VOCODER, VOCODER_SERIALS_ENV, VocoderCandidate,
-    VocoderEnrolment, VocoderTrust, enrol_vocoder, list_vocoder_candidates,
+    MODEL_AMBE3000, MODEL_AMBE3003, MODEL_XOMBE_3000, MODEL_XOMBE_3003, NO_TRUSTED_VOCODER,
+    VOCODER_SERIALS_ENV, VocoderCandidate, VocoderEnrolment, VocoderTrust, enrol_vocoder,
+    list_vocoder_candidates,
 };
 
 /// `IAX_THUMBDV_PORT` env var: pins `ThumbDV` detection to one specific serial
 /// device path when several trusted sticks are attached and the scan would
 /// otherwise need disambiguating (iax-b3e7 spec §4). Applied by
-/// [`thumbdv_candidate_ports`], which every opener in this crate walks.
+/// [`trusted_sticks`], which every opener in this crate walks.
 ///
 /// # ON-AIR SAFETY — this override does NOT widen the trust list
 ///
@@ -350,49 +457,111 @@ pub use crate::vocoder_trust::{
 /// which is all spec §4 asks for; it can never be used to point this crate at
 /// a radio interface (deliberately or by typo).
 #[cfg(feature = "ambe-hw")]
-fn thumbdv_port_override() -> Option<String> {
+pub(crate) fn thumbdv_port_override() -> Option<String> {
     std::env::var("IAX_THUMBDV_PORT")
         .ok()
         .filter(|s| !s.is_empty())
 }
 
-/// The candidate serial-port list any `ThumbDV` opener should walk: the
-/// attached ports whose USB serial is in `trust`
-/// ([`ambe_thumbdv::SerialTransport::candidate_ports_trusted`]), narrowed to
-/// [`thumbdv_port_override`]'s single pinned path when `IAX_THUMBDV_PORT` is
-/// set. An empty `trust` returns an empty list without enumerating anything.
+/// The sticks any hardware opener should walk, in order: the attached ports
+/// whose USB serial is in `trust`, put through [`plan_sticks`] with
+/// `trust.choice` (the Automatic order, or the one chosen stick), then
+/// narrowed to [`thumbdv_port_override`]'s single pinned path when
+/// `IAX_THUMBDV_PORT` is set. An empty `trust` returns an empty list without
+/// enumerating anything.
 #[cfg(feature = "ambe-hw")]
-fn thumbdv_candidate_ports(trust: &VocoderTrust) -> Vec<String> {
+fn trusted_sticks(trust: &VocoderTrust) -> Vec<AttachedStick> {
     if trust.is_empty() {
         return Vec::new();
     }
-    thumbdv_candidate_ports_from(
+    plan_attached(
         thumbdv_port_override().as_deref(),
-        &ambe_thumbdv::SerialTransport::candidate_ports_trusted(&trust.serials),
+        &ambe_thumbdv::SerialTransport::trusted_sticks(&trust.serials),
+        trust,
     )
 }
 
-/// The whole policy over a synthetic USB listing: trust filter, then pin.
-/// The hardware-free seam that composes exactly what
-/// [`thumbdv_candidate_ports`] composes.
+/// What [`trusted_sticks`] composes after enumeration: build each stick's
+/// kind from its family and the chip recorded at enrolment, plan, warn about
+/// a set-aside choice, then apply the pin to the planned list.
+#[cfg(feature = "ambe-hw")]
+fn plan_attached(
+    pinned: Option<&str>,
+    found: &[ambe_thumbdv::TrustedPort],
+    trust: &VocoderTrust,
+) -> Vec<AttachedStick> {
+    let attached: Vec<AttachedStick> = found
+        .iter()
+        .map(|t| AttachedStick {
+            serial: t.serial.trim().to_string(),
+            port: t.path.clone(),
+            kind: StickKind {
+                family: t.family.into(),
+                chip: trust.chip_of(&t.serial),
+            },
+        })
+        .collect();
+    let plan = plan_sticks(&attached, &trust.choice);
+    if let Some(notice) = &plan.notice {
+        tracing::warn!("{notice}");
+    }
+    let ports: Vec<String> = plan.sticks.iter().map(|s| s.port.clone()).collect();
+    let allowed = thumbdv_candidate_ports_from(pinned, &ports);
+    plan.sticks
+        .into_iter()
+        .filter(|s| allowed.contains(&s.port))
+        .collect()
+}
+
+/// The whole policy over a synthetic USB listing: trust filter, plan, then
+/// pin. The hardware-free seam that composes exactly what
+/// [`trusted_sticks`] composes.
 #[cfg(all(test, feature = "ambe-hw"))]
-fn trusted_candidate_ports_from(
+fn planned_sticks_from(
     pinned: Option<&str>,
     listing: &[ambe_thumbdv::UsbListing],
     trust: &VocoderTrust,
-) -> Vec<String> {
+) -> Vec<AttachedStick> {
     if trust.is_empty() {
         return Vec::new();
     }
-    thumbdv_candidate_ports_from(
+    plan_attached(
         pinned,
-        &ambe_thumbdv::trusted_ports_from(listing, &trust.serials),
+        &ambe_thumbdv::trusted_sticks_from(listing, &trust.serials),
+        trust,
     )
+}
+
+/// The trusted sticks, what is plugged in, and which one astar will use —
+/// for the settings page. Enumeration only: nothing is opened. Rows are empty
+/// without the `ambe-hw` feature.
+#[must_use]
+pub fn vocoder_sticks(trust: &VocoderTrust) -> StickReport {
+    #[cfg(feature = "ambe-hw")]
+    {
+        let attached: Vec<AttachedStick> =
+            ambe_thumbdv::SerialTransport::trusted_sticks(&trust.serials)
+                .iter()
+                .map(|t| AttachedStick {
+                    serial: t.serial.trim().to_string(),
+                    port: t.path.clone(),
+                    kind: StickKind {
+                        family: t.family.into(),
+                        chip: trust.chip_of(&t.serial),
+                    },
+                })
+                .collect();
+        stick_report(&trust.serials, &attached, &trust.choice)
+    }
+    #[cfg(not(feature = "ambe-hw"))]
+    {
+        stick_report(&[], &[], &trust.choice)
+    }
 }
 
 /// The pin policy itself, with the override and the trusted scan both
 /// injected — the hardware-free unit-test seam for
-/// [`thumbdv_candidate_ports`].
+/// [`trusted_sticks`].
 ///
 /// The override NARROWS the trusted scan, it never replaces it: a pinned path
 /// is returned only if the trusted scan already found it. Anything else
@@ -400,7 +569,10 @@ fn trusted_candidate_ports_from(
 /// the pinned path. See [`thumbdv_port_override`]'s "ON-AIR SAFETY" section
 /// for why that property is load-bearing and must not regress.
 #[cfg(feature = "ambe-hw")]
-fn thumbdv_candidate_ports_from(pinned: Option<&str>, scanned: &[String]) -> Vec<String> {
+pub(crate) fn thumbdv_candidate_ports_from(
+    pinned: Option<&str>,
+    scanned: &[String],
+) -> Vec<String> {
     let Some(pinned) = pinned else {
         return scanned.to_vec();
     };
@@ -421,16 +593,16 @@ fn thumbdv_candidate_ports_from(pinned: Option<&str>, scanned: &[String]) -> Vec
 /// transport factory injected so tests can count opens.
 #[cfg(feature = "ambe-hw")]
 fn open_first_with<T, R, E>(
-    ports: &[String],
+    sticks: &[AttachedStick],
     mut open: impl FnMut(&str, u32) -> std::io::Result<T>,
-    mut init: impl FnMut(T) -> Result<R, E>,
+    mut init: impl FnMut(T, StickFamily) -> Result<R, E>,
 ) -> Option<R> {
-    for path in ports {
+    for stick in sticks {
         for baud in ambe_thumbdv::PROBE_BAUDS {
-            let Ok(transport) = open(path, baud) else {
+            let Ok(transport) = open(&stick.port, baud) else {
                 continue;
             };
-            if let Ok(r) = init(transport) {
+            if let Ok(r) = init(transport, stick.kind.family) {
                 return Some(r);
             }
         }
@@ -439,19 +611,20 @@ fn open_first_with<T, R, E>(
 }
 
 /// Detect and initialize a trusted `ThumbDV`, honoring
-/// [`thumbdv_port_override`]. Only [`thumbdv_candidate_ports`] is walked.
+/// [`thumbdv_port_override`]. Only [`trusted_sticks`] is walked. D-Star's
+/// rate is the same for both stick families, so the family is ignored.
 #[cfg(feature = "ambe-hw")]
 fn detect_thumbdv(
     trust: &VocoderTrust,
 ) -> Result<ambe_thumbdv::ThumbDv<ambe_thumbdv::SerialTransport>, ambe_thumbdv::DeviceError> {
-    let ports = thumbdv_candidate_ports(trust);
-    if ports.is_empty() {
+    let sticks = trusted_sticks(trust);
+    if sticks.is_empty() {
         return Err(ambe_thumbdv::DeviceError::NoTrustedDevice);
     }
     open_first_with(
-        &ports,
+        &sticks,
         ambe_thumbdv::SerialTransport::open,
-        ambe_thumbdv::ThumbDv::init_with,
+        |transport, _family| ambe_thumbdv::ThumbDv::init_with(transport),
     )
     .ok_or(ambe_thumbdv::DeviceError::Timeout(
         "no trusted ThumbDV initialized",
@@ -466,7 +639,7 @@ fn detect_thumbdv(
 #[cfg(feature = "ambe-hw")]
 #[must_use]
 pub fn thumbdv_present(trust: &VocoderTrust) -> bool {
-    !thumbdv_candidate_ports(trust).is_empty()
+    !trusted_sticks(trust).is_empty()
 }
 
 /// Distinguishes *why* `ThumbDV` detection just failed, since the openers
@@ -526,7 +699,7 @@ impl ThumbDvFailure {
 }
 
 /// Classify why a `detect_thumbdv()`/`open_hw_stream_from_candidate_ports`
-/// call just failed, using the real [`thumbdv_candidate_ports`] list plus a
+/// call just failed, using the real [`trusted_sticks`] list plus a
 /// real trial open of each candidate (immediately dropped either way — this
 /// must never hold a port a moment longer than needed to observe the
 /// `open()` result; the hardware-safety rule in play here is "only one
@@ -538,7 +711,7 @@ pub fn classify_thumbdv_failure(trust: &VocoderTrust) -> ThumbDvFailure {
     if trust.is_empty() {
         return ThumbDvFailure::NoTrustedVocoder;
     }
-    let candidates = thumbdv_candidate_ports(trust);
+    let candidates: Vec<String> = trusted_sticks(trust).into_iter().map(|s| s.port).collect();
     classify_thumbdv_failure_with(&candidates, |port| {
         // Deliberately a raw filesystem open, NOT `SerialTransport::open`:
         // `serialport` sets `TIOCEXCL` on every successful open (posix
@@ -720,7 +893,7 @@ pub fn open_ambe(
 /// [`ambe_thumbdv::ThumbDv`], which has no way to yield its transport back
 /// out for the pipelined worker to drive directly (see
 /// [`open_hw_stream_with`]'s doc comment). So this walks
-/// [`thumbdv_candidate_ports`] itself — only ports whose USB serial is in
+/// [`trusted_sticks`] itself — only ports whose USB serial is in
 /// `trust`, narrowed by `IAX_THUMBDV_PORT` — and opens the first candidate
 /// that both connects and passes [`open_hw_stream_with`]'s own init
 /// handshake, at either supported baud rate (§6 fallback). This does not itself distinguish "no dongle" from "dongle
@@ -765,8 +938,11 @@ pub fn open_ambe_stream(
     #[cfg(feature = "ambe-hw")]
     {
         // `None` (no opinion) means the dongle: it is the default backend.
-        open_hw_stream_from_candidate_ports(mode, trust)
-            .map(|stream| (stream, AmbeBackend::Hardware))
+        // The pool hands out the first free slot across every trusted
+        // stick: an AMBE-3000, or one channel of an AMBE-3003.
+        crate::vocoder_pool::VocoderPool::open(trust)
+            .acquire(mode)
+            .map(|(_slot, stream)| (stream, AmbeBackend::Hardware))
     }
 
     #[cfg(not(feature = "ambe-hw"))]
@@ -816,23 +992,6 @@ pub fn open_dstar_stream(
             )
         }
     }
-}
-
-/// Scans [`thumbdv_candidate_ports`] and returns a pipelined [`AmbeStream`]
-/// for the first candidate that opens and passes [`open_hw_stream_with`]'s
-/// init handshake, trying both supported baud rates per candidate. `None` if no candidate is present or every candidate fails
-/// (unplugged, busy, wrong device) — see [`open_ambe_stream`]'s doc for why
-/// finer-grained classification isn't this function's job.
-#[cfg(feature = "ambe-hw")]
-fn open_hw_stream_from_candidate_ports(
-    mode: VocoderMode,
-    trust: &VocoderTrust,
-) -> Option<Box<dyn AmbeStream>> {
-    open_first_with(
-        &thumbdv_candidate_ports(trust),
-        ambe_thumbdv::SerialTransport::open,
-        |transport| open_hw_stream_with(transport, mode),
-    )
 }
 
 // ---------------------------------------------------------------------
@@ -1041,6 +1200,71 @@ fn hw_stream_check_status(
     }
 }
 
+/// The rate-selection packet for a mode, and the field its status reply
+/// echoes.
+#[cfg(feature = "ambe-hw")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RateCommand {
+    pub packet: Vec<u8>,
+    pub field: u8,
+}
+
+/// Which rate command a stick of `family` gets for `mode`.
+///
+/// D-Star and DMR use RATEP on every stick. System Fusion DN and NXDN
+/// (both [`VocoderMode::YsfDn`]) use RATEP on a real DVSI stick, but a
+/// xombe stick accepts that and then yields silence, so it gets `RATET 34`,
+/// the same rate chosen by table index.
+#[cfg(feature = "ambe-hw")]
+pub(crate) fn rate_command(mode: VocoderMode, family: ambe_thumbdv::StickFamily) -> RateCommand {
+    use ambe_thumbdv::StickFamily;
+    match (mode, family) {
+        (VocoderMode::Dstar, _) => RateCommand {
+            packet: ambe_thumbdv::ratep_dstar(),
+            field: 0x0A,
+        },
+        (VocoderMode::Dmr, _) => RateCommand {
+            packet: crate::dmr::ratep_dmr(),
+            field: 0x0A,
+        },
+        (VocoderMode::YsfDn, StickFamily::Dvsi) => RateCommand {
+            packet: crate::ysf::ratep_dn(),
+            field: 0x0A,
+        },
+        (VocoderMode::YsfDn, StickFamily::Xombe) => RateCommand {
+            packet: crate::ysf::ratet_dn(),
+            field: crate::ysf::RATET_FIELD,
+        },
+    }
+}
+
+/// Which chip a pipelined stream drives: its PRODID and its [`Pacing`].
+#[cfg(feature = "ambe-hw")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StreamChip {
+    /// A single-channel AMBE-3000 on its own port.
+    Ambe3000,
+    /// One channel of an AMBE-3003 (`ambe3003::ChannelTransport`).
+    Ambe3003Channel,
+}
+
+#[cfg(feature = "ambe-hw")]
+impl StreamChip {
+    pub(crate) fn prodid_prefix(self) -> &'static str {
+        match self {
+            StreamChip::Ambe3000 => "AMBE3000",
+            StreamChip::Ambe3003Channel => "AMBE3003",
+        }
+    }
+
+    pub(crate) fn pacing(self) -> Pacing {
+        match self {
+            StreamChip::Ambe3000 => Pacing::AMBE3000,
+            StreamChip::Ambe3003Channel => Pacing::AMBE3003_CHANNEL,
+        }
+    }
+}
+
 /// Replays `ThumbDv::init_with`'s initialization cookbook (§8.1) directly
 /// against a raw [`ambe_thumbdv::Transport`], byte-for-byte identical to
 /// what `ThumbDv::init_with` does — this duplicates the *algorithm*, not the
@@ -1052,10 +1276,11 @@ fn hw_stream_check_status(
 fn hw_stream_init<T: ambe_thumbdv::Transport>(
     transport: &mut T,
     mode: VocoderMode,
+    chip: StreamChip,
+    family: ambe_thumbdv::StickFamily,
 ) -> Result<(), ambe_thumbdv::DeviceError> {
     use ambe_thumbdv::{
-        DeviceError, Response, dcmode_off, ecmode_off, gain_zero, init_encdec, prodid_query,
-        ratep_dstar, reset,
+        DeviceError, Response, dcmode_off, ecmode_off, gain_zero, init_encdec, prodid_query, reset,
     };
     // Not re-exported at the crate root (see `ambe_thumbdv::lib`'s `pub use`
     // list) — the existing `hw_tests::scripted_init` helper reaches it the
@@ -1072,13 +1297,17 @@ fn hw_stream_init<T: ambe_thumbdv::Transport>(
         _ => return Err(DeviceError::Protocol("expected Ready after reset".into())),
     }
 
-    // Step 3: product ID, must be an AMBE3000.
+    // Step 3: product ID, must be the chip this stream was opened for. On an
+    // AMBE-3003 channel the reset and this query are answered by the chip's
+    // own handle (`ambe3003::ChannelTransport`), never sent: a wire reset
+    // would reset all three channels.
     let Response::ProdId(prodid) = hw_stream_transact(transport, &prodid_query())? else {
         return Err(DeviceError::Protocol("expected ProdId".into()));
     };
-    if !prodid.starts_with("AMBE3000") {
+    let want = chip.prodid_prefix();
+    if !prodid.starts_with(want) {
         return Err(DeviceError::WrongDevice(format!(
-            "expected AMBE3000*, got {prodid}"
+            "expected {want}*, got {prodid}"
         )));
     }
 
@@ -1093,12 +1322,8 @@ fn hw_stream_init<T: ambe_thumbdv::Transport>(
     // EC/DC off, gain zero. The rate word is the ONE step that differs
     // between modes, and it is the step that decides what every subsequent
     // channel packet means to the chip.
-    let ratep = match mode {
-        VocoderMode::Dstar => ratep_dstar(),
-        VocoderMode::YsfDn => crate::ysf::ratep_dn(),
-        VocoderMode::Dmr => crate::dmr::ratep_dmr(),
-    };
-    hw_stream_check_status(&hw_stream_transact(transport, &ratep)?, 0x0A)?;
+    let rate = rate_command(mode, family);
+    hw_stream_check_status(&hw_stream_transact(transport, &rate.packet)?, rate.field)?;
     hw_stream_check_status(&hw_stream_transact(transport, &init_encdec())?, 0x0B)?;
     hw_stream_check_status(&hw_stream_transact(transport, &ecmode_off())?, 0x05)?;
     hw_stream_check_status(&hw_stream_transact(transport, &dcmode_off())?, 0x06)?;
@@ -1106,14 +1331,6 @@ fn hw_stream_init<T: ambe_thumbdv::Transport>(
 
     Ok(())
 }
-
-/// Cap on a side's surplus-response counter. There can never be more
-/// responses owed-but-unmatchable than that side's own in-flight bound, and
-/// capping keeps a permanently-erroring device (unplugged mid-QSO: every read
-/// fails) from growing the counter without limit and then swallowing good
-/// frames if it ever comes back.
-#[cfg(feature = "ambe-hw")]
-const HW_STREAM_MAX_PENDING_DISCARD: usize = AMBE_STREAM_MAX_IN_FLIGHT;
 
 /// The AMBE frame substituted for an encode request the device never
 /// answered: D-Star's NULL (silence) codeword, as every reference
@@ -1184,17 +1401,33 @@ struct PipelineSide<Resp> {
     /// `pending_discard` exists to prevent.
     flush_deadline: Option<std::time::Instant>,
     resp_tx: std::sync::mpsc::Sender<Resp>,
+    /// This stream's [`Pacing`]: `max_in_flight` caps `pending_discard` (there
+    /// can never be more responses owed-but-unmatchable than that side's own
+    /// in-flight bound, and capping keeps a permanently-erroring device —
+    /// unplugged mid-QSO, every read failing — from growing the counter
+    /// without limit and then swallowing good frames if it ever comes back),
+    /// and `reply_timeout` bounds both a request's wait and the debt's.
+    pacing: Pacing,
 }
 
 #[cfg(feature = "ambe-hw")]
 impl<Resp> PipelineSide<Resp> {
-    fn new(resp_tx: std::sync::mpsc::Sender<Resp>) -> Self {
+    fn new(resp_tx: std::sync::mpsc::Sender<Resp>, pacing: Pacing) -> Self {
         PipelineSide {
             outstanding: std::collections::VecDeque::new(),
             pending_discard: 0,
             flush_deadline: None,
             resp_tx,
+            pacing,
         }
+    }
+
+    /// `true` when the oldest outstanding request has waited past the
+    /// pacing's reply timeout.
+    fn oldest_timed_out(&self) -> bool {
+        self.outstanding
+            .front()
+            .is_some_and(|t| t.elapsed() > self.pacing.reply_timeout)
     }
 
     /// Answer the oldest outstanding request on this side with a substituted
@@ -1203,7 +1436,7 @@ impl<Resp> PipelineSide<Resp> {
     /// `pending_discard`'s doc comment and [`hw_stream_deliver_to_side`].
     fn substitute(&mut self, value: Resp) {
         self.outstanding.pop_front();
-        self.pending_discard = (self.pending_discard + 1).min(HW_STREAM_MAX_PENDING_DISCARD);
+        self.pending_discard = (self.pending_discard + 1).min(self.pacing.max_in_flight);
         // Fresh debt gets a fresh clock: any deadline still recorded here
         // belongs to an older debt and must not be allowed to expire this one
         // the instant the pipeline next goes idle.
@@ -1222,7 +1455,7 @@ impl<Resp> PipelineSide<Resp> {
         }
         let deadline = *self
             .flush_deadline
-            .get_or_insert_with(|| now + HW_REPLY_TIMEOUT);
+            .get_or_insert_with(|| now + self.pacing.reply_timeout);
         if now >= deadline {
             self.pending_discard = 0;
             self.flush_deadline = None;
@@ -1317,11 +1550,16 @@ fn hw_stream_deliver_packet(
     decode_side: &mut PipelineSide<[i16; 160]>,
     encode_side: &mut PipelineSide<ChannelFrame>,
     mode: VocoderMode,
+    stats: &StreamStats,
 ) {
     use ambe_thumbdv::{Response, parse_response};
 
     match parse_response(pkt) {
-        Ok(Response::Speech(pcm)) => hw_stream_deliver_to_side(decode_side, pcm, "decode"),
+        Ok(Response::Speech(pcm)) => {
+            if hw_stream_deliver_to_side(decode_side, pcm, "decode") {
+                StreamStats::bump(&stats.decoded);
+            }
+        }
         Ok(Response::Channel { bits, data }) => {
             // The device reports the bit count it encoded at; this stream
             // knows the count it configured. A disagreement is the "rate
@@ -1329,7 +1567,11 @@ fn hw_stream_deliver_packet(
             // away — and the frame is meaningless, so it is dropped rather
             // than delivered as though it were audio.
             match channel_frame_for(mode, bits, data) {
-                Some(frame) => hw_stream_deliver_to_side(encode_side, frame, "encode"),
+                Some(frame) => {
+                    if hw_stream_deliver_to_side(encode_side, frame, "encode") {
+                        StreamStats::bump(&stats.encoded);
+                    }
+                }
                 None => {
                     tracing::warn!(
                         expected = mode.channel_bits(),
@@ -1367,23 +1609,26 @@ fn hw_stream_deliver_packet(
 ///   spec §1 says a lost response must not cause. Discard and decrement.
 /// - nothing outstanding on this side: a stale/unsolicited packet, discarded
 ///   so it cannot survive into the next transmission.
+///
+/// Returns `true` when the value was delivered to a request.
 #[cfg(feature = "ambe-hw")]
-fn hw_stream_deliver_to_side<Resp>(side: &mut PipelineSide<Resp>, value: Resp, kind: &str) {
+fn hw_stream_deliver_to_side<Resp>(side: &mut PipelineSide<Resp>, value: Resp, kind: &str) -> bool {
     if side.pending_discard > 0 {
         side.pending_discard -= 1;
         tracing::debug!(
             "ambe-hw stream: discarding a surplus {kind} response the device still owed"
         );
-        return;
+        return false;
     }
     if side.outstanding.is_empty() {
         tracing::warn!(
             "ambe-hw stream: {kind} response arrived with nothing outstanding, discarding"
         );
-        return;
+        return false;
     }
     side.outstanding.pop_front();
     let _ = side.resp_tx.send(value);
+    true
 }
 
 /// One request handed to the pipelined worker over its single request
@@ -1443,12 +1688,14 @@ fn hw_stream_worker<T: ambe_thumbdv::Transport>(
     decode_resp_tx: &std::sync::mpsc::Sender<[i16; 160]>,
     encode_resp_tx: &std::sync::mpsc::Sender<ChannelFrame>,
     mode: VocoderMode,
+    pacing: Pacing,
+    stats: &StreamStats,
 ) {
     use ambe_thumbdv::{Deframer, Response, parse_response};
     use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
 
-    let mut decode_side = PipelineSide::new(decode_resp_tx.clone());
-    let mut encode_side = PipelineSide::new(encode_resp_tx.clone());
+    let mut decode_side = PipelineSide::new(decode_resp_tx.clone(), pacing);
+    let mut encode_side = PipelineSide::new(encode_resp_tx.clone(), pacing);
     let mut deframer = Deframer::new();
 
     loop {
@@ -1483,7 +1730,7 @@ fn hw_stream_worker<T: ambe_thumbdv::Transport>(
         //    2 and 3 each wait out a fresh `recv_some` poll would stall the
         //    consumer for no reason.
         while let Some(pkt) = deframer.next_packet() {
-            hw_stream_deliver_packet(&pkt, &mut decode_side, &mut encode_side, mode);
+            hw_stream_deliver_packet(&pkt, &mut decode_side, &mut encode_side, mode, stats);
         }
 
         // 3. Nothing outstanding on either side.
@@ -1578,7 +1825,7 @@ fn hw_stream_worker<T: ambe_thumbdv::Transport>(
                 // encode request the device was about to answer correctly —
                 // and then swallowed that real answer as `pending_discard`
                 // debt when it arrived. Step 5 below substitutes for whichever
-                // side has actually blown HW_REPLY_TIMEOUT, which keeps the
+                // side has actually blown its reply timeout, which keeps the
                 // cost with the direction that really lost a response. The
                 // sleep is what keeps a persistently failing transport from
                 // hot-spinning this thread (`recv_some` returns its error
@@ -1596,20 +1843,14 @@ fn hw_stream_worker<T: ambe_thumbdv::Transport>(
         //    round trip. Independent per side — in the half-duplex steady
         //    state at most one side is ever non-empty, but nothing here
         //    assumes that.
-        if decode_side
-            .outstanding
-            .front()
-            .is_some_and(|t| t.elapsed() > HW_REPLY_TIMEOUT)
-        {
+        if decode_side.oldest_timed_out() {
             tracing::warn!("ambe-hw stream: decode response timeout, substituting silence");
+            StreamStats::bump(&stats.decode_timeouts);
             decode_side.substitute([0i16; 160]);
         }
-        if encode_side
-            .outstanding
-            .front()
-            .is_some_and(|t| t.elapsed() > HW_REPLY_TIMEOUT)
-        {
+        if encode_side.oldest_timed_out() {
             tracing::warn!("ambe-hw stream: encode response timeout, substituting a null frame");
+            StreamStats::bump(&stats.encode_timeouts);
             encode_side.substitute(null_frame(mode));
         }
     }
@@ -1631,15 +1872,19 @@ pub(crate) struct HwAmbeStream {
     resp_rx_encode: std::sync::mpsc::Receiver<ChannelFrame>,
     in_flight: usize,
     in_flight_encode: usize,
+    pacing: Pacing,
+    stats: std::sync::Arc<StreamStats>,
 }
 
 #[cfg(feature = "ambe-hw")]
 impl AmbeStream for HwAmbeStream {
     fn submit_decode(&mut self, frame: ChannelFrame) {
-        if self.in_flight >= AMBE_STREAM_MAX_IN_FLIGHT {
+        if self.in_flight >= self.pacing.max_in_flight {
             tracing::warn!(
-                "ambe-hw stream: pipeline full ({AMBE_STREAM_MAX_IN_FLIGHT} in flight), dropping newest frame"
+                "ambe-hw stream: pipeline full ({} in flight), dropping newest frame",
+                self.pacing.max_in_flight
             );
+            StreamStats::bump(&self.stats.dropped_full);
             return;
         }
         // If the worker is gone the frame simply never gets a reply; no
@@ -1681,10 +1926,12 @@ impl AmbeStream for HwAmbeStream {
     }
 
     fn submit_encode(&mut self, pcm: [i16; 160]) {
-        if self.in_flight_encode >= AMBE_STREAM_MAX_IN_FLIGHT {
+        if self.in_flight_encode >= self.pacing.max_in_flight {
             tracing::warn!(
-                "ambe-hw stream: encode pipeline full ({AMBE_STREAM_MAX_IN_FLIGHT} in flight), dropping newest frame"
+                "ambe-hw stream: encode pipeline full ({} in flight), dropping newest frame",
+                self.pacing.max_in_flight
             );
+            StreamStats::bump(&self.stats.dropped_full);
             return;
         }
         if self.req_tx.send(StreamReq::Encode(Box::new(pcm))).is_ok() {
@@ -1724,6 +1971,14 @@ impl AmbeStream for HwAmbeStream {
     fn in_flight_encoded(&self) -> usize {
         self.in_flight_encode
     }
+
+    fn max_in_flight(&self) -> usize {
+        self.pacing.max_in_flight
+    }
+
+    fn counters(&self) -> Option<StreamCounters> {
+        Some(self.stats.snapshot())
+    }
 }
 
 /// Initialize `transport` and spawn the pipelined worker, returning both
@@ -1733,15 +1988,40 @@ impl AmbeStream for HwAmbeStream {
 /// discards it (matching [`open_hw_with`]'s fire-and-forget worker thread).
 #[cfg(feature = "ambe-hw")]
 pub(crate) fn open_hw_stream_with_handle<T: ambe_thumbdv::Transport + Send + 'static>(
+    transport: T,
+    mode: VocoderMode,
+    family: ambe_thumbdv::StickFamily,
+) -> Result<(HwAmbeStream, std::thread::JoinHandle<()>), ambe_thumbdv::DeviceError> {
+    open_hw_stream_for_chip(transport, mode, StreamChip::Ambe3000, family)
+}
+
+/// [`open_hw_stream_with_handle`] for a given chip and stick family: its
+/// PRODID is what the init handshake accepts, its [`Pacing`] bounds the
+/// stream, and the family picks the rate command ([`rate_command`]).
+#[cfg(feature = "ambe-hw")]
+pub(crate) fn open_hw_stream_for_chip<T: ambe_thumbdv::Transport + Send + 'static>(
     mut transport: T,
     mode: VocoderMode,
+    chip: StreamChip,
+    family: ambe_thumbdv::StickFamily,
 ) -> Result<(HwAmbeStream, std::thread::JoinHandle<()>), ambe_thumbdv::DeviceError> {
-    hw_stream_init(&mut transport, mode)?;
+    hw_stream_init(&mut transport, mode, chip, family)?;
+    let pacing = chip.pacing();
+    let stats = std::sync::Arc::new(StreamStats::default());
     let (req_tx, req_rx) = std::sync::mpsc::channel::<StreamReq>();
     let (decode_resp_tx, resp_rx_decode) = std::sync::mpsc::channel::<[i16; 160]>();
     let (encode_resp_tx, resp_rx_encode) = std::sync::mpsc::channel::<ChannelFrame>();
+    let worker_stats = std::sync::Arc::clone(&stats);
     let handle = std::thread::spawn(move || {
-        hw_stream_worker(transport, &req_rx, &decode_resp_tx, &encode_resp_tx, mode);
+        hw_stream_worker(
+            transport,
+            &req_rx,
+            &decode_resp_tx,
+            &encode_resp_tx,
+            mode,
+            pacing,
+            &worker_stats,
+        );
     });
     Ok((
         HwAmbeStream {
@@ -1750,9 +2030,19 @@ pub(crate) fn open_hw_stream_with_handle<T: ambe_thumbdv::Transport + Send + 'st
             resp_rx_encode,
             in_flight: 0,
             in_flight_encode: 0,
+            pacing,
+            stats,
         },
         handle,
     ))
+}
+
+#[cfg(feature = "ambe-hw")]
+impl HwAmbeStream {
+    /// The counters this stream shares with its worker.
+    pub(crate) fn stats(&self) -> std::sync::Arc<StreamStats> {
+        std::sync::Arc::clone(&self.stats)
+    }
 }
 
 /// Open a pipelined [`AmbeStream`] against a raw `ThumbDV` transport.
@@ -1772,7 +2062,21 @@ pub fn open_hw_stream_with<T: ambe_thumbdv::Transport + Send + 'static>(
     transport: T,
     mode: VocoderMode,
 ) -> Result<Box<dyn AmbeStream>, ambe_thumbdv::DeviceError> {
-    let (stream, _worker) = open_hw_stream_with_handle(transport, mode)?;
+    open_hw_stream_for(transport, mode, ambe_thumbdv::StickFamily::Dvsi)
+}
+
+/// [`open_hw_stream_with`] for a stick of a known `family`: a xombe stick
+/// gets `RATET 34` for System Fusion and NXDN (see [`rate_command`]).
+///
+/// # Errors
+/// As [`open_hw_stream_with`].
+#[cfg(feature = "ambe-hw")]
+pub fn open_hw_stream_for<T: ambe_thumbdv::Transport + Send + 'static>(
+    transport: T,
+    mode: VocoderMode,
+    family: ambe_thumbdv::StickFamily,
+) -> Result<Box<dyn AmbeStream>, ambe_thumbdv::DeviceError> {
+    let (stream, _worker) = open_hw_stream_with_handle(transport, mode, family)?;
     Ok(Box::new(stream))
 }
 
@@ -1881,11 +2185,11 @@ mod hw_tests {
     use super::{
         AmbeBackend, AmbeStream, AmbeVoice, ChannelFrame, NULL_AMBE_FRAME, VocoderMode,
         VocoderTrust, channel_frame_for, open_ambe, open_ambe_stream, open_hw_stream_with,
-        open_hw_stream_with_handle, open_hw_with,
+        open_hw_stream_with_handle, open_hw_with, rate_command,
     };
     use ambe_thumbdv::{
-        MockTransport, ThumbDv, channel_in, dcmode_off, ecmode_off, gain_zero, init_encdec,
-        prodid_query, ratep_dstar, reset, speech_in,
+        DeviceError, MockTransport, StickFamily, ThumbDv, channel_in, dcmode_off, ecmode_off,
+        gain_zero, init_encdec, prodid_query, ratep_dstar, reset, speech_in,
     };
     use std::time::{Duration, Instant};
 
@@ -1988,6 +2292,154 @@ mod hw_tests {
         m.expect(dcmode_off(), vec![hex("61 00 02 00 06 00")]);
         m.expect(gain_zero(), vec![hex("61 00 02 00 4B 00")]);
         m
+    }
+
+    /// A xombe stick's reply: the usual packet with its length raised by 2
+    /// and a `2F` + XOR tail appended (XOR over bytes `1..`, length included).
+    fn with_parity(mut reply: Vec<u8>) -> Vec<u8> {
+        let len = u16::from_be_bytes([reply[1], reply[2]]) + 2;
+        reply[1..3].copy_from_slice(&len.to_be_bytes());
+        reply.push(0x2F);
+        let x = reply[1..].iter().fold(0u8, |a, b| a ^ b);
+        reply.push(x);
+        reply
+    }
+
+    fn xombe_prefix(prodid: &[u8]) -> MockTransport {
+        let mut m = MockTransport::new();
+        m.expect(reset(), vec![with_parity(hex("61 00 01 00 39"))]);
+        let mut prod = hex("61 00 0B 00 30");
+        prod.extend_from_slice(prodid);
+        prod.push(0);
+        m.expect(prodid_query(), vec![with_parity(prod)]);
+        let mut ver = hex("61 00 31 00 31");
+        ver.extend_from_slice(b"V120.E100.XXXX.C106.G514.R009.B0010411.C0020208\0");
+        m.expect(
+            ambe_thumbdv::packet::verstring_query(),
+            vec![with_parity(ver)],
+        );
+        m
+    }
+
+    fn scripted_xombe_init(mode: VocoderMode) -> MockTransport {
+        let mut m = xombe_prefix(b"AMBE3000R");
+        let rate = rate_command(mode, StickFamily::Xombe);
+        m.expect(
+            rate.packet,
+            vec![with_parity(vec![0x61, 0, 2, 0, rate.field, 0])],
+        );
+        m.expect(init_encdec(), vec![with_parity(hex("61 00 02 00 0B 00"))]);
+        m.expect(ecmode_off(), vec![with_parity(hex("61 00 02 00 05 00"))]);
+        m.expect(dcmode_off(), vec![with_parity(hex("61 00 02 00 06 00"))]);
+        m.expect(gain_zero(), vec![with_parity(hex("61 00 02 00 4B 00"))]);
+        m
+    }
+
+    #[test]
+    fn a_xombe_stick_gets_ratet_34_for_system_fusion() {
+        let (stream, handle) = open_hw_stream_with_handle(
+            scripted_xombe_init(VocoderMode::YsfDn),
+            VocoderMode::YsfDn,
+            StickFamily::Xombe,
+        )
+        .expect("xombe init with RATET 34");
+        drop(stream);
+        assert!(join_with_timeout(handle, Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn a_dvsi_stick_still_gets_ratep_for_system_fusion() {
+        let (stream, handle) = open_hw_stream_with_handle(
+            scripted_init_mode(VocoderMode::YsfDn),
+            VocoderMode::YsfDn,
+            StickFamily::Dvsi,
+        )
+        .expect("dvsi init with RATEP");
+        drop(stream);
+        assert!(join_with_timeout(handle, Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn a_xombe_stick_gets_the_same_ratep_as_a_dvstick_for_dstar_and_dmr() {
+        for mode in [VocoderMode::Dstar, VocoderMode::Dmr] {
+            assert_eq!(
+                rate_command(mode, StickFamily::Xombe),
+                rate_command(mode, StickFamily::Dvsi)
+            );
+        }
+        assert_ne!(
+            rate_command(VocoderMode::YsfDn, StickFamily::Xombe),
+            rate_command(VocoderMode::YsfDn, StickFamily::Dvsi)
+        );
+    }
+
+    #[test]
+    fn a_xombe_round_trip_parses_through_parity_tails() {
+        // System Fusion DN: 49-bit channel packets (length field 0x09).
+        let mut mock = scripted_xombe_init(VocoderMode::YsfDn);
+        let frame = crate::ysf::DnFrame::from_bytes([0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0x00]);
+        mock.expect(
+            crate::ysf::channel_in_dn(frame),
+            vec![with_parity(speech_response(500))],
+        );
+        let mut resp = hex("61 00 09 01 01 31");
+        resp.extend_from_slice(&[0x5A; 7]);
+        mock.expect(
+            ambe_thumbdv::speech_in(&[0i16; 160]),
+            vec![with_parity(resp)],
+        );
+        let (mut stream, handle) =
+            open_hw_stream_with_handle(mock, VocoderMode::YsfDn, StickFamily::Xombe).unwrap();
+        stream.submit_decode(ChannelFrame::YsfDn(frame));
+        let pcm = poll_until(&mut stream, Duration::from_secs(2)).expect("decode");
+        assert!(pcm.iter().all(|&s| s == 500));
+        stream.submit_encode([0i16; 160]);
+        let enc = poll_encoded_until(&mut stream, Duration::from_secs(2)).expect("encode");
+        assert_eq!(
+            enc,
+            ChannelFrame::YsfDn(crate::ysf::dn_frame_from_channel(&[0x5A; 7]))
+        );
+        drop(stream);
+        assert!(join_with_timeout(handle, Duration::from_secs(2)));
+
+        // D-Star: 72-bit channel packets.
+        let mut mock = scripted_xombe_init(VocoderMode::Dstar);
+        mock.expect(
+            channel_in(&[0x11; 9]),
+            vec![with_parity(speech_response(500))],
+        );
+        mock.expect(
+            ambe_thumbdv::speech_in(&[0i16; 160]),
+            vec![with_parity(channel_response([0x22; 9]))],
+        );
+        let (mut stream, handle) =
+            open_hw_stream_with_handle(mock, VocoderMode::Dstar, StickFamily::Xombe).unwrap();
+        stream.submit_decode(ChannelFrame::Dstar([0x11; 9]));
+        let pcm = poll_until(&mut stream, Duration::from_secs(2)).expect("decode");
+        assert!(pcm.iter().all(|&s| s == 500));
+        stream.submit_encode([0i16; 160]);
+        let enc = poll_encoded_until(&mut stream, Duration::from_secs(2)).expect("encode");
+        assert_eq!(enc, ChannelFrame::Dstar([0x22; 9]));
+        drop(stream);
+        assert!(join_with_timeout(handle, Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn a_xombe_3003_build_is_refused_at_init() {
+        // Nothing past the version-less PRODID is scripted: a rate packet
+        // would panic the mock.
+        let mut m = MockTransport::new();
+        m.expect(reset(), vec![with_parity(hex("61 00 01 00 39"))]);
+        let mut prod = hex("61 00 0B 00 30");
+        prod.extend_from_slice(b"AMBE3003\0\0");
+        m.expect(prodid_query(), vec![with_parity(prod)]);
+        let err = open_hw_stream_with_handle(m, VocoderMode::YsfDn, StickFamily::Xombe)
+            .map(|_| ())
+            .unwrap_err();
+        match err {
+            DeviceError::WrongDevice(m) => assert!(m.contains("AMBE3003"), "{m}"),
+            other => panic!("expected WrongDevice, got {other:?}"),
+        }
     }
 
     #[test]
@@ -2113,8 +2565,9 @@ mod hw_tests {
         // `ratep_dstar()` here would fail the test rather than quietly
         // wedging a background thread.
         let mock = scripted_init_mode(VocoderMode::YsfDn);
-        let (stream, handle) = open_hw_stream_with_handle(mock, VocoderMode::YsfDn)
-            .expect("the YSF init cookbook must complete");
+        let (stream, handle) =
+            open_hw_stream_with_handle(mock, VocoderMode::YsfDn, ambe_thumbdv::StickFamily::Dvsi)
+                .expect("the YSF init cookbook must complete");
         drop(stream);
         assert!(
             join_with_timeout(handle, Duration::from_secs(2)),
@@ -2134,7 +2587,8 @@ mod hw_tests {
         mock.expect(crate::ysf::channel_in_dn(frame), vec![speech_response(777)]);
 
         let (mut stream, handle) =
-            open_hw_stream_with_handle(mock, VocoderMode::YsfDn).expect("YSF init");
+            open_hw_stream_with_handle(mock, VocoderMode::YsfDn, ambe_thumbdv::StickFamily::Dvsi)
+                .expect("YSF init");
         stream.submit_decode(frame.into());
         let pcm =
             poll_until(&mut stream, Duration::from_secs(2)).expect("the decoded frame must return");
@@ -2153,7 +2607,8 @@ mod hw_tests {
         // rather than left waiting forever.
         let mock = scripted_init_mode(VocoderMode::YsfDn);
         let (mut stream, handle) =
-            open_hw_stream_with_handle(mock, VocoderMode::YsfDn).expect("YSF init");
+            open_hw_stream_with_handle(mock, VocoderMode::YsfDn, ambe_thumbdv::StickFamily::Dvsi)
+                .expect("YSF init");
         stream.submit_decode(ChannelFrame::Dstar([0x11; 9]));
         let pcm = poll_until(&mut stream, Duration::from_secs(2))
             .expect("a dropped frame must still answer its caller, or the pipeline stalls");
@@ -2182,7 +2637,8 @@ mod hw_tests {
         mock.expect(ambe_thumbdv::speech_in(&[0i16; 160]), vec![resp]);
 
         let (mut stream, handle) =
-            open_hw_stream_with_handle(mock, VocoderMode::YsfDn).expect("YSF init");
+            open_hw_stream_with_handle(mock, VocoderMode::YsfDn, ambe_thumbdv::StickFamily::Dvsi)
+                .expect("YSF init");
         stream.submit_encode([0i16; 160]);
         assert_eq!(stream.in_flight_encoded(), 1, "the request must be tracked");
 
@@ -2225,7 +2681,8 @@ mod hw_tests {
         mock.expect(ambe_thumbdv::speech_in(&[0i16; 160]), vec![resp]);
 
         let (mut stream, handle) =
-            open_hw_stream_with_handle(mock, VocoderMode::YsfDn).expect("YSF init");
+            open_hw_stream_with_handle(mock, VocoderMode::YsfDn, ambe_thumbdv::StickFamily::Dvsi)
+                .expect("YSF init");
         stream.submit_encode([0i16; 160]);
         let frame = poll_encoded_until(&mut stream, Duration::from_secs(2))
             .expect("the encoded frame must come back");
@@ -2265,7 +2722,8 @@ mod hw_tests {
         mock.expect(ambe_thumbdv::speech_in(&[0i16; 160]), vec![resp]);
 
         let (mut stream, handle) =
-            open_hw_stream_with_handle(mock, VocoderMode::YsfDn).expect("YSF init");
+            open_hw_stream_with_handle(mock, VocoderMode::YsfDn, ambe_thumbdv::StickFamily::Dvsi)
+                .expect("YSF init");
         stream.submit_encode([0i16; 160]);
         // The reply is dropped, so the request goes unanswered and times out
         // into the substitute — which for a YSF stream is DN's mute frame.
@@ -2318,8 +2776,9 @@ mod hw_tests {
         // a `ratep_for` arm that silently reused `ratep_dstar()` fails here
         // rather than in a garbled QSO.
         let mock = scripted_init_mode(VocoderMode::Dmr);
-        let (stream, handle) = open_hw_stream_with_handle(mock, VocoderMode::Dmr)
-            .expect("the DMR init cookbook must complete");
+        let (stream, handle) =
+            open_hw_stream_with_handle(mock, VocoderMode::Dmr, ambe_thumbdv::StickFamily::Dvsi)
+                .expect("the DMR init cookbook must complete");
         drop(stream);
         assert!(
             join_with_timeout(handle, Duration::from_secs(2)),
@@ -2345,7 +2804,8 @@ mod hw_tests {
         let mut mock = scripted_init_mode(VocoderMode::Dmr);
         mock.expect(channel_in(&wire), vec![speech_response(4242)]);
         let (mut stream, handle) =
-            open_hw_stream_with_handle(mock, VocoderMode::Dmr).expect("DMR init");
+            open_hw_stream_with_handle(mock, VocoderMode::Dmr, ambe_thumbdv::StickFamily::Dvsi)
+                .expect("DMR init");
         stream.submit_decode(frame);
         let pcm =
             poll_until(&mut stream, Duration::from_secs(2)).expect("the decoded frame must return");
@@ -2386,7 +2846,9 @@ mod hw_tests {
             ],
         );
 
-        let (mut stream, handle) = open_hw_stream_with_handle(mock, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) =
+            open_hw_stream_with_handle(mock, VocoderMode::Dstar, ambe_thumbdv::StickFamily::Dvsi)
+                .unwrap();
         for f in frames {
             stream.submit_decode(f.into());
         }
@@ -2425,7 +2887,9 @@ mod hw_tests {
         // panic here ("unexpected send() after all expectations consumed")
         // instead of this test silently passing.
 
-        let (mut stream, handle) = open_hw_stream_with_handle(mock, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) =
+            open_hw_stream_with_handle(mock, VocoderMode::Dstar, ambe_thumbdv::StickFamily::Dvsi)
+                .unwrap();
         for f in frames {
             stream.submit_decode(f.into());
         }
@@ -2451,7 +2915,9 @@ mod hw_tests {
         let frame = [3u8; 9];
         mock.expect(channel_in(&frame), vec![speech_response(42)]);
 
-        let (mut stream, handle) = open_hw_stream_with_handle(mock, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) =
+            open_hw_stream_with_handle(mock, VocoderMode::Dstar, ambe_thumbdv::StickFamily::Dvsi)
+                .unwrap();
         assert_eq!(stream.in_flight(), 0);
         stream.submit_decode(frame.into());
         assert_eq!(
@@ -2496,7 +2962,9 @@ mod hw_tests {
             ],
         );
 
-        let (mut stream, handle) = open_hw_stream_with_handle(mock, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) =
+            open_hw_stream_with_handle(mock, VocoderMode::Dstar, ambe_thumbdv::StickFamily::Dvsi)
+                .unwrap();
         for pcm in pcms {
             stream.submit_encode(pcm);
         }
@@ -2535,7 +3003,9 @@ mod hw_tests {
         // wrote the dropped frame anyway, the worker's send() call would
         // panic here instead of this test silently passing.
 
-        let (mut stream, handle) = open_hw_stream_with_handle(mock, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) =
+            open_hw_stream_with_handle(mock, VocoderMode::Dstar, ambe_thumbdv::StickFamily::Dvsi)
+                .unwrap();
         for pcm in pcms {
             stream.submit_encode(pcm);
         }
@@ -2561,7 +3031,9 @@ mod hw_tests {
         let pcm = [3i16; 160];
         mock.expect(speech_in(&pcm), vec![channel_response([42u8; 9])]);
 
-        let (mut stream, handle) = open_hw_stream_with_handle(mock, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) =
+            open_hw_stream_with_handle(mock, VocoderMode::Dstar, ambe_thumbdv::StickFamily::Dvsi)
+                .unwrap();
         assert_eq!(stream.in_flight_encoded(), 0);
         stream.submit_encode(pcm);
         assert_eq!(
@@ -2589,7 +3061,9 @@ mod hw_tests {
         let pcm = [5i16; 160];
         mock.expect(speech_in(&pcm), vec![]); // never answered: must time out
 
-        let (mut stream, handle) = open_hw_stream_with_handle(mock, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) =
+            open_hw_stream_with_handle(mock, VocoderMode::Dstar, ambe_thumbdv::StickFamily::Dvsi)
+                .unwrap();
         stream.submit_encode(pcm);
         assert_eq!(stream.in_flight_encoded(), 1);
 
@@ -2621,7 +3095,9 @@ mod hw_tests {
         mock.expect(channel_in(&frame), vec![]); // never answered
         mock.expect(speech_in(&pcm), vec![]); // never answered
 
-        let (mut stream, handle) = open_hw_stream_with_handle(mock, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) =
+            open_hw_stream_with_handle(mock, VocoderMode::Dstar, ambe_thumbdv::StickFamily::Dvsi)
+                .unwrap();
         stream.submit_decode(frame.into());
         stream.submit_encode(pcm);
         assert_eq!(stream.in_flight(), 1);
@@ -2740,8 +3216,12 @@ mod hw_tests {
         bytes.extend(speech_response(77));
         let transport = ScriptedTransport::new(vec![(Duration::from_millis(10), bytes)]);
 
-        let (mut stream, handle) =
-            open_hw_stream_with_handle(transport, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) = open_hw_stream_with_handle(
+            transport,
+            VocoderMode::Dstar,
+            ambe_thumbdv::StickFamily::Dvsi,
+        )
+        .unwrap();
         stream.submit_decode([1u8; 9].into());
         stream.submit_decode([2u8; 9].into());
 
@@ -2785,8 +3265,12 @@ mod hw_tests {
             (Duration::from_millis(400), speech_response(222)), // B's, on time
         ]);
 
-        let (mut stream, handle) =
-            open_hw_stream_with_handle(transport, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) = open_hw_stream_with_handle(
+            transport,
+            VocoderMode::Dstar,
+            ambe_thumbdv::StickFamily::Dvsi,
+        )
+        .unwrap();
         stream.submit_decode([0xAAu8; 9].into());
         let substituted =
             poll_until(&mut stream, Duration::from_secs(2)).expect("A must time out into silence");
@@ -2823,8 +3307,12 @@ mod hw_tests {
         bytes.extend(speech_response(4242)); // decode's answer, arrives second
         let transport = ScriptedTransport::new(vec![(Duration::from_millis(10), bytes)]);
 
-        let (mut stream, handle) =
-            open_hw_stream_with_handle(transport, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) = open_hw_stream_with_handle(
+            transport,
+            VocoderMode::Dstar,
+            ambe_thumbdv::StickFamily::Dvsi,
+        )
+        .unwrap();
         stream.submit_decode([1u8; 9].into());
         stream.submit_encode([2i16; 160]);
         assert_eq!(stream.in_flight(), 1);
@@ -2910,8 +3398,12 @@ mod hw_tests {
             ],
         );
 
-        let (mut stream, handle) =
-            open_hw_stream_with_handle(transport, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) = open_hw_stream_with_handle(
+            transport,
+            VocoderMode::Dstar,
+            ambe_thumbdv::StickFamily::Dvsi,
+        )
+        .unwrap();
         stream.submit_decode([0xAAu8; 9].into());
         stream.submit_encode([0xBBi16; 160]);
 
@@ -2957,8 +3449,12 @@ mod hw_tests {
             (Duration::from_millis(270), channel_response([0x22u8; 9])),
         ]);
 
-        let (mut stream, handle) =
-            open_hw_stream_with_handle(transport, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) = open_hw_stream_with_handle(
+            transport,
+            VocoderMode::Dstar,
+            ambe_thumbdv::StickFamily::Dvsi,
+        )
+        .unwrap();
         stream.submit_decode([0xAAu8; 9].into()); // A: never answered
         let substituted_a =
             poll_until(&mut stream, Duration::from_secs(2)).expect("A must time out into silence");
@@ -2997,8 +3493,12 @@ mod hw_tests {
             (Duration::from_millis(400), channel_response([0x55u8; 9])), // B's, on time
         ]);
 
-        let (mut stream, handle) =
-            open_hw_stream_with_handle(transport, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) = open_hw_stream_with_handle(
+            transport,
+            VocoderMode::Dstar,
+            ambe_thumbdv::StickFamily::Dvsi,
+        )
+        .unwrap();
         stream.submit_decode([0xAAu8; 9].into()); // A
         let substituted =
             poll_until(&mut stream, Duration::from_secs(2)).expect("A must time out into silence");
@@ -3034,8 +3534,12 @@ mod hw_tests {
         }
         let transport = ScriptedTransport::new(vec![(Duration::from_millis(5), bytes)]);
 
-        let (mut stream, handle) =
-            open_hw_stream_with_handle(transport, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) = open_hw_stream_with_handle(
+            transport,
+            VocoderMode::Dstar,
+            ambe_thumbdv::StickFamily::Dvsi,
+        )
+        .unwrap();
         for f in 0..4u8 {
             stream.submit_decode([f; 9].into());
         }
@@ -3061,8 +3565,12 @@ mod hw_tests {
         }
         let transport = ScriptedTransport::new(vec![(Duration::from_millis(5), bytes)]);
 
-        let (mut stream, handle) =
-            open_hw_stream_with_handle(transport, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) = open_hw_stream_with_handle(
+            transport,
+            VocoderMode::Dstar,
+            ambe_thumbdv::StickFamily::Dvsi,
+        )
+        .unwrap();
         for f in 0..4u8 {
             stream.submit_encode([i16::from(f); 160]);
         }
@@ -3087,7 +3595,9 @@ mod hw_tests {
         let frame = [5u8; 9];
         mock.expect(channel_in(&frame), vec![]); // never answered: must time out
 
-        let (mut stream, handle) = open_hw_stream_with_handle(mock, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) =
+            open_hw_stream_with_handle(mock, VocoderMode::Dstar, ambe_thumbdv::StickFamily::Dvsi)
+                .unwrap();
         stream.submit_decode(frame.into());
         assert_eq!(stream.in_flight(), 1);
 
@@ -3113,7 +3623,9 @@ mod hw_tests {
         let frame = [9u8; 9];
         mock.expect(channel_in(&frame), vec![]); // never answered
 
-        let (mut stream, handle) = open_hw_stream_with_handle(mock, VocoderMode::Dstar).unwrap();
+        let (mut stream, handle) =
+            open_hw_stream_with_handle(mock, VocoderMode::Dstar, ambe_thumbdv::StickFamily::Dvsi)
+                .unwrap();
         stream.submit_decode(frame.into());
         assert_eq!(stream.in_flight(), 1);
 
@@ -3695,7 +4207,7 @@ mod thumbdv_failure_tests {
     use super::test_support::{env_lock, hardware_lock, hardware_opted_in, hardware_trust};
     use super::{
         ThumbDvFailure, classify_thumbdv_failure, classify_thumbdv_failure_with,
-        thumbdv_candidate_ports, thumbdv_candidate_ports_from, thumbdv_port_override,
+        thumbdv_candidate_ports_from, thumbdv_port_override, trusted_sticks,
     };
     use std::io;
 
@@ -3842,7 +4354,7 @@ mod thumbdv_failure_tests {
         // A path no scan can return, under a made-up trusted serial, so this
         // also proves the end-to-end refusal (it enumerates; it opens
         // nothing).
-        let candidates = thumbdv_candidate_ports(&super::VocoderTrust::new(["TESTSER1"]));
+        let candidates = trusted_sticks(&super::VocoderTrust::new(["TESTSER1"]));
         // SAFETY: same serialization as the `set_var` above.
         unsafe {
             std::env::remove_var("IAX_THUMBDV_PORT");
@@ -3901,7 +4413,10 @@ mod thumbdv_failure_tests {
             return;
         }
         let _hw = hardware_lock();
-        let candidates = thumbdv_candidate_ports(&hardware_trust());
+        let candidates: Vec<String> = trusted_sticks(&hardware_trust())
+            .into_iter()
+            .map(|s| s.port)
+            .collect();
         assert!(
             !candidates.is_empty(),
             "IAX_THUMBDV_TESTS=1 requires a ThumbDV attached"
@@ -3933,10 +4448,13 @@ mod vocoder_trust_hw_tests {
     use super::{
         AmbeBackend, MODEL_AMBE3000, MODEL_AMBE3003, NO_TRUSTED_VOCODER, ThumbDvFailure,
         VocoderCandidate, VocoderEnrolment, VocoderMode, VocoderTrust, classify_thumbdv_failure,
-        enrol_vocoder_with, open_ambe, open_ambe_stream, open_first_with, thumbdv_present,
-        trusted_candidate_ports_from,
+        enrol_vocoder_with, open_ambe, open_ambe_stream, open_first_with, planned_sticks_from,
+        thumbdv_present,
     };
-    use ambe_thumbdv::{FT_X_PID, FTDI_VID, MockTransport, Transport, UsbListing};
+    use crate::stick::{AttachedStick, StickChoice, StickFamily};
+    use ambe_thumbdv::{
+        FT_X_PID, FTDI_VID, MockTransport, Transport, UsbListing, XOMBE_CDC_PID, XOMBE_VID,
+    };
     use std::cell::Cell;
     use std::io;
     use std::time::Duration;
@@ -3948,7 +4466,40 @@ mod vocoder_trust_hw_tests {
             pid: FT_X_PID,
             serial_number: Some(serial.to_string()),
             product: Some(product.to_string()),
+            manufacturer: None,
         }
+    }
+
+    const XOMBE_PORT: &str = "/dev/cu.usbmodem-XOMBE1";
+
+    fn xombe(serial: &str) -> UsbListing {
+        UsbListing {
+            port_name: XOMBE_PORT.to_string(),
+            vid: XOMBE_VID,
+            pid: XOMBE_CDC_PID,
+            serial_number: Some(serial.to_string()),
+            product: Some("xombe-stick".to_string()),
+            manufacturer: Some("x0rro".to_string()),
+        }
+    }
+
+    /// The ports a plan names, in order.
+    fn trusted_candidate_ports_from(
+        pinned: Option<&str>,
+        listing: &[UsbListing],
+        trust: &VocoderTrust,
+    ) -> Vec<String> {
+        planned_sticks_from(pinned, listing, trust)
+            .into_iter()
+            .map(|s| s.port)
+            .collect()
+    }
+
+    fn stick_listing_with_xombe_first() -> Vec<UsbListing> {
+        vec![
+            xombe("XOMBE1"),
+            ftx(STICK1, "TESTSER1", "FT230X Basic UART"),
+        ]
     }
 
     const CAT: &str = "/dev/cu.usbserial-CATCABLE";
@@ -3986,16 +4537,16 @@ mod vocoder_trust_hw_tests {
     #[test]
     fn empty_trust_means_no_candidates_and_no_open_attempt() {
         let opens = Cell::new(0usize);
-        let ports = trusted_candidate_ports_from(None, &bench(), &VocoderTrust::none());
+        let ports = planned_sticks_from(None, &bench(), &VocoderTrust::none());
         let got = open_first_with(
             &ports,
             |_p, _b| {
                 opens.set(opens.get() + 1);
                 Ok(MockTransport::new())
             },
-            |_t| Ok::<(), ()>(()),
+            |_t, _f| Ok::<(), ()>(()),
         );
-        assert_eq!(ports, [] as [std::string::String; 0]);
+        assert_eq!(ports, [] as [AttachedStick; 0]);
         assert!(got.is_none());
         assert_eq!(
             opens.get(),
@@ -4013,14 +4564,14 @@ mod vocoder_trust_hw_tests {
     fn only_trusted_ports_are_ever_opened() {
         let opened = std::cell::RefCell::new(Vec::new());
         let trust = VocoderTrust::new(["TESTSER2"]);
-        let ports = trusted_candidate_ports_from(None, &bench(), &trust);
+        let ports = planned_sticks_from(None, &bench(), &trust);
         let _ = open_first_with(
             &ports,
             |p, _b| {
                 opened.borrow_mut().push(p.to_string());
                 Err::<MockTransport, _>(io::Error::from(io::ErrorKind::NotFound))
             },
-            |_t| Ok::<(), ()>(()),
+            |_t, _f| Ok::<(), ()>(()),
         );
         let opened = opened.into_inner();
         assert_ne!(opened, [] as [std::string::String; 0]);
@@ -4058,6 +4609,115 @@ mod vocoder_trust_hw_tests {
         );
     }
 
+    // ---- The plan: Automatic order, the chosen stick, the pin --------------
+
+    #[test]
+    fn planned_sticks_follow_the_automatic_order() {
+        let trust = VocoderTrust::new(["XOMBE1", "TESTSER1"]);
+        let plan = planned_sticks_from(None, &stick_listing_with_xombe_first(), &trust);
+        let got: Vec<(&str, StickFamily)> = plan
+            .iter()
+            .map(|s| (s.port.as_str(), s.kind.family))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (STICK1, StickFamily::Dvsi),
+                (XOMBE_PORT, StickFamily::Xombe)
+            ],
+            "the DVstick goes first even though the xombe is listed first"
+        );
+    }
+
+    #[test]
+    fn a_chosen_xombe_is_the_only_planned_stick() {
+        let trust = VocoderTrust::new(["XOMBE1", "TESTSER1"])
+            .with_choice(StickChoice::Serial("XOMBE1".into()));
+        let plan = planned_sticks_from(None, &stick_listing_with_xombe_first(), &trust);
+        assert_eq!(plan.len(), 1);
+        assert_eq!(plan[0].port, XOMBE_PORT);
+        assert_eq!(plan[0].kind.family, StickFamily::Xombe);
+    }
+
+    #[test]
+    fn the_pin_still_narrows_the_plan_and_never_widens_it() {
+        let trust = VocoderTrust::new(["XOMBE1", "TESTSER1"]);
+        let mut listing = stick_listing_with_xombe_first();
+        listing.push(ftx(CAT, "CATCABLE", "FT231X USB UART"));
+        let plan = planned_sticks_from(Some(XOMBE_PORT), &listing, &trust);
+        assert_eq!(plan.len(), 1);
+        assert_eq!(plan[0].port, XOMBE_PORT);
+        assert!(
+            planned_sticks_from(Some(CAT), &listing, &trust).is_empty(),
+            "a pin naming an untrusted CAT cable yields nothing"
+        );
+    }
+
+    #[test]
+    fn open_first_with_hands_each_stick_its_family() {
+        let trust = VocoderTrust::new(["XOMBE1", "TESTSER1"]);
+        let plan = planned_sticks_from(None, &stick_listing_with_xombe_first(), &trust);
+        let opens = Cell::new(0usize);
+        let seen = std::cell::RefCell::new(Vec::new());
+        let got = open_first_with(
+            &plan,
+            |_p, _b| {
+                opens.set(opens.get() + 1);
+                Ok(MockTransport::new())
+            },
+            |_t, fam| {
+                seen.borrow_mut().push(fam);
+                Ok::<(), ()>(())
+            },
+        );
+        assert!(got.is_some());
+        assert_eq!(seen.into_inner(), vec![StickFamily::Dvsi]);
+        assert_eq!(opens.get(), 1);
+
+        // The DVstick fails at both bauds, so the xombe is tried next.
+        let seen = std::cell::RefCell::new(Vec::new());
+        let got = open_first_with(
+            &plan,
+            |_p, _b| Ok(MockTransport::new()),
+            |_t, fam| {
+                seen.borrow_mut().push(fam);
+                if fam == StickFamily::Dvsi {
+                    Err(())
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        assert!(got.is_some());
+        assert_eq!(
+            seen.into_inner(),
+            vec![StickFamily::Dvsi, StickFamily::Dvsi, StickFamily::Xombe]
+        );
+    }
+
+    #[test]
+    fn a_chosen_busy_stick_is_not_replaced_by_another() {
+        let trust = VocoderTrust::new(["XOMBE1", "TESTSER1"])
+            .with_choice(StickChoice::Serial("XOMBE1".into()));
+        let plan = planned_sticks_from(None, &stick_listing_with_xombe_first(), &trust);
+        let opened = std::cell::RefCell::new(Vec::new());
+        let got = open_first_with(
+            &plan,
+            |p, _b| {
+                opened.borrow_mut().push(p.to_string());
+                Err::<MockTransport, _>(io::Error::from(io::ErrorKind::PermissionDenied))
+            },
+            |_t, _f| Ok::<(), ()>(()),
+        );
+        assert!(got.is_none());
+        let opened = opened.into_inner();
+        assert_ne!(opened, [] as [std::string::String; 0]);
+        assert!(
+            opened.iter().all(|p| p == XOMBE_PORT),
+            "the DVstick must never be opened, got {opened:?}"
+        );
+    }
+
     // ---- Real entry points with an empty trust list -----------------------
     //
     // An empty list returns before enumeration, so these are safe on a
@@ -4079,7 +4739,7 @@ mod vocoder_trust_hw_tests {
         assert_eq!(f.message(), NO_TRUSTED_VOCODER);
         assert_eq!(
             NO_TRUSTED_VOCODER,
-            "No trusted vocoder — add one in Settings → Vocoders"
+            "No trusted vocoder — add one in Settings → Hardware"
         );
     }
 
@@ -4146,10 +4806,14 @@ mod vocoder_trust_hw_tests {
             VocoderCandidate {
                 serial: "TESTSER1".into(),
                 port: STICK1.into(),
+                product: None,
+                family: StickFamily::Dvsi,
             },
             VocoderCandidate {
                 serial: "CATCABLE".into(),
                 port: CAT.into(),
+                product: None,
+                family: StickFamily::Dvsi,
             },
         ]
     }
@@ -4160,10 +4824,17 @@ mod vocoder_trust_hw_tests {
     ) -> (VocoderEnrolment, Vec<&'static str>, Vec<String>) {
         let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let opened = std::cell::RefCell::new(Vec::new());
-        let out = enrol_vocoder_with(serial, &candidates(), |p, _b| {
+        let out = enrol_vocoder_with(serial, &candidates(), |p, baud| {
             opened.borrow_mut().push(p.to_string());
+            // Scripted replies come at the AMBE-3000's rates; at the
+            // AMBE-3003's 921 600 the port is silent, as a DVstick 30 is.
+            let replies = if baud == crate::ambe3003::BAUD_3003 {
+                Vec::new()
+            } else {
+                replies.to_vec()
+            };
             Ok(Fake {
-                replies: replies.to_vec(),
+                replies,
                 pending: None,
                 log: std::rc::Rc::clone(&log),
             })
@@ -4185,10 +4856,9 @@ mod vocoder_trust_hw_tests {
             }
         );
         assert!(out.is_trusted());
-        assert_eq!(
-            opened,
-            vec![STICK1.to_string()],
-            "only the chosen port is opened"
+        assert!(
+            opened.iter().all(|p| p == STICK1),
+            "only the chosen port is opened: {opened:?}"
         );
         assert_eq!(
             ops.first(),
@@ -4199,22 +4869,228 @@ mod vocoder_trust_hw_tests {
     }
 
     #[test]
-    fn enrolling_an_ambe3003_is_recognised_but_not_trusted() {
+    fn an_ambe3003_answering_the_3000_probe_is_trusted_as_a_3003() {
         let (out, _, _) = enrol("TESTSER1", &[READY.to_vec(), prodid(b"AMBE3003F\0")]);
-        assert!(!out.is_trusted());
-        assert_eq!(out.as_str(), "unsupported");
-        match &out {
-            VocoderEnrolment::Unsupported { model, prodid, .. } => {
-                assert_eq!(model, MODEL_AMBE3003);
-                assert_eq!(prodid, "AMBE3003F");
+        assert!(out.is_trusted());
+        assert_eq!(out.model(), Some(MODEL_AMBE3003));
+        assert_eq!(out.trust_entry().as_deref(), Some("TESTSER1=AMBE3003"));
+    }
+
+    /// `b` as lower-case hex, for the send log.
+    fn hex_bytes(b: &[u8]) -> String {
+        use std::fmt::Write as _;
+        b.iter().fold(String::new(), |mut out, x| {
+            let _ = write!(out, "{x:02x}");
+            out
+        })
+    }
+
+    /// A port that is a simulated `DVstick` 33 at 921 600 baud (or an AMBE-3000
+    /// at 460 800, with `ambe3000`) and silent at every other rate, logging
+    /// what happens to it.
+    struct ByBaud {
+        sim3003: Option<crate::ambe_sim::Sim3003>,
+        sim3000: Option<crate::ambe_sim::SimTransport>,
+        log: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+    }
+
+    // As `Fake`: single-threaded tests, the `Rc` never leaves this thread.
+    unsafe impl Send for ByBaud {}
+
+    impl Transport for ByBaud {
+        fn send(&mut self, b: &[u8]) -> io::Result<()> {
+            let hex = hex_bytes(b);
+            self.log.borrow_mut().push(format!("send {hex}"));
+            if let Some(s) = &mut self.sim3003 {
+                s.send(b)?;
             }
-            other => panic!("expected Unsupported, got {other:?}"),
+            if let Some(s) = &mut self.sim3000 {
+                s.send(b)?;
+            }
+            Ok(())
         }
-        assert!(
-            out.message().contains("not supported yet"),
-            "{}",
-            out.message()
+        fn recv_some(&mut self, buf: &mut [u8], t: Duration) -> io::Result<usize> {
+            if let Some(s) = &mut self.sim3003 {
+                return s.recv_some(buf, t);
+            }
+            if let Some(s) = &mut self.sim3000 {
+                return s.recv_some(buf, t);
+            }
+            std::thread::sleep(t.min(Duration::from_millis(1)));
+            Ok(0)
+        }
+        fn deassert_control_lines(&mut self) -> io::Result<()> {
+            self.log.borrow_mut().push("deassert".into());
+            Ok(())
+        }
+    }
+
+    impl Drop for ByBaud {
+        fn drop(&mut self) {
+            self.log.borrow_mut().push("close".into());
+        }
+    }
+
+    fn enrol_by_baud(
+        ambe3000: bool,
+    ) -> (
+        VocoderEnrolment,
+        Vec<String>,
+        Vec<std::sync::Arc<std::sync::Mutex<crate::ambe_sim::Sim3003Stats>>>,
+    ) {
+        let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let stats = std::cell::RefCell::new(Vec::new());
+        let cands = vec![VocoderCandidate {
+            serial: "TESTSER3".into(),
+            port: "/dev/cu.usbserial-TESTSER3".into(),
+            product: None,
+            family: crate::stick::StickFamily::Dvsi,
+        }];
+        let out = enrol_vocoder_with("TESTSER3", &cands, |_p, baud| {
+            log.borrow_mut().push(format!("open {baud}"));
+            let sim3003 = (!ambe3000 && baud == crate::ambe3003::BAUD_3003).then(|| {
+                let s = crate::ambe_sim::Sim3003::new();
+                stats.borrow_mut().push(s.stats());
+                s
+            });
+            let sim3000 = (ambe3000 && baud == 460_800).then(crate::ambe_sim::SimTransport::new);
+            Ok(ByBaud {
+                sim3003,
+                sim3000,
+                log: std::rc::Rc::clone(&log),
+            })
+        });
+        let ops = log.borrow().clone();
+        (out, ops, stats.into_inner())
+    }
+
+    #[test]
+    fn enrolling_a_dvstick_33_at_921600_with_parity_trusts_it_as_an_ambe3003() {
+        let (out, ops, stats) = enrol_by_baud(false);
+        assert_eq!(
+            out,
+            VocoderEnrolment::Trusted {
+                serial: "TESTSER3".into(),
+                port: "/dev/cu.usbserial-TESTSER3".into(),
+                prodid: "AMBE3003F".into(),
+                model: MODEL_AMBE3003.into(),
+            }
         );
+        assert_eq!(out.trust_entry().as_deref(), Some("TESTSER3=AMBE3003"));
+        // The 3003's own rate only: a PRODID question, then the handshake.
+        // A DVstick 33 never hears 460 800 or 230 400 (iax-dv33deaf).
+        let opens: Vec<&String> = ops.iter().filter(|o| o.starts_with("open")).collect();
+        assert_eq!(opens, ["open 921600", "open 921600"]);
+        // Every open is followed at once by DTR/RTS low, before any write,
+        // and closed again.
+        for (i, o) in ops.iter().enumerate() {
+            if o.starts_with("open") {
+                assert_eq!(ops[i + 1], "deassert", "{ops:?}");
+            }
+        }
+        let closes = ops.iter().filter(|o| *o == "close").count();
+        assert_eq!(closes, 2, "{ops:?}");
+        assert_eq!(ops.last().map(String::as_str), Some("close"));
+        // The question reset nothing; the handshake reset the chip and reset
+        // it again before closing, which leaves it with parity back on, as it
+        // powered up.
+        assert_eq!(stats.len(), 2);
+        let q = stats[0].lock().unwrap().clone();
+        assert_eq!(q.chip_resets, 0, "{q:?}");
+        assert_eq!(q.seen, [(0, 0x30)], "only PRODID before an answer: {q:?}");
+        let s = stats[1].lock().unwrap().clone();
+        assert_eq!(s.chip_resets, 2, "{s:?}");
+        assert!(
+            s.dropped_without_parity == 0,
+            "every packet reached it: {s:?}"
+        );
+    }
+
+    #[test]
+    fn an_ambe3000_is_asked_at_921600_without_a_reset_then_trusted_at_460800() {
+        let (out, ops, _) = enrol_by_baud(true);
+        assert_eq!(out.model(), Some(MODEL_AMBE3000));
+        assert_eq!(out.trust_entry().as_deref(), Some("TESTSER3"));
+        let opens: Vec<&String> = ops.iter().filter(|o| o.starts_with("open")).collect();
+        assert_eq!(opens, ["open 921600", "open 460800"]);
+        // At 921 600, before anything answered: two PRODID requests (with and
+        // without the parity field) and nothing else — no zero flush and no
+        // reset, either of which a stick at another rate could read as a
+        // serial break.
+        let at_921600: Vec<&String> = ops
+            .iter()
+            .skip_while(|o| *o != "open 921600")
+            .take_while(|o| *o != "open 460800")
+            .filter(|o| o.starts_with("send"))
+            .collect();
+        let parity_prodid = crate::ambe3003::parity_packet(0, &[0x30]);
+        let plain_prodid = crate::ambe3003::dvsi_packet(0, &[0x30]);
+        let hex = |b: &[u8]| -> String { format!("send {}", hex_bytes(b)) };
+        assert_eq!(at_921600, [&hex(&parity_prodid), &hex(&plain_prodid)]);
+    }
+
+    #[test]
+    fn a_33_that_answered_at_921600_is_never_tried_at_a_slower_rate() {
+        // It answers the PRODID question, then goes quiet for the handshake:
+        // the outcome is "no answer", and the AMBE-3000 probe, whose bytes a
+        // 33 can read as a serial break, is never run.
+        let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let opens = std::cell::Cell::new(0);
+        let cands = vec![VocoderCandidate {
+            serial: "TESTSER3".into(),
+            port: "/dev/cu.usbserial-TESTSER3".into(),
+            product: None,
+            family: crate::stick::StickFamily::Dvsi,
+        }];
+        let out = enrol_vocoder_with("TESTSER3", &cands, |_p, baud| {
+            log.borrow_mut().push(format!("open {baud}"));
+            opens.set(opens.get() + 1);
+            Ok(ByBaud {
+                sim3003: (opens.get() == 1).then(crate::ambe_sim::Sim3003::new),
+                sim3000: None,
+                log: std::rc::Rc::clone(&log),
+            })
+        });
+        assert_eq!(out.as_str(), "no_answer");
+        let ops = log.borrow().clone();
+        let opened: Vec<&String> = ops.iter().filter(|o| o.starts_with("open")).collect();
+        assert_eq!(opened, ["open 921600", "open 921600"], "{ops:?}");
+    }
+
+    #[test]
+    fn no_reset_is_written_at_921600_before_a_stick_answers_there() {
+        // Silent everywhere: the PRODID questions at 921 600, then the
+        // AMBE-3000 probe. No RESET (field 0x33) and no zero run goes out at
+        // 921 600, because nothing answered there.
+        let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let cands = vec![VocoderCandidate {
+            serial: "TESTSER3".into(),
+            port: "/dev/cu.usbserial-TESTSER3".into(),
+            product: None,
+            family: crate::stick::StickFamily::Dvsi,
+        }];
+        let out = enrol_vocoder_with("TESTSER3", &cands, |_p, baud| {
+            log.borrow_mut().push(format!("open {baud}"));
+            Ok(ByBaud {
+                sim3003: None,
+                sim3000: None,
+                log: std::rc::Rc::clone(&log),
+            })
+        });
+        assert_eq!(out.as_str(), "no_answer");
+        let ops = log.borrow().clone();
+        let opens: Vec<&String> = ops.iter().filter(|o| o.starts_with("open")).collect();
+        assert_eq!(opens, ["open 921600", "open 460800", "open 230400"]);
+        let sent_at_921600: Vec<&String> = ops
+            .iter()
+            .skip_while(|o| *o != "open 921600")
+            .take_while(|o| *o != "open 460800")
+            .filter(|o| o.starts_with("send"))
+            .collect();
+        let hex = |b: &[u8]| -> String { format!("send {}", hex_bytes(b)) };
+        let parity_prodid = hex(&crate::ambe3003::parity_packet(0, &[0x30]));
+        let plain_prodid = hex(&crate::ambe3003::dvsi_packet(0, &[0x30]));
+        assert_eq!(sent_at_921600, [&parity_prodid, &plain_prodid], "{ops:?}");
     }
 
     #[test]
@@ -4231,6 +5107,7 @@ mod vocoder_trust_hw_tests {
         let opens = ops.iter().filter(|o| **o == "deassert").count();
         let closes = ops.iter().filter(|o| **o == "close").count();
         assert_eq!(opens, closes, "every open is closed: {ops:?}");
+        assert_eq!(opens, 3, "the 3003 question, then both 3000 rates: {ops:?}");
     }
 
     #[test]
@@ -4241,8 +5118,15 @@ mod vocoder_trust_hw_tests {
     }
 
     #[test]
-    fn enrolling_another_chip_is_wrong_device() {
-        let (out, _, _) = enrol("TESTSER1", &[READY.to_vec(), prodid(b"AMBE2000\0")]);
+    fn enrolling_another_dvsi_part_is_unsupported_and_anything_else_wrong_device() {
+        for part in [&b"AMBE4020\0"[..], b"AMBE2000\0"] {
+            let (out, _, _) = enrol("TESTSER1", &[READY.to_vec(), prodid(part)]);
+            assert_eq!(out.as_str(), "unsupported", "{out:?}");
+            assert!(!out.is_trusted());
+            assert_eq!(out.trust_entry(), None);
+            assert!(out.message().contains("cannot drive"), "{}", out.message());
+        }
+        let (out, _, _) = enrol("TESTSER1", &[READY.to_vec(), prodid(b"XR5000\0")]);
         assert_eq!(out.as_str(), "wrong_device");
         assert!(!out.is_trusted());
     }
