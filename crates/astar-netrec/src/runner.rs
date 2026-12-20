@@ -20,7 +20,7 @@ use std::thread::{self, Scope, ScopedJoinHandle};
 use std::time::{Duration, Instant};
 
 use astar_netarchive::{Ended, LogKind, SessionMeta};
-use astar_station::DstarVocoder;
+use astar_station::{DstarVocoder, M17Vocoder};
 
 use crate::config::{NetCfg, Target};
 use crate::feed::{AudioFeed, Frame};
@@ -127,6 +127,13 @@ impl StationAdapter {
             listen: ListenOnlyStation::new(vocoder, trusted_serials)?,
             target: net.target.clone(),
         })
+    }
+
+    /// Use `vocoder` for M17's Codec 2 (astar's own by default).
+    #[must_use]
+    pub fn with_m17_vocoder(self, vocoder: M17Vocoder) -> Self {
+        self.listen.set_m17_vocoder(vocoder);
+        self
     }
 }
 

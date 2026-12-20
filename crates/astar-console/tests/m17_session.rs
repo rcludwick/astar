@@ -303,6 +303,7 @@ fn cfg(addr: SocketAddr) -> M17Config {
         module: b'A',
         callsign: "N0CALL".to_string(),
         codec_dirs: Vec::new(),
+        vocoder: astar_codec::vocoder_choice::M17Vocoder::Native,
         keepalive_timeout: Duration::from_secs(30),
     }
 }

@@ -2042,6 +2042,10 @@ function renderCardHardware() {
 const VOCODER_DSTAR_HINT =
   "Which vocoder D-Star uses. Software needs no stick but only exists in an astar-server built with the dstar-soft-ambe feature; the node refuses to start with it otherwise. System Fusion, NXDN and DMR always use a stick: their AMBE+2 vocoder is covered by US patent 8,359,197 until 2028-05-20. Takes effect at the next start.";
 
+// [vocoder] m17: which Codec 2 implementation M17 voice runs through.
+const VOCODER_M17_HINT =
+  "Which Codec 2 M17 uses. Both send the same 3200 bit/s voice, so every M17 radio hears either one. astar's own is built into every astar-server and is the default. The reference (LGPL) needs a system libcodec2 (or an astar-server built with codec2-static); if the node cannot open it when it starts, it refuses to start and says so. Takes effect at the next start.";
+
 function renderCardVocoder() {
   const card = "vocoder";
   if (dirty.has(card)) return;
@@ -2058,6 +2062,16 @@ function renderCardVocoder() {
         { value: "software", label: "Software (Bruce Perens' implementation)" },
       ],
       hint: VOCODER_DSTAR_HINT,
+    }),
+    field(card, "vocoder.m17", {
+      label: "M17 Codec 2",
+      kind: "select",
+      options: [
+        { value: "", label: "default (astar's own)" },
+        { value: "astar", label: "astar's own Codec 2" },
+        { value: "codec2", label: "Codec 2 reference (LGPL)" },
+      ],
+      hint: VOCODER_M17_HINT,
     }),
   );
   mount(card, main, false);

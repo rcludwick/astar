@@ -104,7 +104,7 @@ pub trait Conn {
         false
     }
     /// Whether the engine can currently drive the M17 network (iax-f2b8 Task
-    /// 4: `Station::m17_available` — codec2 resolved, M17 session support
+    /// 4: `Station::m17_available` — the M17 codec resolved, M17 session support
     /// compiled in) — the gate behind [`crate::network::Network::available`].
     /// Defaults off; `RealConn` delegates to the station, `DemoConn` exposes
     /// [`DemoConn::set_m17_available`] for shots/tests.

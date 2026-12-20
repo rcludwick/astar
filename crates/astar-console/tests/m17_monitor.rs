@@ -68,6 +68,7 @@ fn monitor_cfg(reflector: SocketAddr) -> M17MonitorConfig {
         module: b'A',
         callsign: MON_CALL.to_string(),
         codec_dirs: Vec::new(),
+        vocoder: astar_codec::vocoder_choice::M17Vocoder::Native,
         keepalive_timeout: Duration::from_secs(30),
     }
 }
@@ -116,7 +117,7 @@ fn rms(frames: &[RxFrame]) -> f64 {
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)] // test tone synthesis
 fn tone_payloads(count: usize) -> Vec<[u8; 16]> {
     let (mut codec, _backend): (Box<dyn Codec2Voice>, _) =
-        open_codec2(&[]).expect("the codec2-static dev-dependency provides a codec");
+        open_codec2(&[]).expect("astar's own Codec 2 always opens");
     let mut n = 0usize;
     let mut payloads = Vec::with_capacity(count);
     for _ in 0..count {

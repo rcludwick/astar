@@ -36,7 +36,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use astar_audio::RxFrame;
-use astar_codec::codec2::{Codec2Voice, open_codec2};
+use astar_codec::codec2::{Codec2Voice, open_codec2_with};
+use astar_codec::vocoder_choice::{M17Vocoder, REFERENCE_CODEC2_UNAVAILABLE};
 use astar_m17::{ControlPacket, FsmAction, LinkState, SessionFsm, StreamPacket, encode_callsign};
 use astar_record::frames::FrameEvent;
 use astar_record::packet_tap::{CallMeta, CallPacketTap, PacketCallId, PacketNetwork, PacketSlot};
@@ -83,8 +84,12 @@ pub struct M17MonitorConfig {
     /// The callsign the reflector shows on the module. Must survive
     /// `encode_callsign` (1 to 9 base-40 characters).
     pub callsign: String,
-    /// Extra directories to search for a runtime libcodec2.
+    /// Extra directories to search for a runtime libcodec2 (the reference
+    /// vocoder only).
     pub codec_dirs: Vec<PathBuf>,
+    /// Which Codec 2 implementation decodes: astar's own (the default) or
+    /// the LGPL reference.
+    pub vocoder: M17Vocoder,
     /// How long the reflector may stay silent before the link counts as dead
     /// (30 s in production; tests shorten it).
     pub keepalive_timeout: Duration,
@@ -370,6 +375,7 @@ fn spawn_inner(
         callsign,
         module,
         codec_dirs: cfg.codec_dirs,
+        vocoder: cfg.vocoder,
         keepalive_timeout: cfg.keepalive_timeout,
         sink,
         resolve,
@@ -515,6 +521,7 @@ struct RunParams {
     callsign: [u8; 6],
     module: u8,
     codec_dirs: Vec<PathBuf>,
+    vocoder: M17Vocoder,
     keepalive_timeout: Duration,
     sink: SourceSink,
     resolve: Resolver,
@@ -533,6 +540,7 @@ fn run(p: RunParams) {
         callsign,
         module,
         codec_dirs,
+        vocoder,
         keepalive_timeout,
         sink,
         resolve,
@@ -542,8 +550,12 @@ fn run(p: RunParams) {
     } = p;
     let _exit = FinishOnExit(Arc::clone(&shared));
 
-    let Some((codec, _backend)) = open_codec2(&codec_dirs) else {
-        shared.fail(NO_DECODER);
+    let Some((codec, _backend)) = open_codec2_with(vocoder, &codec_dirs) else {
+        // Only the reference can fail to open; say what to pick instead.
+        shared.fail(match vocoder {
+            M17Vocoder::Reference => REFERENCE_CODEC2_UNAVAILABLE,
+            M17Vocoder::Native => NO_DECODER,
+        });
         return;
     };
     let Ok(edge) = BusEdge::new(sink.bus_rate) else {
@@ -704,6 +716,7 @@ mod tests {
             module,
             callsign: callsign.to_string(),
             codec_dirs: Vec::new(),
+            vocoder: M17Vocoder::Native,
             keepalive_timeout: Duration::from_secs(30),
         }
     }
@@ -923,8 +936,8 @@ mod tests {
         // path actually uses it. 100 packets of one stream at one instant:
         // the gate admits 6, so 12 frames (two per packet) reach the
         // conference and the other 94 packets are counted as dropped.
-        let Some((codec, _backend)) = open_codec2(&[]) else {
-            panic!("test builds link Codec 2 statically (dev-dependency)");
+        let Some((codec, _backend)) = open_codec2_with(M17Vocoder::Native, &[]) else {
+            panic!("astar's own Codec 2 is compiled into every build and always opens");
         };
         let (to_conference, rx) = channel();
         let mut audio = AudioPath {

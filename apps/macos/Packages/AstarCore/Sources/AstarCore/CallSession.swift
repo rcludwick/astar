@@ -102,7 +102,7 @@ public final class CallSession {
     public private(set) var dtmfTotal = 0
 
     /// Whether the engine can dial M17 (iax-f2b8 Task 8): mirrors the
-    /// snapshot's `m17Available` flag — codec2 resolved, M17 session support
+    /// snapshot's `m17Available` flag — the M17 codec resolved, M17 session support
     /// compiled into the running engine. Gates the M17 network/picker
     /// (`Network.available(m17:)`) until the build actually supports it.
     /// Edge-guarded in `poll()` like the rest of this observed state.
@@ -581,6 +581,10 @@ public final class CallSession {
     /// station: OP25's IMBE unless the operator chose vocals. Read from
     /// `P25VocoderPreference` at init; changed only through `applyP25Vocoder(_:)`.
     public private(set) var p25Vocoder: P25Vocoder
+    /// M17's Codec 2: astar's own unless the operator chose the reference.
+    /// Read from `M17VocoderPreference` at init; changed only through
+    /// `applyM17Vocoder(_:)`.
+    public private(set) var m17Vocoder: M17Vocoder
 
     /// The engine's sentence when the chosen P25 vocoder could not be used and
     /// the live link fell back to OP25; `nil` otherwise and with no link.
@@ -1587,6 +1591,7 @@ public final class CallSession {
         self.stickChoice = StickChoiceSettings.load(userDefaults)
         self.dstarVocoder = DStarVocoderPreference.load(userDefaults)
         self.p25Vocoder = P25VocoderPreference.load(userDefaults)
+        self.m17Vocoder = M17VocoderPreference.load(userDefaults)
         // EchoLink's own callsign, falling back to the operator's when none is
         // saved yet. Absent `autoLogin` reads false, the only safe direction.
         let storedEchoLinkCallsign = userDefaults.string(forKey: Self.echolinkCallsignKey) ?? ""
@@ -1598,6 +1603,7 @@ public final class CallSession {
         // vocoder choice is a setter, so hand it over here.
         try? station.setDStarVocoder(dstarVocoder)
         try? station.setP25Vocoder(p25Vocoder)
+        try? station.setM17Vocoder(m17Vocoder)
         pushStickChoice(to: station)
         // SSTV decoding starts at launch, on by default, off the main thread.
         configureSstv()
@@ -1671,6 +1677,17 @@ public final class CallSession {
         }
     }
 
+    /// Hand the station M17's Codec 2 choice (Settings → Vocoders). A live
+    /// session keeps the codec it opened; the next M17 connect sees the new one.
+    public func applyM17Vocoder(_ vocoder: M17Vocoder) {
+        m17Vocoder = vocoder
+        do {
+            try station.setM17Vocoder(vocoder)
+        } catch {
+            NSLog("[astar] setM17Vocoder failed: %@", String(describing: error))
+        }
+    }
+
     /// Where the DMR master passwords are read from at connect time, or `nil`
     /// for a session that was never given one (previews, most tests).
     ///
@@ -1708,16 +1725,20 @@ public final class CallSession {
 
     /// Talkgroup lists per DMR system slug, when there are any.
     ///
-    /// `[:]` is a first-class state and today's ONLY state:
-    /// `api/v1/reflectors/dmr/<system>/talkgroups.json` is a separate
-    /// hamcall-db task and does not exist yet, so nothing populates this and
-    /// the talkgroup field is a number the operator types. That is a complete
-    /// product — it is how every DMR radio codeplug works — and a list only
-    /// ever saves the typing.
+    /// `DmrTalkgroupDirectory` fills this from hamcall-db when a server is
+    /// picked, and from its on-disk copy when offline. `[:]` stays a
+    /// first-class state, for a network with no published list: the talkgroup
+    /// field is a number the operator types. That is a complete product — it
+    /// is how every DMR radio codeplug works — and a list only ever saves the
+    /// typing.
     ///
     /// A value rather than a fetcher, exactly like `reflectorIndex`: whatever
     /// loads the lists assigns them here, and dialling never waits on I/O.
     public var dmrTalkgroups: [String: [DmrTalkgroup]] = [:]
+
+    /// The credit line for each system's list (`DmrTalkgroupList.credit`),
+    /// keyed like `dmrTalkgroups`. CC BY needs it shown wherever the list is.
+    public var dmrTalkgroupCredits: [String: String] = [:]
 
     /// Interpret dial-field text against the directory, ahead of any address
     /// grammar. The single seam through which "directory first, address
@@ -1828,6 +1849,7 @@ public final class CallSession {
         pushStickChoice(to: station)
         try? station.setDStarVocoder(dstarVocoder)
         try? station.setP25Vocoder(p25Vocoder)
+        try? station.setM17Vocoder(m17Vocoder)
         try? station.setPortalAuth(signInMethod)
         // And a new engine numbers its pictures from scratch with the
         // decoder off: forget the old one's numbers and context, and
@@ -3148,7 +3170,13 @@ public final class CallSession {
         testPostEngineCallHook?()
         releaseDial(
             generation: generation, dialed: (.dmr, target),
-            onCurrent: { setActiveCallNetwork(.dmr) },
+            onCurrent: {
+                // Remember the talkgroup for the picker: one defaults write,
+                // only once the engine accepted the dial and nothing has
+                // superseded it.
+                DmrUsedTalkgroups(defaults: prefs).record(dial.talkgroup, system: dial.system)
+                setActiveCallNetwork(.dmr)
+            },
             // A disconnect superseded us while the dongle was initialising or
             // the login was in flight: the link we just made is nobody's.
             onStale: {

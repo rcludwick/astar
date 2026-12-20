@@ -123,7 +123,7 @@ const M17_NEEDS_ALL: &str = "An M17 monitor needs a reflector, a module and a ca
 
 /// Refusal when no Codec 2 decoder can be loaded. Said up front, rather than
 /// after a link that could only ever carry silence.
-const M17_NO_CODEC: &str = "this node has no Codec 2 decoder — its operator needs to install libcodec2 (or build astar-server with codec2-static).";
+const M17_NO_CODEC: &str = "this node has no Codec 2 decoder — its operator chose the Codec 2 reference ([vocoder] m17 = \"codec2\"), which needs libcodec2 installed or astar-server built with codec2-static; m17 = \"astar\" needs neither.";
 
 /// Refusal for a Disconnect with no leg up.
 const M17_NOTHING_UP: &str = "No M17 link is up.";
@@ -6866,7 +6866,7 @@ mod m17_tests {
 
     const NOT_ENABLED: &str =
         "M17 isn't enabled on this node — its operator can add an `[m17]` section.";
-    const NO_CODEC: &str = "this node has no Codec 2 decoder — its operator needs to install libcodec2 (or build astar-server with codec2-static).";
+    const NO_CODEC: &str = "this node has no Codec 2 decoder — its operator chose the Codec 2 reference ([vocoder] m17 = \"codec2\"), which needs libcodec2 installed or astar-server built with codec2-static; m17 = \"astar\" needs neither.";
     const LINKING: &str = r#"{"event":"m17","kind":"linking","reflector":"M17-TEST","module":"A"}"#;
     const CONNECTED: &str =
         r#"{"event":"m17","kind":"connected","reflector":"M17-TEST","module":"A"}"#;

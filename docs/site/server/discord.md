@@ -232,9 +232,12 @@ Four prerequisites must be met:
   *"I don't know a reflector called M17-XYZ. The node's operator can add it
   under `[m17.reflectors]`."*, and invalid modules return, for example,
   *"M17-ABC has modules A–D."*
-* **Codec 2 decoder.** Without `libcodec2`: *"this node has no Codec 2 decoder —
-  its operator needs to install libcodec2 (or build astar-server with
-  codec2-static)."*
+* **Codec 2 decoder.** astar's own Codec 2 is built into every astar-server,
+  so this only happens when `node.toml` picks the reference
+  (`[vocoder] m17 = "codec2"`) and no `libcodec2` can be found: *"this node
+  has no Codec 2 decoder — its operator chose the Codec 2 reference
+  ([vocoder] m17 = "codec2"), which needs libcodec2 installed or astar-server
+  built with codec2-static; m17 = "astar" needs neither."*
 * **Registered callsign.** Required as the identity presented to the reflector;
   otherwise: *"M17 needs your callsign — run `/register callsign:<yours>`
   first."*

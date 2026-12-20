@@ -5280,6 +5280,7 @@ mod tests {
             "  vocoder: renderCardVocoder,",
             "field(card, \"vocoder.trusted_serials\", {",
             "field(card, \"hardware.vocoder_stick\", {",
+            "field(card, \"vocoder.m17\", {",
             "fetch(\"settings/hardware\"",
             "Automatic uses a DVstick 30 or ThumbDV first, then a xombe stick, then a DVstick 33.",
             "not plugged in",
@@ -5298,7 +5299,7 @@ mod tests {
             .expect("the Vocoders card renderer");
         assert!(
             !vocoders_card.contains("vocoder.trusted_serials"),
-            "the Vocoders card keeps only vocoder.dstar"
+            "the Vocoders card keeps only the D-Star and M17 choices"
         );
         // Nothing on the page may widen the list beyond the serials written.
         for absent in ["vocoder.port", "vocoder.scan", "vocoder.any"] {

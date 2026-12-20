@@ -241,6 +241,25 @@
             env.navigation.pane = .settings
         }
 
+        /// Settings → RadioID database with the switch `on` and a database of
+        /// 312,456 DMR and 7,890 NXDN operators synced two days ago.
+        /// `failure`, when given, is what the last sync reported.
+        @MainActor
+        static func radioIDSettings(
+            _ env: ShotEnvironment, on: Bool, failure: String? = nil
+        ) {
+            openSettings(env, expanded: .radioid)
+            guard on else { return }
+            env.radioIDStore.held = RadioIDStats(
+                dmr: 312_456, nxdn: 7_890, syncedAt: Date().addingTimeInterval(-2 * 86_400))
+            env.radioIDStore.failure = failure
+            let radioID = env.radioID
+            env.track {
+                await radioID.setSyncEnabled(true)
+                await radioID.refreshStats()
+            }
+        }
+
         /// Sync the reflector directory to `feed`, from memory. The sync
         /// lands on the main actor, and the picture waits for it.
         @MainActor
@@ -378,6 +397,15 @@
                     openSettings(env, expanded: id)
                 }
             }
+                + both("settings-radioid-off", size: settingsSize) {
+                    radioIDSettings($0, on: false)
+                }.filter { $0.name.hasSuffix("-light") }
+                + both("settings-radioid-synced", size: settingsSize) {
+                    radioIDSettings($0, on: true)
+                }.filter { $0.name.hasSuffix("-light") }
+                + both("settings-radioid-error", size: settingsSize) {
+                    radioIDSettings($0, on: true, failure: "radioid fetch failed: http status 503")
+                }.filter { $0.name.hasSuffix("-dark") }
                 + both("settings-vocoders-vocals", size: settingsSize) { vocalsVocoders($0) }
                 + both("settings-hardware-sticks", size: settingsSize) { env in
                     env.pretendSticks()
@@ -389,6 +417,18 @@
                         notice: "The stick you chose (DVstick 33) is not plugged in, "
                             + "so astar is using Automatic.")
                     openSettings(env, expanded: .hardware)
+                }
+                + both("settings-hardware-detected", size: settingsSize) { env in
+                    env.pretendNewStickPluggedIn()
+                    openSettings(env, expanded: .hardware)
+                }
+                + both("settings-hardware-xombe", size: settingsSize) { env in
+                    env.pretendXombePluggedIn()
+                    openSettings(env, expanded: .hardware)
+                }
+                + both("settings-vocoders-m17-missing", size: settingsSize) { env in
+                    env.pretendM17ReferenceMissing()
+                    openSettings(env, expanded: .vocoders)
                 }
                 + both("settings-vocoders-dongle", size: settingsSize) { env in
                     env.pretendDongleConnected()
@@ -510,6 +550,69 @@
                         .listStyle(.inset)
                         .frame(width: dmrTestedSize.width, height: dmrTestedSize.height))
                 })
+        }
+
+        // MARK: - DMR talkgroup picker
+
+        static let dmrTalkgroupSearchSize = CGSize(width: 300, height: 360)
+
+        /// One DMR master with a published list, so the main panel shows the
+        /// network, the talkgroup button and a filled talkgroup.
+        static let dmrFeed = """
+            {"api_version": "v1", "attribution": "Fixed reflector data for the picture check.",
+             "client_refresh_days": 7, "count": 1, "generated": "2026-01-01",
+             "reflectors": [
+              {"id": "TGIF-Check", "name": "Picture Check DMR", "network": "dmr",
+               "country": "US", "source": "dvref",
+               "dial": {"kind": "mmdvm", "system": "tgif", "host": "dmr.invalid",
+                        "port": 62031, "requires": ["dmr_id", "password"]},
+               "talkgroups": "/tgif.json"}
+             ]}
+            """
+
+        /// Forty made-up talkgroups: no real network publishes these.
+        static let dmrMadeUpTalkgroups: [DmrTalkgroup] =
+            [DmrTalkgroup(tg: 91, name: "Test Worldwide"), DmrTalkgroup(tg: 93, name: "Test North America")]
+            + (1...38).map { n in
+                DmrTalkgroup(tg: UInt32(3100 + n), name: n % 5 == 0 ? "Test Region \(n)" : "Local Net \(n)")
+            }
+
+        static let dmrMadeUpCredit = "Talkgroup list: made up for the picture check (CC BY 4.0)"
+
+        @MainActor
+        static func dmrTalkgroupsSeeded(_ env: ShotEnvironment) {
+            var available = ShotStation.idle
+            available.dmrAvailable = true
+            env.station.snapshot = available
+            env.session.poll()
+            env.dialer.networkRaw = Network.dmr.rawValue
+            syncReflectors(env, dmrFeed)
+            env.session.dmrTalkgroups["tgif"] = dmrMadeUpTalkgroups
+            env.session.dmrTalkgroupCredits["tgif"] = dmrMadeUpCredit
+            // What the autofill would have put there: the newest remembered one.
+            env.dialer.target = DmrDialText.compose(address: "TGIF-Check", talkgroup: "91", timeslot: 2)
+        }
+
+        static var dmrTalkgroups: [ShotState] {
+            both("main-dmr-talkgroups-menu", size: mainSize, dmrTalkgroupsSeeded)
+                + [(ColorScheme.light, "light"), (.dark, "dark")].map { scheme, suffix in
+                    ShotState(
+                        name: "dmr-talkgroup-search-\(suffix)", scheme: scheme,
+                        size: dmrTalkgroupSearchSize, setup: { _ in },
+                        view: { _ in
+                            AnyView(
+                                DmrTalkgroupSearchView(
+                                    sections: DmrTalkgroupPicker.sections(
+                                        published: dmrMadeUpTalkgroups, used: [93, 91]),
+                                    total: dmrMadeUpTalkgroups.count, credit: dmrMadeUpCredit,
+                                    initialQuery: "Test", onPick: { _ in }
+                                )
+                                .frame(
+                                    width: dmrTalkgroupSearchSize.width,
+                                    height: dmrTalkgroupSearchSize.height)
+                                .background(Color(nsColor: .windowBackgroundColor)))
+                        })
+                }
         }
 
         static var micAnalyzer: [ShotState] {
@@ -641,7 +744,7 @@
                     env.wizard.ticked = [.allstar, .dmr]
                     env.wizard.go(to: .dongles)
                 }
-                + addVocoderNarrow
+                + hardwareDetectedNarrow
         }
 
         /// The wizard on `network`'s own page, with only that network ticked.
@@ -652,17 +755,18 @@
             env.wizard.go(to: .network(network))
         }
 
-        /// Settings' Add a vocoder sheet at the wizard's narrowest width, with
-        /// one made-up stick to offer.
-        static var addVocoderNarrow: [ShotState] {
+        /// The detected-stick list at the wizard's narrowest width, with one
+        /// made-up stick waiting for its click.
+        static var hardwareDetectedNarrow: [ShotState] {
             let size = CGSize(width: 310, height: 340)
             return [(ColorScheme.light, "light"), (.dark, "dark")].map { scheme, suffix in
                 ShotState(
-                    name: "add-vocoder-310-\(suffix)", scheme: scheme, size: size,
+                    name: "hardware-detected-310-\(suffix)", scheme: scheme, size: size,
                     setup: { $0.pretendNewStickPluggedIn() },
                     view: { _ in
                         AnyView(
-                            AddVocoderSheet(isPresented: .constant(true))
+                            VocoderStickList()
+                                .padding(16)
                                 .frame(width: size.width, height: size.height, alignment: .top)
                                 .background(Color(nsColor: .windowBackgroundColor)))
                     })
@@ -837,7 +941,7 @@
 
         static var all: [ShotState] {
             mainPanel + settings + signIn + settingsTests + micAnalyzer + sendPicture
-                + setupWizard
+                + setupWizard + dmrTalkgroups
         }
 
         // MARK: - Change checks

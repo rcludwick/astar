@@ -6,11 +6,11 @@ icon: lucide/cpu
 
 D-Star, System Fusion, NXDN, and DMR encode voice with AMBE, which astar
 decodes using a USB **vocoder stick** (a DVMEGA DVstick 30 or DVstick 33, a
-ThumbDV / DV3000, or a xombe stick). You must add a stick once in
-**Settings → Hardware** before astar will use it. P25 uses a software vocoder and requires no stick. D-Star can also use
+ThumbDV / DV3000, or a xombe stick). A xombe stick is trusted when Settings → Hardware (or the setup wizard's dongle page) sees it plugged in; any other stick needs one
+click on **Use This Stick** in **Settings → Hardware** before astar will use it. P25 uses a software vocoder and requires no stick. D-Star can also use
 astar's built-in **software vocoder**. This page covers which vocoder each mode
-uses, why sticks must be explicitly added, and which stick models astar can
-drive. [Hardware](hardware.md#vocoder-sticks) covers adding, removing and
+uses, why most sticks must be trusted with a click, and which stick models astar can
+drive. [Hardware](hardware.md#vocoder-sticks) covers using, removing and
 choosing a stick.
 
 ## Which vocoder each mode uses
@@ -21,7 +21,7 @@ The top of **Settings → Vocoders** lists one row per mode.
 
 | Choice | What it does |
 |---|---|
-| **Dongle (default)** | D-Star uses a vocoder stick added in the list below. |
+| **Dongle (default)** | D-Star uses a vocoder stick trusted in the list below. |
 | **Software (Bruce Perens' implementation)** | D-Star decodes voice on your Mac's CPU using Bruce Perens' AMBE implementation. No stick is required for D-Star, and no serial port is opened. |
 
 D-Star's codec (AMBE 3600×2400) is no longer covered by active patents, allowing
@@ -41,6 +41,9 @@ unavailable (see [Building the engine](../build/engine.md)). If you move from a
 build that includes the software vocoder to one that does not, the row turns
 orange and D-Star connections are refused until you select **Dongle**.
 
+Your D-Star vocoder selection is stored in local preferences under
+`vocoder.dstar` and is never included in an exported configuration.
+
 **System Fusion, NXDN, and DMR** need a stick. They use AMBE+2, which
 remains covered by US patent 8,359,197 until 2028-05-20, so astar has no
 software vocoder for these modes. Each row shows a lock and
@@ -53,10 +56,36 @@ you have added.
 decoded in software on your Mac; DVSI sticks do not support it. P25 is
 receive-only and in testing; see [Listening to P25 reflectors](p25.md).
 
-Your D-Star vocoder selection is stored in local preferences under
-`vocoder.dstar` and is never included in an exported configuration.
+## M17
 
-## Why you have to add the stick
+M17 voice uses **Codec 2**, a speech codec (a program that squeezes a voice
+into a few thousand bits per second and turns it back into sound). M17 sends it
+at 3200 bits per second. Unlike AMBE, Codec 2 is open, so no stick is involved.
+The **M17** row has a picker with two choices:
+
+| Choice | What it does |
+|---|---|
+| **astar Codec 2 (default)** | M17 uses Codec 2 code written inside astar itself. It is part of every astar build and needs nothing installed. |
+| **Codec 2 reference (LGPL)** | M17 uses the original Codec 2 library, the reference implementation. It needs either a copy of `libcodec2` installed on your Mac, or an astar build that links the reference in. |
+
+Both choices send and read the same frames, so a station on either one is heard
+by every M17 radio and reflector, and hears them. The choice only decides which
+code does the work on your Mac. Nothing switches by itself, and a change applies
+to the next M17 connection; a link that is already up keeps the codec it opened.
+
+If the reference can't be opened on your Mac, its menu entry is grayed out and a
+line under the row says so. If you had chosen the reference earlier (on a build
+or Mac that had it), the row keeps showing your choice and turns orange, and M17
+is **hidden from the network list** until you choose **astar Codec 2**. It is
+hidden, with the reason shown in this row, rather than left to run silent, and
+astar never swaps the choice behind your back.
+
+Like the D-Star choice, it is stored in local preferences under `vocoder.m17`
+(`astar` or `codec2`; absent means `astar`) and is never included in an exported
+configuration, because whether the reference exists depends on the Mac. For
+`astar-server`, the same choice is `[vocoder] m17` in `node.toml`.
+
+## Why you have to click Use This Stick
 
 Vocoder sticks and many radio **CAT/PTT cables** use the same FTDI USB chip.
 Over USB they report the same `0403:6015` vendor/product ID and the same
@@ -72,14 +101,14 @@ To prevent this, astar opens a vocoder port only if its **USB serial number** is
 on the trusted list. When the list is empty, astar opens no vocoder ports and
 hides D-Star, Fusion, NXDN, and DMR from the network picker. If a vocoder-class
 USB device is connected while the list is empty, the call card shows a notice
-with an **Add Vocoder…** button (click **×** to dismiss it if the device is a
-radio cable). A connection refused for this reason displays *"No trusted
+with an **Open Hardware Settings…** button (click **×** to dismiss it if the
+device is a radio cable). A connection refused for this reason displays *"No trusted
 vocoder — add one in Settings → Hardware"* with an **Open Hardware Settings…**
 button.
 
-## Adding, listing and choosing sticks
+## Using, listing and choosing sticks
 
-Adding a stick, the list of sticks, the **Stick** picker and the rule that the
+Using a stick, the list of sticks, the **Stick** picker and the rule that the
 list stays on this Mac all live on the [Hardware](hardware.md#vocoder-sticks)
 page, under **Settings → Hardware**.
 
@@ -104,18 +133,18 @@ a DVstick 33. To use the DVstick 33 anyway, choose it in the **Stick** picker
 in **Settings → Hardware**; astar then uses only that stick, and while all
 three of its channels are busy it does not borrow another one.
 
-A DVstick 33 is driven differently from a DVstick 30, which is why adding it
+A DVstick 33 is driven differently from a DVstick 30, which is why trusting it
 through **Settings → Hardware** matters:
 
 * it runs at 921 600 baud, twice a DVstick 30's speed, and starts up ignoring
   anything sent without a parity check, so astar resets it and turns that
   check off when it opens it;
 * astar switches on RTS/CTS flow control only after the chip has answered as
-  an AMBE-3003, and only for a stick that was added as one. DTR stays low;
+  an AMBE-3003, and only for a stick that was trusted as one. DTR stays low;
 * astar never sends it anything at a slower speed. Bytes sent at half its
   speed can look like a serial *break* to it, and a break makes a DVstick 33
   stop answering until it is unplugged and plugged back in. That is why
-  adding a stick asks at 921 600 baud first.
+  using a stick asks at 921 600 baud first.
 
 Each channel keeps one frame of each kind in flight, against four on a
 DVstick 30, because the chip stalls when its three channels together have

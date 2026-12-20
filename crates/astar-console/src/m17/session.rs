@@ -74,11 +74,13 @@ impl M17Session {
             ConsoleError::Device(format!("invalid M17 callsign {:?}", cfg.callsign))
         })?;
 
-        let (codec, _backend) =
-            astar_codec::codec2::open_codec2(&cfg.codec_dirs).ok_or_else(|| {
+        // Native always opens; the reference may not, and is then refused
+        // with a sentence that says what to choose instead, never replaced
+        // by the native codec behind the operator's back.
+        let (codec, _backend) = astar_codec::codec2::open_codec2_with(cfg.vocoder, &cfg.codec_dirs)
+            .ok_or_else(|| {
                 ConsoleError::Device(
-                    "codec2 unavailable: no runtime libcodec2 found and codec2-static not enabled"
-                        .to_string(),
+                    astar_codec::vocoder_choice::REFERENCE_CODEC2_UNAVAILABLE.to_string(),
                 )
             })?;
 
@@ -725,8 +727,8 @@ mod tests {
         push.send(vec![10_i16; 160]).unwrap();
         push.send(vec![20_i16; 160]).unwrap();
 
-        let (mut codec, _backend) = astar_codec::codec2::open_codec2(&[])
-            .expect("a codec must be available under this crate's dev-dependency codec2-static");
+        let (mut codec, _backend) =
+            astar_codec::codec2::open_codec2(&[]).expect("astar's own Codec 2 always opens");
         let mut tx = TxState::new();
         let shared = SharedState::new();
 
@@ -782,8 +784,8 @@ mod tests {
         push.send(vec![20_i16; 160]).unwrap();
         push.send(vec![30_i16; 160]).unwrap();
 
-        let (mut codec, _backend) = astar_codec::codec2::open_codec2(&[])
-            .expect("a codec must be available under this crate's dev-dependency codec2-static");
+        let (mut codec, _backend) =
+            astar_codec::codec2::open_codec2(&[]).expect("astar's own Codec 2 always opens");
         let mut tx = TxState::new();
         tx.stream_id = 0xBEEF;
         tx.frame_no = 5;
@@ -838,8 +840,8 @@ mod tests {
         let (recv_sock, send_sock) = loopback_pair();
         let (call_audio, push, _rx) = fake_call_audio();
         push.send(vec![30_i16; 160]).unwrap();
-        let (mut codec, _backend) = astar_codec::codec2::open_codec2(&[])
-            .expect("a codec must be available under this crate's dev-dependency codec2-static");
+        let (mut codec, _backend) =
+            astar_codec::codec2::open_codec2(&[]).expect("astar's own Codec 2 always opens");
         let mut tx = TxState::new();
         tx.frame_no = 7;
         let shared = SharedState::new();
@@ -892,8 +894,8 @@ mod tests {
     fn a_tap_set_mid_transmission_records_the_rest_of_it() {
         let (_recv_sock, send_sock) = loopback_pair();
         let (call_audio, push, _rx) = fake_call_audio();
-        let (mut codec, _backend) = astar_codec::codec2::open_codec2(&[])
-            .expect("a codec must be available under this crate's dev-dependency codec2-static");
+        let (mut codec, _backend) =
+            astar_codec::codec2::open_codec2(&[]).expect("astar's own Codec 2 always opens");
         let mut tx = TxState::new();
         let shared = SharedState::new();
         assert!(apply_ptt_edge(
@@ -957,6 +959,7 @@ mod tests {
                 module: b'A',
                 callsign: "AJ7HR".to_string(),
                 codec_dirs: vec![],
+                vocoder: astar_codec::vocoder_choice::M17Vocoder::Native,
                 keepalive_timeout: Duration::from_secs(30),
             },
             fake_call_audio().0,

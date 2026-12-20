@@ -1016,7 +1016,8 @@ pub fn station_adapter(cfg: &Config, net: &NetCfg) -> Made {
         cfg.vocoder.dstar,
         &cfg.vocoder.trusted_serials,
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| e.to_string())?
+    .with_m17_vocoder(cfg.vocoder.m17);
     Ok(Box::new(adapter))
 }
 

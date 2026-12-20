@@ -782,6 +782,9 @@ pub const IAX_ERR_PICTURE: c_int = -29;
 /// not this one's.
 pub const IAX_ERR_SUPERSEDED: c_int = -30;
 
+/// `RadioID` database error — open, migrate, query or fetch failed.
+pub const IAX_ERR_RADIOID: c_int = -31;
+
 /// Number of log-spaced dBFS bins [`iax_station_mic_spectrum`] writes when
 /// monitoring (iax-e73e). Size the `out` array to (at least) this; a larger
 /// buffer is fine (the extra entries are left untouched). A literal here so
@@ -2990,6 +2993,7 @@ pub unsafe extern "C" fn iax_error_text(code: c_int) -> *const c_char {
         IAX_ERR_PTT_LATCHED => b"ptt source is latched: release it first\0",
         IAX_ERR_PICTURE => b"picture not sent\0",
         IAX_ERR_SUPERSEDED => b"replaced by a newer request\0",
+        IAX_ERR_RADIOID => b"radioid database error\0",
         IAX_ERR_IAX => b"iax error\0",
         IAX_ERR_SERIAL => b"serial error\0",
         IAX_ERR_UTF8 => b"argument was not valid utf-8\0",
@@ -3235,7 +3239,7 @@ mod ptt_ffi_loopback_tests {
         let addr = spawn_reflector();
         assert!(
             station.inner.m17_available(),
-            "Codec 2 must be available for the loopback link (the codec2-static dev-dependency)"
+            "Codec 2 must be available for the loopback link (astar's own always is)"
         );
         station
             .inner
@@ -5544,6 +5548,75 @@ pub extern "C" fn astar_dstar_software_vocoder_compiled() -> c_int {
     c_int::from(astar_station::software_dstar_vocoder_compiled())
 }
 
+/// Choose M17's Codec 2: `"astar"` (astar's own pure-Rust Codec 2, the
+/// default) or `"codec2"` (the LGPL Codec 2 reference), exactly. Applies to
+/// every later M17 connect and M17 monitor and to the snapshot's
+/// `m17_available`; a live session keeps the codec it opened.
+///
+/// `"codec2"` is accepted in every build; where no reference backend can be
+/// opened (see [`astar_m17_reference_codec2_available`]) the next M17 connect
+/// fails with a sentence saying so, rather than quietly using astar's own.
+///
+/// Returns [`IAX_OK`], [`IAX_ERR_NULL`] (NULL `st` or `vocoder`),
+/// [`IAX_ERR_UTF8`], [`IAX_ERR_UNSUPPORTED`] (any other string), or
+/// [`IAX_ERR_PANIC`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_station_set_m17_vocoder(
+    st: *mut IaxStation,
+    vocoder: *const c_char,
+) -> c_int {
+    if st.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let station = unsafe { &*st };
+    catch_unwind(AssertUnwindSafe(|| {
+        let name = match unsafe { req_str(vocoder) } {
+            Ok(s) => s,
+            Err(code) => return code,
+        };
+        match astar_station::M17Vocoder::parse(name) {
+            Some(v) => {
+                station.inner.set_m17_vocoder(v);
+                IAX_OK
+            }
+            None => IAX_ERR_UNSUPPORTED,
+        }
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// Write the station's M17 Codec 2 choice (`"astar"` or `"codec2"`) into
+/// `buf` (NUL-terminated, truncate-safe). Returns the bytes the name needs
+/// (excluding the NUL), or a negative `IAX_ERR_*`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_station_m17_vocoder(
+    st: *mut IaxStation,
+    buf: *mut c_char,
+    len: usize,
+) -> c_int {
+    if st.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let station = unsafe { &*st };
+    catch_unwind(AssertUnwindSafe(|| {
+        let name = station.inner.m17_vocoder().as_str();
+        unsafe { fill_buf(name, buf, len) }
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// `1` when the Codec 2 reference (`"codec2"`) can be opened right now,
+/// `0` when it cannot. A probe, not a build flag: it opens the linked
+/// `codec2-static` backend if there is one, else tries to `dlopen` a system
+/// `libcodec2` (the `IAX_CODEC2_PATH` override, then the system library
+/// directories; not a station's [`iax_station_set_codec_dirs`]). A
+/// front-end greys the reference choice out on `0`. Not for a hot path:
+/// call it when a settings screen opens.
+#[unsafe(no_mangle)]
+pub extern "C" fn astar_m17_reference_codec2_available() -> c_int {
+    catch_unwind(|| c_int::from(astar_station::reference_codec2_available(&[]))).unwrap_or(0)
+}
+
 /// Choose P25 Phase 1's vocoder for the next P25 connect: `"op25"` (the
 /// default) or `"vocals"` (experimental; see [`astar_vocals_compiled`]). A
 /// live link keeps the vocoder it opened. `"vocals"` is accepted in every
@@ -5616,6 +5689,7 @@ fn candidates_json(list: &[astar_station::VocoderCandidate]) -> String {
                 "port": c.port,
                 "product": c.product,
                 "kind": c.family.as_str(),
+                "usb_id": format!("{:04x}:{:04x}", c.vid, c.pid),
             })
         })
         .collect();
@@ -5624,8 +5698,9 @@ fn candidates_json(list: &[astar_station::VocoderCandidate]) -> String {
 
 /// List the vocoder-class USB serial ports that could be enrolled, as a JSON
 /// array `[{"serial":"…","port":"/dev/cu.…","product":"…"|null,
-/// "kind":"dvsi"|"xombe"}, …]` (`product` is the USB product string, when the
-/// device reports one; `kind` says who made the stick), into `buf`
+/// "kind":"dvsi"|"xombe","usb_id":"vvvv:pppp"}, …]` (`product` is the USB
+/// product string, when the device reports one; `kind` says who made the
+/// stick; `usb_id` is the USB vendor:product id in lower-case hex), into `buf`
 /// (NUL-terminated, truncate-safe). **Enumeration only: no port is opened.**
 /// Ports with no USB serial number are omitted (they can never be trusted).
 /// Includes sticks already trusted; the caller marks those. Empty (`[]`)
@@ -5687,6 +5762,90 @@ pub unsafe extern "C" fn astar_vocoder_enrol(
         enrol_code(&outcome) as c_int
     }))
     .unwrap_or(IAX_ERR_PANIC)
+}
+
+#[cfg(test)]
+mod m17_vocoder_tests {
+    use super::*;
+    use std::ffi::CString;
+
+    fn new_station() -> *mut IaxStation {
+        let cfg = IaxConfig {
+            input: std::ptr::null(),
+            output: std::ptr::null(),
+            portal_user: std::ptr::null(),
+            portal_pass: std::ptr::null(),
+            portal_node: std::ptr::null(),
+            secret: std::ptr::null(),
+            codec_policy: std::ptr::null(),
+            app_client_id: std::ptr::null(),
+            portal_auth: 0,
+        };
+        let st = unsafe { iax_station_new(std::ptr::from_ref(&cfg)) };
+        assert!(!st.is_null());
+        st
+    }
+
+    fn read(st: *mut IaxStation) -> String {
+        let mut buf = [0 as c_char; 32];
+        let n = unsafe { iax_station_m17_vocoder(st, buf.as_mut_ptr(), buf.len()) };
+        assert!(n > 0);
+        unsafe { CStr::from_ptr(buf.as_ptr()) }
+            .to_str()
+            .unwrap()
+            .to_string()
+    }
+
+    #[test]
+    fn defaults_to_astars_own_and_takes_only_the_two_names() {
+        let st = new_station();
+        assert_eq!(read(st), "astar");
+        for (name, rc, after) in [
+            ("codec2", IAX_OK, "codec2"),
+            ("Codec2", IAX_ERR_UNSUPPORTED, "codec2"),
+            ("native", IAX_ERR_UNSUPPORTED, "codec2"),
+            ("", IAX_ERR_UNSUPPORTED, "codec2"),
+            ("astar", IAX_OK, "astar"),
+        ] {
+            let c = CString::new(name).unwrap();
+            assert_eq!(
+                unsafe { iax_station_set_m17_vocoder(st, c.as_ptr()) },
+                rc,
+                "{name:?}"
+            );
+            assert_eq!(read(st), after, "{name:?}");
+        }
+        assert_eq!(
+            unsafe { iax_station_set_m17_vocoder(st, std::ptr::null()) },
+            IAX_ERR_NULL
+        );
+        unsafe { iax_station_free(st) };
+    }
+
+    #[test]
+    fn null_station_is_refused() {
+        let c = CString::new("astar").unwrap();
+        assert_eq!(
+            unsafe { iax_station_set_m17_vocoder(std::ptr::null_mut(), c.as_ptr()) },
+            IAX_ERR_NULL
+        );
+        let mut buf = [0 as c_char; 8];
+        assert_eq!(
+            unsafe { iax_station_m17_vocoder(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len()) },
+            IAX_ERR_NULL
+        );
+    }
+
+    #[test]
+    fn reference_available_flag_is_the_probe() {
+        assert_eq!(
+            astar_m17_reference_codec2_available(),
+            c_int::from(astar_station::reference_codec2_available(&[]))
+        );
+        // Test builds link codec2-static through a dev-dependency, so the
+        // reference always opens here.
+        assert_eq!(astar_m17_reference_codec2_available(), 1);
+    }
 }
 
 #[cfg(test)]
@@ -5947,12 +6106,16 @@ mod vocoder_trust_tests {
                 serial: "A1".into(),
                 port: "/dev/x".into(),
                 product: Some("xombe".into()),
+                vid: 0x2E8A,
+                pid: 0x0009,
                 family: astar_station::StickFamily::Xombe,
             },
             astar_station::VocoderCandidate {
                 serial: "B2".into(),
                 port: "/dev/y".into(),
                 product: None,
+                vid: 0x0403,
+                pid: 0x6015,
                 family: astar_station::StickFamily::Dvsi,
             },
         ];
@@ -5961,6 +6124,31 @@ mod vocoder_trust_tests {
         assert_eq!(v[0]["kind"], "xombe");
         assert!(v[1]["product"].is_null());
         assert_eq!(v[1]["kind"], "dvsi");
+    }
+
+    #[test]
+    fn candidates_json_carries_the_usb_id() {
+        let list = vec![
+            astar_station::VocoderCandidate {
+                serial: "A1".into(),
+                port: "/dev/x".into(),
+                product: None,
+                vid: 0x2E8A,
+                pid: 0x0009,
+                family: astar_station::StickFamily::Xombe,
+            },
+            astar_station::VocoderCandidate {
+                serial: "B2".into(),
+                port: "/dev/y".into(),
+                product: None,
+                vid: 0x0403,
+                pid: 0x6015,
+                family: astar_station::StickFamily::Dvsi,
+            },
+        ];
+        let v: serde_json::Value = serde_json::from_str(&candidates_json(&list)).unwrap();
+        assert_eq!(v[0]["usb_id"], "2e8a:0009");
+        assert_eq!(v[1]["usb_id"], "0403:6015");
     }
 
     #[test]
@@ -8936,5 +9124,799 @@ mod settings_test_tests {
             IAX_DMR_LOGIN_UNREACHABLE
         );
         unsafe { iax_station_free(st) };
+    }
+}
+
+// ---------------------------------------------------------------------------
+// RadioID (Task 8): local lookups so a heard callsign/ID resolves to a person.
+// A separate handle from `IaxStation` — the database is opened and shared
+// independently of any station.
+// ---------------------------------------------------------------------------
+
+/// One operator, flattened for C.
+///
+/// Fixed-size arrays rather than pointers: there is then nothing to own and
+/// nothing for a caller to free, which is the whole ownership question gone.
+/// The sizes are generous against the live data — the longest country string
+/// is well under 48 bytes — and any longer value is truncated at a character
+/// boundary rather than overflowing.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct IaxOperator {
+    /// 0 = DMR, 1 = NXDN. Matches `IdSource`.
+    pub source: u32,
+    /// The registered number.
+    pub radio_id: u32,
+    /// NUL-terminated callsign.
+    pub callsign: [c_char; 16],
+    /// NUL-terminated given name.
+    pub first: [c_char; 40],
+    /// NUL-terminated surname.
+    pub last: [c_char; 40],
+    /// NUL-terminated city.
+    pub city: [c_char; 48],
+    /// NUL-terminated state or province.
+    pub state: [c_char; 40],
+    /// NUL-terminated country.
+    pub country: [c_char; 48],
+}
+
+impl Default for IaxOperator {
+    fn default() -> Self {
+        Self {
+            source: 0,
+            radio_id: 0,
+            callsign: [0; 16],
+            first: [0; 40],
+            last: [0; 40],
+            city: [0; 48],
+            state: [0; 40],
+            country: [0; 48],
+        }
+    }
+}
+
+fn fill(dst: &mut [c_char], src: &str) {
+    dst.fill(0);
+    let limit = dst.len() - 1; // always leave the NUL
+    let mut end = src.len().min(limit);
+    // Never split a UTF-8 sequence: a half character is not a C string anyone
+    // can render.
+    while end > 0 && !src.is_char_boundary(end) {
+        end -= 1;
+    }
+    for (slot, byte) in dst.iter_mut().zip(src.as_bytes()[..end].iter()) {
+        // Byte-for-byte reinterpretation into C-string storage, not a numeric
+        // conversion: `c_char` is `i8` on x86-64/Apple but `u8` on
+        // aarch64/arm Linux, so the cast must stay generic over both rather
+        // than pinned to `i8` via `cast_signed`.
+        #[allow(clippy::cast_possible_wrap)]
+        let ch = *byte as c_char;
+        *slot = ch;
+    }
+}
+
+impl IaxOperator {
+    fn from_operator(op: &astar_radioid::Operator) -> Self {
+        let mut out = Self {
+            source: op.source as u32,
+            radio_id: op.radio_id,
+            ..Self::default()
+        };
+        fill(&mut out.callsign, &op.callsign);
+        fill(&mut out.first, &op.first);
+        fill(&mut out.last, &op.last);
+        fill(&mut out.city, &op.city);
+        fill(&mut out.state, &op.state);
+        fill(&mut out.country, &op.country);
+        out
+    }
+}
+
+/// How many lookups the handle remembers. A session sees perhaps a dozen
+/// distinct talkers, so this will not fill; see `astar_radioid::cache`.
+const RADIOID_CACHE_CAPACITY: usize = 256;
+
+/// An open `RadioID` database. Opaque to C.
+///
+/// The cache lives here rather than inside `RadioIdDb` because this is where
+/// the per-tick traffic arrives: a client re-renders the talker line many times
+/// a second and calls straight back in.
+///
+/// Both fields carry their own `Mutex`, and that is load-bearing, not just the
+/// cache's: this handle is shared across threads behind a bare `*mut`, and
+/// `rusqlite::Connection` is `Send` but **not** `Sync` — its statement cache
+/// is a `RefCell`, so two threads calling in on the same handle at once would
+/// race that borrow flag, which is undefined behaviour, not merely a stale
+/// read. Each lock is held only around its own field's use and the two are
+/// never held at once, so there is no ordering to get wrong.
+pub struct IaxRadioId {
+    db: std::sync::Mutex<astar_radioid::db::RadioIdDb>,
+    cache: std::sync::Mutex<astar_radioid::cache::LookupCache>,
+}
+
+/// Open the database at `path`, creating it if absent.
+///
+/// Returns NULL on failure. A database that has never been synced opens
+/// successfully and answers every lookup with a miss.
+///
+/// # Safety
+/// `path` must be a NUL-terminated UTF-8 string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_radioid_open(path: *const c_char) -> *mut IaxRadioId {
+    if path.is_null() {
+        return std::ptr::null_mut();
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(p) = (unsafe { CStr::from_ptr(path) }).to_str() else {
+            return std::ptr::null_mut();
+        };
+        match astar_radioid::db::RadioIdDb::open(std::path::Path::new(p)) {
+            Ok(db) => Box::into_raw(Box::new(IaxRadioId {
+                db: std::sync::Mutex::new(db),
+                cache: std::sync::Mutex::new(astar_radioid::cache::LookupCache::new(
+                    RADIOID_CACHE_CAPACITY,
+                )),
+            })),
+            Err(_) => std::ptr::null_mut(),
+        }
+    }))
+    .unwrap_or(std::ptr::null_mut())
+}
+
+/// Close a handle from [`iax_radioid_open`].
+///
+/// # Safety
+/// `handle` must come from `iax_radioid_open` and must not be used again.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_radioid_close(handle: *mut IaxRadioId) {
+    if handle.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        drop(unsafe { Box::from_raw(handle) });
+    }));
+}
+
+/// Look up one operator by registry and number.
+///
+/// Returns 0 on a hit, 1 on a miss, or a negative `IAX_ERR_*`.
+///
+/// # Safety
+/// `handle` must be live and `out` must point to one writable `IaxOperator`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_radioid_lookup_id(
+    handle: *mut IaxRadioId,
+    source: u32,
+    radio_id: u32,
+    out: *mut IaxOperator,
+) -> c_int {
+    if handle.is_null() || out.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let this = unsafe { &*handle };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(src) = astar_radioid::IdSource::from_i64(i64::from(source)) else {
+            return IAX_ERR_RADIOID;
+        };
+        let now = astar_radioid::sync::now_unix();
+
+        // Consult the cache first. A miss here must still be recorded, or an
+        // unknown id is re-queried on every UI tick forever.
+        if let Ok(cache) = this.cache.lock()
+            && let Some(hit) = cache.get_id(src, radio_id, now)
+        {
+            return match hit {
+                Some(op) => {
+                    unsafe { std::ptr::write(out, IaxOperator::from_operator(&op)) };
+                    0
+                }
+                None => 1,
+            };
+        }
+
+        let Ok(db) = this.db.lock() else {
+            return IAX_ERR_RADIOID;
+        };
+        match db.by_id(src, radio_id) {
+            Ok(found) => {
+                drop(db);
+                if let Ok(mut cache) = this.cache.lock() {
+                    // No TTL: a local answer cannot go stale without a sync,
+                    // and a sync invalidates the whole cache.
+                    cache.put_id(src, radio_id, found.clone(), None, now);
+                }
+                match found {
+                    Some(op) => {
+                        unsafe { std::ptr::write(out, IaxOperator::from_operator(&op)) };
+                        0
+                    }
+                    None => 1,
+                }
+            }
+            Err(_) => IAX_ERR_RADIOID,
+        }
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// Look up every ID registered to `callsign`.
+///
+/// Writes at most `cap` entries into `out` and stores the number available in
+/// `found` — which may exceed `cap`, so a caller can tell it was truncated.
+/// `found` may be NULL, in which case the count is not written. Returns 0 on
+/// success or a negative `IAX_ERR_*`.
+///
+/// # Safety
+/// `handle` must be live, `callsign` NUL-terminated, and `out` must point to
+/// `cap` writable `IaxOperator` values.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_radioid_lookup_callsign(
+    handle: *mut IaxRadioId,
+    callsign: *const c_char,
+    out: *mut IaxOperator,
+    cap: usize,
+    found: *mut usize,
+) -> c_int {
+    if handle.is_null() || callsign.is_null() || out.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let this = unsafe { &*handle };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(call) = (unsafe { CStr::from_ptr(callsign) }).to_str() else {
+            return IAX_ERR_UTF8;
+        };
+        let now = astar_radioid::sync::now_unix();
+
+        let cached = this
+            .cache
+            .lock()
+            .ok()
+            .and_then(|c| c.get_callsign(call, now));
+        let ops = if let Some(ops) = cached {
+            ops
+        } else {
+            let Ok(db) = this.db.lock() else {
+                return IAX_ERR_RADIOID;
+            };
+            let looked_up = db.by_callsign(call);
+            drop(db);
+            match looked_up {
+                Ok(ops) => {
+                    if let Ok(mut c) = this.cache.lock() {
+                        c.put_callsign(call, ops.clone(), None, now);
+                    }
+                    ops
+                }
+                Err(_) => return IAX_ERR_RADIOID,
+            }
+        };
+
+        if !found.is_null() {
+            unsafe { std::ptr::write(found, ops.len()) };
+        }
+        for (i, op) in ops.iter().take(cap).enumerate() {
+            unsafe { std::ptr::write(out.add(i), IaxOperator::from_operator(op)) };
+        }
+        0
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// `IaxRadioIdSyncResult::status`: at least one registry was replaced.
+pub const IAX_RADIOID_UPDATED: u32 = 0;
+/// Every registry answered 304: what is held is current.
+pub const IAX_RADIOID_UNCHANGED: u32 = 1;
+/// The automatic cadence has not elapsed; `wait_secs` is the time left.
+pub const IAX_RADIOID_NOT_DUE: u32 = 2;
+/// Inside the 24-hour manual floor; `wait_secs` is the time left.
+pub const IAX_RADIOID_FLOOR: u32 = 3;
+/// The cadence is "never" and the trigger was automatic.
+pub const IAX_RADIOID_DISABLED: u32 = 4;
+
+/// What one [`iax_radioid_sync`] call did. Fixed-size, nothing to free.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct IaxRadioIdSyncResult {
+    /// One of the `IAX_RADIOID_*` status codes.
+    pub status: u32,
+    /// Rows now held across both registries (on `UPDATED`).
+    pub rows: u64,
+    /// Rows the reader could not use (on `UPDATED`).
+    pub skipped: u64,
+    /// Seconds until a sync would run (on `NOT_DUE` and `FLOOR`).
+    pub wait_secs: u64,
+    /// NUL-terminated. On a partial `UPDATED`, `"<source>: <error>"` joined
+    /// by `"; "`; on a failed sync, the error text; otherwise empty.
+    pub message: [c_char; 256],
+}
+
+impl Default for IaxRadioIdSyncResult {
+    fn default() -> Self {
+        Self {
+            status: 0,
+            rows: 0,
+            skipped: 0,
+            wait_secs: 0,
+            message: [0; 256],
+        }
+    }
+}
+
+/// Row counts and freshness of a database, for the Settings line.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct IaxRadioIdStats {
+    /// Rows from the DMR registry.
+    pub dmr: u64,
+    /// Rows from the NXDN registry.
+    pub nxdn: u64,
+    /// Unix seconds of the last successful sync; 0 means never.
+    pub synced_at: u64,
+}
+
+/// Sync the database at `path` from `base_url` (NULL = radioid.net).
+///
+/// **Blocking**: it downloads two dumps, so call it off the main thread.
+/// `manual` selects the manual trigger (24-hour floor) over the automatic one
+/// (gated by `interval_secs`; 0 means never). Creates the parent directory.
+/// Returns 0 with `out` filled, or `IAX_ERR_RADIOID` with the error text in
+/// `out->message`.
+///
+/// # Safety
+/// `path` (and `base_url`, if non-NULL) must be NUL-terminated UTF-8 strings
+/// and `out` must point to one writable `IaxRadioIdSyncResult`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_radioid_sync(
+    path: *const c_char,
+    base_url: *const c_char,
+    manual: bool,
+    interval_secs: u64,
+    out: *mut IaxRadioIdSyncResult,
+) -> c_int {
+    use astar_radioid::{Cadence, SkipReason, SyncOutcome, Syncer, Trigger, UreqFetcher};
+    if path.is_null() || out.is_null() {
+        return IAX_ERR_NULL;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(p) = (unsafe { CStr::from_ptr(path) }).to_str() else {
+            return IAX_ERR_UTF8;
+        };
+        let base = if base_url.is_null() {
+            None
+        } else {
+            match (unsafe { CStr::from_ptr(base_url) }).to_str() {
+                Ok(b) => Some(b),
+                Err(_) => return IAX_ERR_UTF8,
+            }
+        };
+        let path = std::path::Path::new(p);
+        let mut res = IaxRadioIdSyncResult::default();
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty())
+            && let Err(e) = std::fs::create_dir_all(dir)
+        {
+            fill(&mut res.message, &e.to_string());
+            unsafe { std::ptr::write(out, res) };
+            return IAX_ERR_RADIOID;
+        }
+        let cadence = if interval_secs == 0 {
+            Cadence::Never
+        } else {
+            Cadence::from_secs(interval_secs)
+        };
+        let mut syncer = Syncer::new(path, UreqFetcher::default()).with_cadence(cadence);
+        if let Some(b) = base {
+            syncer = syncer.with_base_url(b);
+        }
+        let trigger = if manual {
+            Trigger::Manual
+        } else {
+            Trigger::Automatic
+        };
+        match syncer.sync(trigger, astar_radioid::sync::now_unix()) {
+            Ok(SyncOutcome::Updated {
+                rows,
+                skipped,
+                failed,
+            }) => {
+                res.status = IAX_RADIOID_UPDATED;
+                res.rows = rows as u64;
+                res.skipped = skipped as u64;
+                let msg = failed
+                    .iter()
+                    .map(|(src, err)| format!("{}: {err}", src.api_segment()))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                fill(&mut res.message, &msg);
+            }
+            Ok(SyncOutcome::Unchanged) => res.status = IAX_RADIOID_UNCHANGED,
+            Ok(SyncOutcome::Skipped(SkipReason::NotDue { due_in })) => {
+                res.status = IAX_RADIOID_NOT_DUE;
+                res.wait_secs = due_in;
+            }
+            Ok(SyncOutcome::Skipped(SkipReason::FloorNotElapsed { retry_after })) => {
+                res.status = IAX_RADIOID_FLOOR;
+                res.wait_secs = retry_after;
+            }
+            Ok(SyncOutcome::Skipped(SkipReason::Disabled)) => res.status = IAX_RADIOID_DISABLED,
+            Err(e) => {
+                fill(&mut res.message, &e.to_string());
+                unsafe { std::ptr::write(out, res) };
+                return IAX_ERR_RADIOID;
+            }
+        }
+        unsafe { std::ptr::write(out, res) };
+        0
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// Counts and last-sync time of the database at `path`, without creating it:
+/// a missing file reads as all zeros.
+///
+/// # Safety
+/// `path` must be a NUL-terminated UTF-8 string and `out` must point to one
+/// writable `IaxRadioIdStats`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_radioid_stats(
+    path: *const c_char,
+    out: *mut IaxRadioIdStats,
+) -> c_int {
+    if path.is_null() || out.is_null() {
+        return IAX_ERR_NULL;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(p) = (unsafe { CStr::from_ptr(path) }).to_str() else {
+            return IAX_ERR_UTF8;
+        };
+        match astar_radioid::stats_at(std::path::Path::new(p)) {
+            Ok(s) => {
+                unsafe {
+                    std::ptr::write(
+                        out,
+                        IaxRadioIdStats {
+                            dmr: s.dmr as u64,
+                            nxdn: s.nxdn as u64,
+                            synced_at: s.synced_at.unwrap_or(0),
+                        },
+                    );
+                }
+                0
+            }
+            Err(_) => IAX_ERR_RADIOID,
+        }
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// Delete the database at `path` and its `-wal`, `-shm` and `-journal`
+/// files. A database that is already gone is success.
+///
+/// # Safety
+/// `path` must be a NUL-terminated UTF-8 string, and no handle from
+/// `iax_radioid_open` may still be open on it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_radioid_remove(path: *const c_char) -> c_int {
+    if path.is_null() {
+        return IAX_ERR_NULL;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(p) = (unsafe { CStr::from_ptr(path) }).to_str() else {
+            return IAX_ERR_UTF8;
+        };
+        match astar_radioid::remove_database(std::path::Path::new(p)) {
+            Ok(()) => 0,
+            Err(_) => IAX_ERR_RADIOID,
+        }
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+#[cfg(test)]
+mod radioid_tests {
+    //! Offline coverage of the `RadioID` ABI surface (Task 8): the C-facing
+    //! struct stays a valid C string under truncation, a miss is cached (not
+    //! re-queried on every tick), and NULL handles/out-pointers are refused
+    //! rather than dereferenced.
+    use super::*;
+
+    #[test]
+    fn radioid_error_code_is_unique() {
+        // -21..-30 are NXDN, DMR, Record, EchoLink, the PTT lease/invalid/
+        // latched codes, P25 and the two picture codes; this must not collide.
+        assert_eq!(IAX_ERR_RADIOID, -31);
+        for other in [
+            IAX_ERR_SUPERSEDED,
+            IAX_ERR_PICTURE,
+            IAX_ERR_P25,
+            IAX_ERR_PTT_LATCHED,
+            IAX_ERR_INVALID,
+            IAX_ERR_NOT_LEASED,
+            IAX_ERR_ECHOLINK,
+            IAX_ERR_RECORD,
+            IAX_ERR_DMR,
+            IAX_ERR_NXDN,
+            IAX_ERR_YSF,
+            IAX_ERR_DSTAR,
+            IAX_ERR_M17,
+            IAX_ERR_AUDIO,
+        ] {
+            assert_ne!(IAX_ERR_RADIOID, other);
+        }
+    }
+
+    #[test]
+    fn operator_struct_is_null_terminated_and_truncates_rather_than_overflowing() {
+        let long = "X".repeat(500);
+        let op = astar_radioid::Operator {
+            source: astar_radioid::IdSource::Dmr,
+            radio_id: 3_100_042,
+            callsign: long.clone(),
+            first: long.clone(),
+            last: String::new(),
+            city: long,
+            state: String::new(),
+            country: String::new(),
+        };
+        let c = IaxOperator::from_operator(&op);
+        // Every field must remain a valid C string.
+        assert_eq!(c.callsign[c.callsign.len() - 1], 0);
+        assert_eq!(c.city[c.city.len() - 1], 0);
+        assert_eq!(c.radio_id, 3_100_042);
+    }
+
+    #[test]
+    fn fill_truncates_multibyte_utf8_at_a_character_boundary() {
+        // U+1F600 is 4 bytes. `first` is a 40-byte field, leaving a 39-byte
+        // limit — not a multiple of 4 — so a naive byte-count truncation
+        // lands mid-character unless `fill`'s boundary walk-back catches it.
+        let ch = '\u{1F600}';
+        let src = ch.to_string().repeat(20); // 80 bytes, well past the field
+        let mut dst = [0 as c_char; 40];
+        fill(&mut dst, &src);
+
+        // The NUL terminator is still present.
+        assert_eq!(dst[dst.len() - 1], 0);
+
+        // Reinterpret byte-for-byte (mirrors what a C reader does) and read
+        // back only up to the first NUL.
+        let raw: &[u8] =
+            unsafe { std::slice::from_raw_parts(dst.as_ptr().cast::<u8>(), dst.len()) };
+        let end = raw
+            .iter()
+            .position(|&b| b == 0)
+            .expect("NUL must be present");
+        let s =
+            std::str::from_utf8(&raw[..end]).expect("truncation must not split a UTF-8 sequence");
+
+        // 39 / 4 = 9 whole characters (36 bytes); the 10th would need 4 more
+        // bytes but only 3 remain, so it must be dropped, not split.
+        assert_eq!(
+            end, 36,
+            "9 whole 4-byte characters fit in the 39-byte limit"
+        );
+        assert_eq!(s, ch.to_string().repeat(9));
+    }
+
+    #[test]
+    fn a_repeated_lookup_is_served_from_the_cache_not_the_database() {
+        // The talker line re-renders on every UI tick. Without this the handle
+        // reaches the disk at 10 Hz, which is the entire reason cache.rs exists.
+        let dir = std::env::temp_dir().join(format!("astar-abi-cache-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("radioid.sqlite3");
+        let c_path = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+
+        let h = unsafe { iax_radioid_open(c_path.as_ptr()) };
+        assert!(!h.is_null());
+        let mut out = IaxOperator::default();
+
+        // Two misses on an empty database. The second must not re-query.
+        let a = unsafe { iax_radioid_lookup_id(h, 0, 3_100_042, &raw mut out) };
+        let b = unsafe { iax_radioid_lookup_id(h, 0, 3_100_042, &raw mut out) };
+        assert_eq!(a, 1);
+        assert_eq!(b, 1, "a cached miss is still a miss");
+        let cached = unsafe { &*h }.cache.lock().unwrap();
+        assert!(
+            cached
+                .get_id(
+                    astar_radioid::IdSource::Dmr,
+                    3_100_042,
+                    astar_radioid::sync::now_unix()
+                )
+                .is_some(),
+            "the miss must be recorded, or an unknown id is re-queried forever"
+        );
+        drop(cached);
+        unsafe { iax_radioid_close(h) };
+    }
+
+    #[test]
+    fn a_null_handle_is_refused_rather_than_dereferenced() {
+        let mut out = IaxOperator::default();
+        let rc = unsafe { iax_radioid_lookup_id(std::ptr::null_mut(), 0, 1, &raw mut out) };
+        assert_eq!(rc, IAX_ERR_NULL);
+    }
+
+    #[test]
+    fn a_null_out_pointer_is_refused() {
+        let mut out = IaxOperator::default();
+        let rc = unsafe {
+            iax_radioid_lookup_callsign(
+                std::ptr::null_mut(),
+                c"W2ZZZ".as_ptr(),
+                &raw mut out,
+                1,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(rc, IAX_ERR_NULL);
+    }
+
+    // ---- path-based sync / stats / remove ----
+
+    use astar_http::Response;
+    use astar_http::testing::{Stub, serve};
+    use std::ffi::CString;
+
+    fn tdir(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("astar-abi-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    const HEAD: &str = "RADIO_ID,CALLSIGN,FIRST_NAME,LAST_NAME,CITY,STATE,COUNTRY\n";
+
+    fn dump_stub(nxdn_ok: bool, dmr_ok: bool) -> Stub {
+        serve(move |req| {
+            let path = req.path().split('?').next().unwrap_or("").to_string();
+            if path == astar_radioid::IdSource::Dmr.dump_path() && dmr_ok {
+                Response::text(
+                    200,
+                    format!(
+                        "{HEAD}3100001,N0CALL,Ada,Byron,Devon,England,United Kingdom\n\
+                         3100002,W2ZZZ,Grace,,Baltimore,Maryland,United States\n"
+                    ),
+                )
+            } else if path == astar_radioid::IdSource::Nxdn.dump_path() && nxdn_ok {
+                Response::text(
+                    200,
+                    format!("{HEAD}5,N0CALL,Ada,Byron,Devon,England,United Kingdom\n"),
+                )
+            } else {
+                Response::text(500, "boom")
+            }
+        })
+    }
+
+    fn cs(s: &str) -> CString {
+        CString::new(s).unwrap()
+    }
+
+    fn message(r: &IaxRadioIdSyncResult) -> String {
+        unsafe { CStr::from_ptr(r.message.as_ptr()) }
+            .to_str()
+            .unwrap()
+            .to_string()
+    }
+
+    fn sync(
+        path: &CString,
+        url: &CString,
+        manual: bool,
+        interval: u64,
+    ) -> (c_int, IaxRadioIdSyncResult) {
+        let mut out = IaxRadioIdSyncResult::default();
+        let rc = unsafe {
+            iax_radioid_sync(path.as_ptr(), url.as_ptr(), manual, interval, &raw mut out)
+        };
+        (rc, out)
+    }
+
+    #[test]
+    fn ffi_sync_against_a_loopback_stub_updates_and_counts() {
+        let stub = dump_stub(true, true);
+        let path = cs(tdir("sync").join("sub/radioid.sqlite3").to_str().unwrap());
+        let url = cs(&stub.url());
+        let (rc, out) = sync(&path, &url, true, 604_800);
+        assert_eq!(rc, 0);
+        assert_eq!(out.status, IAX_RADIOID_UPDATED);
+        assert_eq!(out.rows, 3);
+        assert_eq!(message(&out), "");
+        let mut st = IaxRadioIdStats::default();
+        assert_eq!(unsafe { iax_radioid_stats(path.as_ptr(), &raw mut st) }, 0);
+        assert_eq!((st.dmr, st.nxdn), (2, 1));
+        assert!(st.synced_at > 0);
+    }
+
+    #[test]
+    fn ffi_manual_sync_inside_the_floor_reports_wait() {
+        let stub = dump_stub(true, true);
+        let path = cs(tdir("floor").join("radioid.sqlite3").to_str().unwrap());
+        let url = cs(&stub.url());
+        assert_eq!(sync(&path, &url, true, 604_800).0, 0);
+        let before = stub.requests().len();
+        let (rc, out) = sync(&path, &url, true, 604_800);
+        assert_eq!(rc, 0);
+        assert_eq!(out.status, IAX_RADIOID_FLOOR);
+        assert!(out.wait_secs > 0 && out.wait_secs <= 86_400);
+        assert_eq!(stub.requests().len(), before);
+    }
+
+    #[test]
+    fn ffi_automatic_sync_with_interval_zero_is_disabled() {
+        let stub = dump_stub(true, true);
+        let path = cs(tdir("disabled").join("radioid.sqlite3").to_str().unwrap());
+        let url = cs(&stub.url());
+        let (rc, out) = sync(&path, &url, false, 0);
+        assert_eq!(rc, 0);
+        assert_eq!(out.status, IAX_RADIOID_DISABLED);
+        assert_eq!(stub.requests().len(), 0);
+    }
+
+    #[test]
+    fn ffi_partial_sync_names_the_failed_registry() {
+        let stub = dump_stub(false, true);
+        let path = cs(tdir("partial").join("radioid.sqlite3").to_str().unwrap());
+        let url = cs(&stub.url());
+        let (rc, out) = sync(&path, &url, true, 604_800);
+        assert_eq!(rc, 0);
+        assert_eq!(out.status, IAX_RADIOID_UPDATED);
+        assert!(message(&out).starts_with("nxdn: "), "{}", message(&out));
+    }
+
+    #[test]
+    fn ffi_sync_failure_returns_err_with_message() {
+        let stub = dump_stub(false, false);
+        let path = cs(tdir("fail").join("radioid.sqlite3").to_str().unwrap());
+        let url = cs(&stub.url());
+        let (rc, out) = sync(&path, &url, true, 604_800);
+        assert_eq!(rc, IAX_ERR_RADIOID);
+        assert_ne!(message(&out), "");
+    }
+
+    #[test]
+    fn ffi_remove_then_stats_reads_empty() {
+        let stub = dump_stub(true, true);
+        let path = cs(tdir("remove").join("radioid.sqlite3").to_str().unwrap());
+        let url = cs(&stub.url());
+        assert_eq!(sync(&path, &url, true, 604_800).0, 0);
+        assert_eq!(unsafe { iax_radioid_remove(path.as_ptr()) }, 0);
+        assert_eq!(unsafe { iax_radioid_remove(path.as_ptr()) }, 0);
+        let mut st = IaxRadioIdStats {
+            dmr: 9,
+            nxdn: 9,
+            synced_at: 9,
+        };
+        assert_eq!(unsafe { iax_radioid_stats(path.as_ptr(), &raw mut st) }, 0);
+        assert_eq!((st.dmr, st.nxdn, st.synced_at), (0, 0, 0));
+        assert!(!std::path::Path::new(path.to_str().unwrap()).exists());
+    }
+
+    #[test]
+    fn ffi_null_arguments_are_refused() {
+        let p = c"/tmp/x";
+        let mut r = IaxRadioIdSyncResult::default();
+        let mut s = IaxRadioIdStats::default();
+        unsafe {
+            assert_eq!(
+                iax_radioid_sync(std::ptr::null(), std::ptr::null(), true, 1, &raw mut r),
+                IAX_ERR_NULL
+            );
+            assert_eq!(
+                iax_radioid_sync(p.as_ptr(), std::ptr::null(), true, 1, std::ptr::null_mut()),
+                IAX_ERR_NULL
+            );
+            assert_eq!(
+                iax_radioid_stats(std::ptr::null(), &raw mut s),
+                IAX_ERR_NULL
+            );
+            assert_eq!(
+                iax_radioid_stats(p.as_ptr(), std::ptr::null_mut()),
+                IAX_ERR_NULL
+            );
+            assert_eq!(iax_radioid_remove(std::ptr::null()), IAX_ERR_NULL);
+        }
     }
 }

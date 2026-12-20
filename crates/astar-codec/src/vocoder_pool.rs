@@ -524,6 +524,8 @@ mod tests {
             serial: serial.into(),
             port: port.into(),
             product: None,
+            vid: 0x0403,
+            pid: 0x6015,
             family: crate::stick::StickFamily::Dvsi,
         })
         .collect()
@@ -656,6 +658,16 @@ mod tests {
             serial: serial.into(),
             port: format!("/dev/cu.usbmodem-{serial}"),
             product: None,
+            vid: if family == crate::stick::StickFamily::Xombe {
+                0x2E8A
+            } else {
+                0x0403
+            },
+            pid: if family == crate::stick::StickFamily::Xombe {
+                0x0009
+            } else {
+                0x6015
+            },
             family,
         })
         .collect();

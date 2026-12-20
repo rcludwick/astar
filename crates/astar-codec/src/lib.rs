@@ -14,10 +14,11 @@ pub mod g711;
 #[cfg(feature = "gsm")]
 pub mod gsm;
 
-/// Codec 2 speech vocoder — runtime `dlopen` loader + static linked backend
-/// (iax-f2b8). Neither backend is in this crate's default features; see the
-/// licensing note at the top of the module for why.
-#[cfg(any(feature = "codec2-static", feature = "codec2-runtime"))]
+/// Codec 2 speech vocoder (iax-f2b8): astar's own pure-Rust Codec 2 3200
+/// (`astar-codec2`, always compiled in, M17's default), plus the LGPL
+/// reference backends — runtime `dlopen` loader and static linked crate —
+/// neither of which is in this crate's default features; see the licensing
+/// note at the top of the module for why.
 pub mod codec2;
 
 /// AMBE vocoder backend for D-Star (iax-a9d4): a ThumbDV hardware dongle

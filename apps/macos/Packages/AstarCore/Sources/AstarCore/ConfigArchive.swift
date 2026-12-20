@@ -236,9 +236,14 @@ public struct ConfigArchive: Codable, Equatable {
     /// nothing on another Mac, and a file must not turn on logging of every
     /// packet. `sstv.` is the SSTV decoder's switch and picture folder: the
     /// folder is a path on this Mac, and a file must not choose where this
-    /// Mac writes pictures. Adding these exclusions does not move
+    /// Mac writes pictures. `radioid.` is the RadioID download switch and
+    /// cadence: a file must not turn on a download from a non-commercial
+    /// service, and the switch is this Mac's own consent to its notice.
+    /// Adding these exclusions does not move
     /// `ConfigVersion`: nothing that was ever exported changes meaning.
-    public static let machineLocalPrefixes = ["vocoder.", "recording.packetLog", "sstv.", "wizard."]
+    public static let machineLocalPrefixes = [
+        "vocoder.", "recording.packetLog", "sstv.", "wizard.", "radioid.", DmrUsedTalkgroups.key,
+    ]
 
     /// Interface state that stays on this Mac even though it sits under
     /// `ui.`: which Settings sections are folded (`SettingsSectionID`). How

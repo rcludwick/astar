@@ -45,6 +45,17 @@ final class FeedSync {
         self.metadata = storage.syncMetadata()
     }
 
+    /// Drop the validators and the freshness stamp, keeping `lastAttempt` so
+    /// the retry floor still holds. For a caller whose cached copy is gone:
+    /// a conditional request would be answered "not modified" for a file the
+    /// caller no longer has.
+    func forgetValidators() {
+        metadata.etag = nil
+        metadata.lastModified = nil
+        metadata.lastFetched = nil
+        try? storage.writeSyncMetadata(metadata)
+    }
+
     /// `lastFetched` plus the feed's own refresh cadence; `nil` means never
     /// fetched, so a sync is due now.
     func nextAutomaticSync(refreshDays: Int) -> Date? {

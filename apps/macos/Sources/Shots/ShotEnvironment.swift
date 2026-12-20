@@ -56,6 +56,14 @@
         /// Whether the AllStarLink account's Advanced part is drawn open.
         var signInAdvancedOpen = false
         let reflectors: ReflectorDirectory
+        /// Never selects in a picture; if something did, the fetcher is offline.
+        let dmrTalkgroups = DmrTalkgroupDirectory(
+            cacheDirectory: FileManager.default.temporaryDirectory
+                .appendingPathComponent("astar-shots-dmr-\(UUID().uuidString)"),
+            fetcher: ShotFeedFetcher())
+        /// The RadioID download over an in-memory store: no network, no file.
+        let radioIDStore = ShotRadioIDStore()
+        let radioID: RadioIDSync
         let allstar: AllStarDirectory
         /// What a sync of either directory receives. Empty until a change
         /// check hands one a feed; then a sync adopts it, from memory.
@@ -143,6 +151,8 @@
                 fetcher: allstarFetcher,
                 configuration: AllStarDirectory.Configuration(manualSyncInterval: 0),
                 now: clock)
+            radioID = RadioIDSync(
+                store: radioIDStore, settings: UserDefaultsRadioIDSettingsStore(defaults))
             let factory: @MainActor () -> BLECentralDriving = { ShotBLECentral() }
             bluetoothCentralFactory = factory
             bluetooth = BluetoothPTTController(
@@ -187,6 +197,17 @@
                 store: UserDefaultsVocoderTrustStore(defaults), enroller: NoVocoderEnroller(),
                 now: { ShotEnvironment.frozenNow }, dstarDefaults: defaults,
                 softwareVocoderCompiled: true, p25Compiled: true, vocalsCompiled: true)
+        }
+
+        /// Pretend this Mac cannot open the Codec 2 reference, with the
+        /// reference saved as M17's choice: the greyed-out entry and the
+        /// orange "won't connect" line. Only the settings object is told.
+        func pretendM17ReferenceMissing() {
+            M17VocoderPreference.save(.codec2, defaults)
+            vocoders = VocoderSettings(
+                store: UserDefaultsVocoderTrustStore(defaults), enroller: NoVocoderEnroller(),
+                now: { ShotEnvironment.frozenNow }, dstarDefaults: defaults,
+                vocalsCompiled: false, m17ReferenceAvailable: false)
         }
 
         /// Pretend a stick on the trusted list is plugged in, so the
@@ -251,13 +272,38 @@
         }
 
         /// Pretend an AMBE-class USB device nobody has added yet is plugged
-        /// in, so the Add a vocoder sheet has one to offer. The serial is made
+        /// in, so the detected-stick list has one waiting for its click. The serial is made
         /// up and the listing is a fixed answer: nothing is opened.
         func pretendNewStickPluggedIn() {
-            let stick = VocoderCandidate(serial: "SHOTSTICK2", port: "/dev/cu.usbserial-SHOTSTICK2")
+            let stick = VocoderCandidate(
+                serial: "SHOTSTICK2", port: "/dev/cu.usbserial-SHOTSTICK2",
+                product: "DV Stick 30", kind: "dvsi", usbID: "0403:6015")
             vocoders = VocoderSettings(
                 store: UserDefaultsVocoderTrustStore(defaults),
                 enroller: ListedVocoderEnroller(listed: [stick]),
+                now: { ShotEnvironment.frozenNow }, dstarDefaults: defaults, vocalsCompiled: false)
+            vocoders.refresh()
+        }
+
+        /// Pretend a xombe stick was plugged in and trusted by itself, with one
+        /// FTDI stick detected beside it and still waiting for the click. The
+        /// serials are made up and the listing is a fixed answer: nothing is
+        /// opened and the live enroller is never called.
+        func pretendXombePluggedIn() {
+            let xombe = VocoderCandidate(
+                serial: "SHOTXOMBE2", port: "/dev/cu.usbmodem-SHOTXOMBE2",
+                product: "xombe_stick", kind: "xombe", usbID: "2e8a:0009")
+            let ftdi = VocoderCandidate(
+                serial: "SHOTDV30B", port: "/dev/cu.usbserial-SHOTDV30B",
+                product: "DV Stick 30", kind: "dvsi", usbID: "0403:6015")
+            let store = UserDefaultsVocoderTrustStore(defaults)
+            store.save([
+                TrustedVocoder(
+                    serial: xombe.serial, prodid: "xombe_stick", model: "xombe stick",
+                    lastSeen: nil)
+            ])
+            vocoders = VocoderSettings(
+                store: store, enroller: ListedVocoderEnroller(listed: [xombe, ftdi]),
                 now: { ShotEnvironment.frozenNow }, dstarDefaults: defaults, vocalsCompiled: false)
             vocoders.refresh()
         }
@@ -286,6 +332,7 @@
                 content
                     .environment(session)
                     .environment(reflectors)
+                    .environment(dmrTalkgroups)
                     .environment(allstar)
                     .environment(serial)
                     .environment(bluetooth)
@@ -296,6 +343,7 @@
                     .environment(deviceMonitor)
                     .environment(navigation)
                     .environment(vocoders)
+                    .environment(radioID)
                     .environment(wizard)
                     .environment(settingsDisclosure)
                     .environment(\.levelGraphFixedHistory, levelHistory)
@@ -480,5 +528,35 @@
                 result: .notCompiled, serial: serial, port: nil, prodid: nil, model: nil,
                 message: "Pictures never open a device.")
         }
+    }
+
+    /// The RadioID database as a shot sees it: counts held in memory, a sync that
+    /// fails or succeeds on cue, and nothing on disk or on the network.
+    final class ShotRadioIDStore: RadioIDStoring, @unchecked Sendable {
+        struct Failure: Error, CustomStringConvertible {
+            let description: String
+        }
+
+        private let lock = NSLock()
+        private var _stats = RadioIDStats.empty
+        private var _failure: String?
+
+        var held: RadioIDStats {
+            get { lock.withLock { _stats } }
+            set { lock.withLock { _stats = newValue } }
+        }
+        var failure: String? {
+            get { lock.withLock { _failure } }
+            set { lock.withLock { _failure = newValue } }
+        }
+
+        func stats() throws -> RadioIDStats { held }
+
+        func sync(manual: Bool, intervalSeconds: UInt64) throws -> RadioIDSyncResult {
+            if let failure { throw Failure(description: failure) }
+            return .unchanged
+        }
+
+        func remove() throws { held = .empty }
     }
 #endif

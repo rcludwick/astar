@@ -17,6 +17,12 @@
 # be green, the tests would still pass, and the licensing obligation would just
 # quietly attach to every downstream consumer.
 #
+# M17's DEFAULT codec is astar's own Codec 2 (crates/astar-codec2, AGPL), a
+# plain dependency of astar-codec. So the other half of the invariant is that
+# every default build HAS it: an App Store build with codec2-static switched
+# off must still carry a working M17 codec, and one with it on must not have
+# lost the native one along the way.
+#
 # Checked against `cargo tree`'s resolved graph rather than by grepping
 # Cargo.toml, so feature unification through any path is caught.
 set -euo pipefail
@@ -59,7 +65,25 @@ for crate in "${DEFAULT_CLEAN[@]}"; do
     echo "      crates/astar-codec/Cargo.toml and LICENSE-EXCEPTIONS.md." >&2
     fail=1
   fi
+  if ! grep -qE '^astar-codec2 v' <<<"$output"; then
+    echo "FAIL: a default build of $crate does NOT pull in astar-codec2." >&2
+    echo "      astar's own Codec 2 is M17's default and must stay a plain" >&2
+    echo "      (non-optional) dependency of astar-codec." >&2
+    fail=1
+  fi
 done
+
+# astar-codec2 itself must stay dependency-free: it is the codec that keeps
+# M17 LGPL-free, so nothing at all may come in under it.
+if ! codec2_own=$(cargo tree -p astar-codec2 -e normal --prefix none 2>&1); then
+  echo "FAIL: 'cargo tree -p astar-codec2' errored." >&2
+  echo "$codec2_own" >&2
+  fail=1
+elif [ "$(grep -cE '^[A-Za-z0-9_-]+ v' <<<"$codec2_own")" -ne 1 ]; then
+  echo "FAIL: astar-codec2 has dependencies; it must stay std-only:" >&2
+  echo "$codec2_own" >&2
+  fail=1
+fi
 
 # And the opt-in must actually still work, or the guard above would pass
 # vacuously after someone deleted the feature.
@@ -89,4 +113,4 @@ if ! cargo tree -p astar-server -e normal --prefix none --features stream-mp3 2>
 fi
 
 [ "$fail" -eq 0 ] || exit 1
-echo "codec2 licensing guard: defaults are LGPL-free (no Codec 2, no LAME), opt-ins work."
+echo "codec2 licensing guard: defaults are LGPL-free (no Codec 2 reference, no LAME) and carry astar-codec2, opt-ins work."

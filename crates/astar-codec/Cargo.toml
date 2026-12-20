@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "Audio codecs for astar: G.711 mu-law/A-law and signed-linear for IAX2, Codec 2 for M17, AMBE via ThumbDV."
+description = "Audio codecs for astar: G.711 mu-law/A-law and signed-linear for IAX2, Codec 2 for M17 (astar's own, or the LGPL reference), AMBE via ThumbDV."
 
 [lints]
 workspace = true
@@ -26,7 +26,7 @@ astar-ysf = { path = "../astar-ysf" }
 # `nxdn.rs` — two 49-bit AMBE+2 frames per 14-byte block, at bit offsets 0
 # and 49 — was read out of other people's implementations, so it is exactly
 # the code that must be under test on every `just ci` run.
-astar-nxdn = { path = "../astar-nxdn", version = "0.1.32-beta" }
+astar-nxdn = { path = "../astar-nxdn", version = "0.1.33-beta" }
 # DMR protocol primitives. Same reasoning as `astar-ysf` and `astar-nxdn`
 # above: pure protocol, no licensing question, and deliberately NOT behind a
 # feature. `dmr.rs`'s rate word and 72-bit frame layout were read out of
@@ -34,9 +34,15 @@ astar-nxdn = { path = "../astar-nxdn", version = "0.1.32-beta" }
 # AMBE-3000 answers a wrongly-configured link with confident noise rather
 # than an error — so that byte layout must be under test on every `just ci`
 # run, not behind a flag nobody turns on.
-astar-dmr = { path = "../astar-dmr", version = "0.1.32-beta" }
+astar-dmr = { path = "../astar-dmr", version = "0.1.33-beta" }
 thiserror = { workspace = true }
 tracing = { workspace = true }
+# astar's own Codec 2 3200 vocoder (crates/astar-codec2): pure Rust, AGPL,
+# zero dependencies. M17's default voice codec, and deliberately NOT behind a
+# feature, so every build — a plain `cargo build` included — can do M17 voice
+# without linking any LGPL code. The LGPL `codec2` crate below stays as the
+# optional reference backend.
+astar-codec2 = { path = "../astar-codec2", version = "0.1.33-beta" }
 codec2 = { workspace = true, optional = true }
 libloading = { workspace = true, optional = true }
 # Vendored MIT/Apache-2.0 ThumbDV driver — see vendor/ambe-thumbdv/VENDORED.md.
@@ -80,7 +86,8 @@ ilbc = []
 # feature and this feature must NEVER be part of any default feature set —
 # that's what keeps a plain `cargo build -p astar-codec` (and anything
 # depending on this crate with defaults) free of LGPL code. Verify with
-# `cargo tree -p astar-codec` (must NOT show codec2/libloading) vs
+# `cargo tree -p astar-codec` (must NOT show codec2/libloading; shows the
+# AGPL astar-codec2, M17's default) vs
 # `cargo tree -p astar-codec --features codec2-static,codec2-runtime`.
 codec2-static = ["dep:codec2"]
 codec2-runtime = ["dep:libloading"]

@@ -13,6 +13,47 @@ pre-release to the patch number, which sorts wrongly: `0.1.10beta` is newer
 than `0.1.9beta` and a string comparison says the opposite. Shipped versions
 are left as they were spelled.
 
+## 0.1.33-beta — 2026-12-19
+
+M17 voice now runs on astar's own Codec 2, so M17 needs nothing extra
+installed. DMR gets a talkgroup picker, astar finds plugged-in vocoder sticks
+by itself, and a new setting keeps a copy of the RadioID database.
+
+### Added
+
+- **A talkgroup picker for DMR.** Beside the talkgroup field there is now a
+  button that lists the network's published talkgroups by name, with a search
+  box when the list is long. Each network's list comes from the hamcall-db
+  directory (TGIF's included) and is kept on your Mac for a week. The last 10
+  talkgroups you connected with on a network sit at the top, and picking a
+  network can fill the field with the one you used last. See
+  [DMR](https://rcludwick.github.io/astar/macos/dmr/).
+- **Vocoder sticks are found automatically.** Settings → Hardware and the setup
+  wizard's dongle page list the sticks plugged into this Mac, and you choose
+  one right there. A xombe stick on its own USB identity is trusted as soon as
+  it is plugged in; any FTDI-based stick still waits for your **Use This
+  Stick** click, because opening the wrong FTDI device can key a radio.
+- **Settings → RadioID database.** One switch, off until you turn it on,
+  downloads RadioID.net's list of DMR and NXDN ID numbers and keeps it fresh
+  (daily, weekly or monthly). astar does not ship the list; your Mac fetches
+  it from RadioID.net. Showing names next to the numbers you hear comes in a
+  later release. See [RadioID database](https://rcludwick.github.io/astar/macos/radioid/).
+
+### Changed
+
+- **M17 uses astar's own Codec 2 by default.** astar now carries its own
+  Codec 2 3200 vocoder, so M17 voice works with nothing else installed. The
+  Codec 2 reference library is still available as a choice in Settings →
+  Vocoders (and `[vocoder] m17` in astar-server's `node.toml`), for anyone who
+  wants to compare. A steady tone, such as a test tone or a carrier hum, keeps
+  its level through the new codec instead of fading. See
+  [Vocoders](https://rcludwick.github.io/astar/macos/vocoders/).
+
+### Fixed
+
+- A DMR talkgroup list that arrives late, or a server whose list has moved,
+  no longer leaves the picker empty.
+
 ## 0.1.32-beta — 2026-12-18
 
 Two more vocoder sticks: the DVstick 33, and the xombe stick. A new Settings →

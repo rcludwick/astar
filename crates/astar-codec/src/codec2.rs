@@ -3,14 +3,23 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 //! Codec 2 speech vocoder — the payload codec M17 rides over (iax-f2b8).
 //!
-//! Two mutually-independent backends, both opt-in via Cargo features:
+//! Three backends, chosen by [`M17Vocoder`]:
 //!
-//! - `codec2-runtime`: `dlopen`/`dlsym`s a system `libcodec2` (the C
-//!   reference implementation, LGPL-2.1) at runtime via [`libloading`]. No
-//!   licensed code is linked into the binary; if the library isn't present
-//!   at any of the candidate paths, [`open_codec2`] just returns `None`.
-//! - `codec2-static`: links the `codec2` crate directly (a pure-Rust
-//!   reimplementation, dual `LGPL-2.1-only AND MIT` licensed).
+//! - **Native** ([`M17Vocoder::Native`], the default): astar's own pure-Rust
+//!   Codec 2 3200 (`astar-codec2`, AGPL-3.0-only, zero dependencies). It is
+//!   a plain dependency, so every build — a bare `cargo build` included —
+//!   has a working M17 voice codec and links no LGPL code.
+//! - **Reference** ([`M17Vocoder::Reference`]): the LGPL implementations,
+//!   both opt-in via Cargo features, tried in this order:
+//!   - `codec2-runtime`: `dlopen`/`dlsym`s a system `libcodec2` (the C
+//!     reference implementation, LGPL-2.1) at runtime via `libloading`. No
+//!     licensed code is linked into the binary; if the library isn't present
+//!     at any of the candidate paths, this backend is skipped.
+//!   - `codec2-static`: links the `codec2` crate directly (a pure-Rust
+//!     reimplementation, dual `LGPL-2.1-only AND MIT` licensed).
+//!
+//! All three speak the same 64-bit frame, so a station on one interoperates
+//! on the air with a station on another.
 //!
 //! # Licensing (read before touching `Cargo.toml`)
 //!
@@ -21,7 +30,7 @@
 //! code. Verify with:
 //!
 //! ```sh
-//! cargo tree -p astar-codec                                      # no codec2, no libloading
+//! cargo tree -p astar-codec                                      # astar-codec2; no codec2, no libloading
 //! cargo tree -p astar-codec --features codec2-static,codec2-runtime
 //! ```
 //!
@@ -29,6 +38,8 @@
 //! @ 8 kHz) — the rate M17 payloads use.
 
 use std::path::PathBuf;
+
+pub use crate::vocoder_choice::M17Vocoder;
 
 /// A live Codec 2 encoder/decoder instance, mode 3200: 160 PCM samples
 /// (20 ms @ 8 kHz) encode to / decode from 8 bytes (64 bits).
@@ -40,16 +51,58 @@ pub trait Codec2Voice: Send {
 }
 
 /// Which concrete implementation backed a [`Codec2Voice`] returned by
-/// [`open_codec2`].
+/// [`open_codec2`] / [`open_codec2_with`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Codec2Backend {
+    /// astar's own pure-Rust Codec 2 3200 (`astar-codec2`, AGPL). Always
+    /// compiled in.
+    Native,
     /// Statically linked pure-Rust `codec2` crate (`codec2-static` feature).
     Static,
     /// `dlopen`ed system `libcodec2` (`codec2-runtime` feature).
     Runtime,
 }
 
-/// Open a Codec 2 voice instance, preferring the runtime-loaded system
+/// `true` when the Codec 2 reference ([`M17Vocoder::Reference`]) can be
+/// opened right now under `search_dirs`: the linked `codec2-static` backend,
+/// or a system `libcodec2` the `codec2-runtime` loader finds and accepts.
+///
+/// A real probe, not a build flag: every `m17` build has `codec2-runtime`
+/// compiled, so "compiled" says nothing about whether a library is there.
+/// The runtime half `dlopen`s candidates (running their initialisers), so
+/// call it only with operator-controlled directories, as [`open_reference`]
+/// requires.
+#[must_use]
+pub fn reference_codec2_available(search_dirs: &[PathBuf]) -> bool {
+    open_reference(search_dirs).is_some()
+}
+
+/// Open the default M17 voice codec: astar's own ([`M17Vocoder::Native`]).
+/// Always `Some`; `search_dirs` matters only to [`open_codec2_with`]'s
+/// reference backends and is kept so existing callers need not change.
+#[must_use]
+pub fn open_codec2(search_dirs: &[PathBuf]) -> Option<(Box<dyn Codec2Voice>, Codec2Backend)> {
+    open_codec2_with(M17Vocoder::Native, search_dirs)
+}
+
+/// Open a Codec 2 voice instance for `choice`.
+///
+/// [`M17Vocoder::Native`] always succeeds. [`M17Vocoder::Reference`] never
+/// falls back to Native: it returns `None` when neither LGPL backend is
+/// compiled in or found, so the caller can say so rather than quietly use
+/// a codec the operator did not pick. See [`open_reference`] for its search.
+#[must_use]
+pub fn open_codec2_with(
+    choice: M17Vocoder,
+    search_dirs: &[PathBuf],
+) -> Option<(Box<dyn Codec2Voice>, Codec2Backend)> {
+    match choice {
+        M17Vocoder::Native => Some((Box::new(NativeCodec2::new()), Codec2Backend::Native)),
+        M17Vocoder::Reference => open_reference(search_dirs),
+    }
+}
+
+/// Open a Codec 2 reference instance, preferring the runtime-loaded system
 /// library over the statically-linked backend.
 ///
 /// Search order:
@@ -74,7 +127,7 @@ pub enum Codec2Backend {
 /// enabled. Returns `None` if neither backend is available/enabled or no
 /// library could be found.
 #[must_use]
-pub fn open_codec2(search_dirs: &[PathBuf]) -> Option<(Box<dyn Codec2Voice>, Codec2Backend)> {
+pub fn open_reference(search_dirs: &[PathBuf]) -> Option<(Box<dyn Codec2Voice>, Codec2Backend)> {
     // Always "use" the parameter: some feature combos below never reference
     // it (e.g. `codec2-static` only), and `&[PathBuf]` is a reference so this
     // costs nothing and moves nothing.
@@ -101,8 +154,16 @@ pub fn open_codec2(search_dirs: &[PathBuf]) -> Option<(Box<dyn Codec2Voice>, Cod
     }
 }
 
-/// Cheap probe for whether a Codec 2 backend is available under the given
-/// search dirs, without keeping the instance around.
+/// Cheap probe for whether the default codec ([`M17Vocoder::Native`]) is
+/// available. Always `true`; kept for existing callers. See
+/// [`codec2_available_with`].
+#[must_use]
+pub fn codec2_available(search_dirs: &[PathBuf]) -> bool {
+    codec2_available_with(M17Vocoder::Native, search_dirs)
+}
+
+/// Cheap probe for whether `choice` can be opened under the given search
+/// dirs, without keeping the instance around.
 ///
 /// Not cached: `search_dirs` legitimately varies between calls (tests point
 /// it at different fixture directories), and a cache would need to be keyed
@@ -110,8 +171,39 @@ pub fn open_codec2(search_dirs: &[PathBuf]) -> Option<(Box<dyn Codec2Voice>, Cod
 /// `dlopen`/function calls, or none at all for the static backend) is cheap
 /// enough that a plain re-probe is simpler and safer than stale state.
 #[must_use]
-pub fn codec2_available(search_dirs: &[PathBuf]) -> bool {
-    open_codec2(search_dirs).is_some()
+pub fn codec2_available_with(choice: M17Vocoder, search_dirs: &[PathBuf]) -> bool {
+    match choice {
+        M17Vocoder::Native => true,
+        M17Vocoder::Reference => reference_codec2_available(search_dirs),
+    }
+}
+
+// ---------------------------------------------------------------------
+// Native backend: astar's own pure-Rust Codec 2 3200.
+// ---------------------------------------------------------------------
+
+/// Wraps `astar_codec2::Codec2` in mode 3200. No FFI, no unsafe, no LGPL.
+struct NativeCodec2 {
+    inner: astar_codec2::Codec2,
+}
+
+impl NativeCodec2 {
+    fn new() -> Self {
+        let inner = astar_codec2::Codec2::new(astar_codec2::Codec2Mode::Mode3200);
+        debug_assert_eq!(inner.samples_per_frame(), 160);
+        debug_assert_eq!(inner.bits_per_frame(), 64);
+        Self { inner }
+    }
+}
+
+impl Codec2Voice for NativeCodec2 {
+    fn encode(&mut self, pcm: &[i16; 160]) -> [u8; 8] {
+        astar_codec2::Codec2Voice::encode(&mut self.inner, pcm)
+    }
+
+    fn decode(&mut self, bits: &[u8; 8]) -> [i16; 160] {
+        astar_codec2::Codec2Voice::decode(&mut self.inner, bits)
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -410,9 +502,182 @@ mod runtime {
 // Tests
 // ---------------------------------------------------------------------
 
+/// Shared by the native and interop tests: a voiced, vowel-like test signal
+/// and the measures that tell speech-like output from silence or noise.
+#[cfg(test)]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_lossless
+)]
+mod test_signal {
+    /// Frames fed through the codec: two seconds.
+    pub(super) const FRAMES: usize = 100;
+    /// Frames skipped before measuring, while the codec's state settles.
+    pub(super) const SETTLE: usize = 10;
+
+    /// A 125 Hz voiced sound: twelve harmonics with a falling, vowel-like
+    /// spectrum, about -12 dBFS. 125 Hz is a period of exactly 64 samples.
+    pub(super) fn vowel(frames: usize) -> Vec<[i16; 160]> {
+        let f0 = 125.0_f64;
+        (0..frames)
+            .map(|f| {
+                core::array::from_fn(|i| {
+                    let t = (f * 160 + i) as f64 / 8000.0;
+                    let v: f64 = (1..=12)
+                        .map(|h| {
+                            let h = f64::from(h);
+                            (core::f64::consts::TAU * f0 * h * t).sin() / h
+                        })
+                        .sum();
+                    (v * 3000.0) as i16
+                })
+            })
+            .collect()
+    }
+
+    /// RMS of a run of frames.
+    pub(super) fn rms(frames: &[[i16; 160]]) -> f64 {
+        let (sum, n) = frames
+            .iter()
+            .flatten()
+            .fold((0.0_f64, 0usize), |(s, n), &x| {
+                (s + f64::from(x).powi(2), n + 1)
+            });
+        (sum / n as f64).sqrt()
+    }
+
+    /// The highest normalised autocorrelation over lags 40..=100 samples
+    /// (80–200 Hz pitch): near 1 for a steady voiced sound, near 0 for
+    /// noise.
+    pub(super) fn periodicity(frames: &[[i16; 160]]) -> f64 {
+        let x: Vec<f64> = frames.iter().flatten().map(|&v| f64::from(v)).collect();
+        let energy: f64 = x.iter().map(|v| v * v).sum();
+        (40..=100)
+            .map(|lag| {
+                let c: f64 = x.iter().zip(&x[lag..]).map(|(a, b)| a * b).sum();
+                c / energy
+            })
+            .fold(f64::MIN, f64::max)
+    }
+
+    /// Asserts that `out` is speech-like: neither silence nor a blast of
+    /// noise, at roughly the input's level, and voiced.
+    pub(super) fn assert_speech_like(what: &str, input: &[[i16; 160]], out: &[[i16; 160]]) {
+        let (rin, rout) = (rms(&input[SETTLE..]), rms(&out[SETTLE..]));
+        assert!(
+            rout > rin / 10.0 && rout < rin * 10.0,
+            "{what}: output RMS {rout:.0} is not near the input's {rin:.0}"
+        );
+        let p = periodicity(&out[SETTLE..]);
+        assert!(p > 0.5, "{what}: output is not voiced (periodicity {p:.2})");
+    }
+}
+
+#[cfg(test)]
+mod native_tests {
+    use super::test_signal::{FRAMES, assert_speech_like, vowel};
+    use super::{Codec2Backend, M17Vocoder, codec2_available, open_codec2, open_codec2_with};
+
+    #[test]
+    fn the_default_opener_is_the_native_codec_and_always_opens() {
+        let (_, backend) = open_codec2(&[]).expect("the native codec is always compiled in");
+        assert_eq!(backend, Codec2Backend::Native);
+        let (_, backend) = open_codec2_with(M17Vocoder::Native, &[]).expect("native");
+        assert_eq!(backend, Codec2Backend::Native);
+        assert!(codec2_available(&[]));
+    }
+
+    #[test]
+    fn native_round_trip_of_a_vowel_is_speech_like() {
+        let (mut enc, _) = open_codec2(&[]).unwrap();
+        let (mut dec, _) = open_codec2(&[]).unwrap();
+        let input = vowel(FRAMES);
+        let out: Vec<[i16; 160]> = input.iter().map(|f| dec.decode(&enc.encode(f))).collect();
+        assert_speech_like("native → native", &input, &out);
+    }
+
+    #[test]
+    fn native_silence_stays_quiet() {
+        let (mut c2, _) = open_codec2(&[]).unwrap();
+        let out: Vec<[i16; 160]> = (0..20)
+            .map(|_| {
+                let bits = c2.encode(&[0; 160]);
+                c2.decode(&bits)
+            })
+            .collect();
+        let peak = out
+            .iter()
+            .flatten()
+            .map(|v| v.unsigned_abs())
+            .max()
+            .unwrap();
+        assert!(peak < 1000, "silence decoded to a peak of {peak}");
+    }
+
+    /// The reference is never stood in for by the native codec: in a build
+    /// with no reference backend the reference open is `None`.
+    ///
+    /// `just ci`'s workspace test step never compiles this (other members'
+    /// dev-dependencies turn `codec2-static` on for the whole workspace
+    /// build); it runs in `just ci`'s per-package `gsm-check` and
+    /// `soft-ambe-check` steps, which test `-p astar-codec` alone.
+    #[cfg(not(any(feature = "codec2-static", feature = "codec2-runtime")))]
+    #[test]
+    fn reference_is_none_without_a_reference_backend() {
+        assert!(open_codec2_with(M17Vocoder::Reference, &[]).is_none());
+        assert!(!super::codec2_available_with(M17Vocoder::Reference, &[]));
+        assert!(!super::reference_codec2_available(&[]));
+    }
+}
+
+/// The M17 wire format: astar's own codec and the reference must
+/// understand each other's frames, or an astar station would be heard as
+/// noise by every other M17 radio.
+#[cfg(all(test, feature = "codec2-static"))]
+mod interop_tests {
+    use super::test_signal::{FRAMES, assert_speech_like, vowel};
+    use super::{Codec2Backend, M17Vocoder, open_codec2_with};
+
+    fn pair(enc: M17Vocoder, dec: M17Vocoder) -> Vec<[i16; 160]> {
+        let (mut e, _) = open_codec2_with(enc, &[]).unwrap();
+        let (mut d, _) = open_codec2_with(dec, &[]).unwrap();
+        vowel(FRAMES)
+            .iter()
+            .map(|f| d.decode(&e.encode(f)))
+            .collect()
+    }
+
+    #[test]
+    fn the_reference_opens_and_is_not_the_native_codec() {
+        let (_, backend) = open_codec2_with(M17Vocoder::Reference, &[]).unwrap();
+        assert_ne!(backend, Codec2Backend::Native);
+        assert!(super::reference_codec2_available(&[]));
+    }
+
+    #[test]
+    fn native_encode_reference_decode_is_speech_like() {
+        let out = pair(M17Vocoder::Native, M17Vocoder::Reference);
+        assert_speech_like("native → reference", &vowel(FRAMES), &out);
+    }
+
+    #[test]
+    fn reference_encode_native_decode_is_speech_like() {
+        let out = pair(M17Vocoder::Reference, M17Vocoder::Native);
+        assert_speech_like("reference → native", &vowel(FRAMES), &out);
+    }
+
+    #[test]
+    fn reference_round_trip_is_speech_like_too() {
+        // The yardstick the two cross tests are held to.
+        let out = pair(M17Vocoder::Reference, M17Vocoder::Reference);
+        assert_speech_like("reference → reference", &vowel(FRAMES), &out);
+    }
+}
+
 #[cfg(all(test, feature = "codec2-static"))]
 mod static_tests {
-    use super::open_codec2;
+    use super::{M17Vocoder, open_codec2_with};
 
     #[test]
     #[allow(
@@ -423,7 +688,8 @@ mod static_tests {
         clippy::cast_possible_wrap
     )]
     fn static_backend_round_trips_energy() {
-        let (mut c2, _) = open_codec2(&[]).expect("static backend available under feature");
+        let (mut c2, _) = open_codec2_with(M17Vocoder::Reference, &[])
+            .expect("static backend available under feature");
         // 160 samples of a 400 Hz tone at moderate level — codec2 must
         // preserve rough energy (it's a vocoder, not a waveform codec;
         // assert loosely).
@@ -442,7 +708,7 @@ mod static_tests {
 
 #[cfg(all(test, feature = "codec2-runtime"))]
 mod runtime_tests {
-    use super::{Codec2Backend, open_codec2, runtime};
+    use super::{Codec2Backend, open_reference, runtime};
     use std::path::PathBuf;
     use std::sync::Mutex;
 
@@ -466,7 +732,7 @@ mod runtime_tests {
         unsafe {
             std::env::set_var("IAX_CODEC2_PATH", &nonexistent);
         }
-        let result = open_codec2(&[]);
+        let result = open_reference(&[]);
         // SAFETY: same serialization as the `set_var` above.
         unsafe {
             std::env::remove_var("IAX_CODEC2_PATH");
@@ -488,12 +754,18 @@ mod runtime_tests {
             // absent/rejected, a real one found, or the static fallback
             // kicking in are all correct outcomes here.
             None | Some((_, Codec2Backend::Runtime | Codec2Backend::Static)) => {}
+            Some((_, Codec2Backend::Native)) => {
+                panic!("the reference opener must never hand back the native codec");
+            }
         }
         #[cfg(not(feature = "codec2-static"))]
         match result {
             None | Some((_, Codec2Backend::Runtime)) => {}
             Some((_, Codec2Backend::Static)) => {
                 panic!("codec2-runtime-only build must never produce a Static backend");
+            }
+            Some((_, Codec2Backend::Native)) => {
+                panic!("the reference opener must never hand back the native codec");
             }
         }
     }

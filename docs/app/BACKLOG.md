@@ -12,7 +12,7 @@ inline. All 129 issues (107 of them closed) were exported to
 `docs/issues-archive.jsonl`, which is gitignored and local-only; a committed copy of the
 tracker's final state survives in git history at the migration commit.
 
-## Open items (58)
+## Open items (60)
 
 ### astar-acctcall — saving or clearing the AllStarLink account hangs up a live call
 *P2 medium · bug · labels: macos, settings, cx:2*
@@ -977,3 +977,11 @@ the menu-bar window, the UCI150 and Bluetooth button steps, and the dongle
 page, none of which an iPhone has. The iPhone version drops those steps, keeps
 callsign, sound, networks and the per-network pages, and shares the same
 Keychain stores and the "never connects, never transmits" rule.
+
+### astar-radioid-talker — show the talker's name under the callsign
+
+The RadioID database now downloads (Settings → RadioID database), but nothing reads it yet. Show the talker's name under the callsign on DMR and NXDN calls through `iax_radioid_lookup_*`. The lookup handle must be reopened, or its cache invalidated, after a sync or Remove, because the Settings calls go by path.
+
+### astar-radioid-ownid — find your own radio ID from your callsign
+
+In Settings → DMR and NXDN, look up your own ID in the downloaded database from your callsign. When the callsign holds several IDs, offer a picker.

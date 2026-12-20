@@ -12,7 +12,38 @@ inline. All 228 issues (164 of them closed) were exported to
 `docs/issues-archive.jsonl`, which is gitignored and local-only; a committed copy of the
 tracker's final state survives in git history at the migration commit.
 
-## Open items (234)
+## Open items (238)
+
+### astar-ios-spokenprompt — AstarCore does not build for iOS: SpokenPrompt.swift uses macOS-only CoreAudio device IDs
+*P2 medium · bug · labels: ios, build, remote-keys*
+
+`xcodebuild` for an iOS destination stops in
+`AstarCore/RemoteKeys/SpokenPrompt.swift`: `AudioDeviceID` and `AudioObjectID`
+come from macOS CoreAudio and do not exist on iOS. The file came in with the
+M600 remote keys (`04346bf7`), so every branch since inherits it, and no
+iPhone change can be proven to build until it is fixed. Fix: put the
+output-device choice behind `#if os(macOS)` (iOS routes audio through
+`AVAudioSession`), then add an iOS build of AstarCore to a gate so it cannot
+break silently again. Found 2026-12-18 while checking the RadioID branch.
+
+### astar-ftdi-safeprobe — probe FTDI vocoder sticks without the tty, so the "Use This Stick" click can go
+*P3 low · task · labels: vocoder, ftdi, safety, hardware*
+
+Probe FTDI sticks without the tty. Opening `/dev/cu.*` raises DTR/RTS before
+astar speaks. Over raw USB the FTDI chip drives those lines only on an explicit
+`SET_MODEM_CTRL`, so astar could claim it, hold both lines low, and send the AMBE
+`PRODID` query: a stick answers, a cable stays silent. Unverified: whether macOS's
+FTDI driver lets userspace claim the device, and whether DVSI sticks need host RTS
+for flow control before replying. Needs a DVstick Rob frees from unamblify. If it
+works, the FTDI click can go too. From the 2026-12-18 stick auto-detect design.
+
+### astar-radioid-partial-retry — a failed registry in a partial RadioID sync waits a full cadence for its retry
+
+The engine stamps `synced_at` per source but `stats().synced_at` is the later of the two, so after "DMR landed, NXDN failed" both the cadence and the manual floor count from the DMR time. NXDN is retried only after a week (30 days on Monthly). Give each source its own clock so the failed one is retried at the next hourly check. The Settings warning stays until then.
+
+### astar-radioid-slow-link — the RadioID fetch has a 120 s global timeout, so a slow link never finishes the DMR dump
+
+`UreqFetcher` sets `timeout_global(120 s)` (`crates/astar-radioid/src/fetch.rs`), and that covers the body. Below about 150 KB/s the ~18 MB DMR dump cannot finish, so with sync on it fails and retries every hour. Use a per-read idle timeout instead of a global one.
 
 ### iax-inspectbaud — astar-inspect's serial monitor could reboot a xombe stick into its bootloader
 *P3 low · bug · labels: xombe, serial, safety, cx:1*
@@ -1899,8 +1930,17 @@ fails if the vendored crate, its licence text or its hard-coded licence goes
 missing. `LICENSE-EXCEPTIONS.md` §2, `README.md` and the site's licence page
 say the source ships here.
 
-### iax-e5d9 — Clean-room Rust Codec 2 (permissively licensed) — the iOS M17 gate
+### iax-e5d9 — DONE 2026-12-18 (engine): Clean-room Rust Codec 2 — the iOS M17 gate
 *P4 backlog · feature · labels: m17, codec, cx:5*
+
+**Done 2026-12-18 (engine):** astar's own Codec 2 3200 (`crates/astar-codec2`,
+AGPL-3.0-only, zero dependencies), written in Rob's separate astar-m17
+repository and copied in from its commit `9b33455` (see the crate's
+`SOURCE.md`), is M17's default codec. `vendor/codec2` stays as the selectable
+reference (`M17Vocoder::Reference`, `[vocoder] m17 = "codec2"`). Interop both
+ways against the reference is tested in `crates/astar-codec/src/codec2.rs`.
+The macOS Settings → Vocoders row is done on branch
+`work/m17-native-codec2`. Still open: Rob's listening checks on the air.
 
 Ports of libcodec2 (incl. the Rust codec2 crate) are derivative → LGPL, and
 LGPL is effectively incompatible with App Store distribution — so M17 on

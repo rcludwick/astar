@@ -309,6 +309,10 @@ pub struct VocoderCandidate {
     pub port: String,
     /// USB product string, for display.
     pub product: Option<String>,
+    /// USB vendor id.
+    pub vid: u16,
+    /// USB product id.
+    pub pid: u16,
     /// Which kind of stick it is.
     pub family: StickFamily,
 }
@@ -426,6 +430,8 @@ pub fn candidates_from(ports: &[UsbListing]) -> Vec<VocoderCandidate> {
                 serial: s.to_string(),
                 port: l.port_name.clone(),
                 product: l.product.clone(),
+                vid: l.vid,
+                pid: l.pid,
                 family,
             })
         })
@@ -707,12 +713,16 @@ mod tests {
                     serial: "TESTSER1".into(),
                     port: "/dev/cu.usbserial-TESTSER1".into(),
                     product: Some("FT230X Basic UART".into()),
+                    vid: 0x0403,
+                    pid: 0x6015,
                     family: StickFamily::Dvsi,
                 },
                 VocoderCandidate {
                     serial: "CATCABLE".into(),
                     port: "/dev/cu.usbserial-CATCABLE".into(),
                     product: Some("FT231X USB UART".into()),
+                    vid: 0x0403,
+                    pid: 0x6015,
                     family: StickFamily::Dvsi,
                 },
             ],
@@ -876,9 +886,28 @@ mod tests {
                 serial: "XOMBE1".into(),
                 port: CDC.into(),
                 product: Some("xombe-stick".into()),
+                vid: 0x2E8A,
+                pid: 0x0009,
                 family: StickFamily::Xombe,
             }]
         );
+    }
+
+    #[test]
+    fn candidates_carry_the_usb_identity() {
+        let ftdi = listing(
+            "/dev/cu.usbserial-XOMBEFT",
+            FTDI_VID,
+            0x6001,
+            Some("x0rro"),
+            Some("USB-3000"),
+            Some("XOMBEFT"),
+        );
+        let got = candidates_from(&[xombe_cdc("xombe_stick"), ftdi]);
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[0].vid, got[0].pid), (0x2E8A, 0x0009));
+        assert_eq!((got[1].vid, got[1].pid), (0x0403, 0x6001));
+        assert!(got.iter().all(|c| c.family == StickFamily::Xombe));
     }
 
     #[test]

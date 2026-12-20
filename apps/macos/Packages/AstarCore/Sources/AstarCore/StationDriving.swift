@@ -124,6 +124,10 @@ public protocol StationDriving {
     /// experimental vocals vocoder. Mirrors `Station.setP25Vocoder(_:)` 1:1.
     func setP25Vocoder(_ vocoder: P25Vocoder) throws
 
+    /// Choose M17's Codec 2: astar's own (the default) or the LGPL
+    /// reference. Mirrors `Station.setM17Vocoder(_:)` 1:1.
+    func setM17Vocoder(_ vocoder: M17Vocoder) throws
+
     // MARK: D-Star (iax-4c8e)
 
     /// Connect to a D-Star reflector over DExtra and open a full-transceive
@@ -506,4 +510,7 @@ extension StationDriving {
 
     /// Same arrangement as `setDStarVocoder(_:)`.
     public func setP25Vocoder(_ vocoder: P25Vocoder) throws {}
+
+    /// Same arrangement as `setDStarVocoder(_:)`.
+    public func setM17Vocoder(_ vocoder: M17Vocoder) throws {}
 }

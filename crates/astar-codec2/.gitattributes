@@ -1,0 +1,3 @@
+golden/**/*.bit binary
+golden/**/*.raw binary
+corpus/**/*.wav binary

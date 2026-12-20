@@ -61,8 +61,8 @@ final class CallSessionPublishTests: XCTestCase {
                 .map { String($0.dropFirst()) })
         XCTAssertEqual(observed, Set(callSessionObservedProperties.keys))
         XCTAssertEqual(
-            observed.count, 114,
-            "the 111 that were @Published, sstvOutgoing, lastPictureRefusal and stickChoice")
+            observed.count, 116,
+            "the 111 that were @Published, sstvOutgoing, lastPictureRefusal stickChoice, the DMR credits and m17Vocoder")
     }
 
     /// Pins notifications: what a view would redraw for. Observation drops
@@ -287,6 +287,7 @@ let callSessionObservedProperties: [String: PartialKeyPath<CallSession>] = [
     "stickChoice": \CallSession.stickChoice,
     "dstarVocoder": \CallSession.dstarVocoder,
     "p25Vocoder": \CallSession.p25Vocoder,
+    "m17Vocoder": \CallSession.m17Vocoder,
     "p25VocoderNotice": \CallSession.p25VocoderNotice,
     "compression": \CallSession.compression,
     "compressionLevel": \CallSession.compressionLevel,
@@ -328,6 +329,7 @@ let callSessionObservedProperties: [String: PartialKeyPath<CallSession>] = [
     "reflectorIndex": \CallSession.reflectorIndex,
     "allstarIndex": \CallSession.allstarIndex,
     "dmrTalkgroups": \CallSession.dmrTalkgroups,
+    "dmrTalkgroupCredits": \CallSession.dmrTalkgroupCredits,
 ]
 
 /// How many change reports observers of `read()` received during `body()`.

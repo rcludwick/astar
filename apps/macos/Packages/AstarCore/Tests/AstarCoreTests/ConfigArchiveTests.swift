@@ -45,6 +45,16 @@ final class ConfigArchiveTests: XCTestCase {
             ["audio.inputGain", "serial.enabled", "m17.audio.txTrim"])
     }
 
+    func testRadioIDSyncSettingStaysOnThisMac() {
+        let defaults: [String: Any] = [
+            "radioid.syncEnabled": true, "radioid.interval": "daily", "audio.inputGain": 0.4,
+        ]
+        XCTAssertEqual(Set(ConfigArchive.settingsSlice(from: defaults).keys), ["audio.inputGain"])
+        XCTAssertTrue(ConfigArchive.interfaceSlice(from: defaults).isEmpty)
+        XCTAssertFalse(ConfigArchive.isImportable(key: "radioid.syncEnabled"))
+        XCTAssertFalse(ConfigArchive.isImportable(key: "radioid.interval"))
+    }
+
     func testInterfaceSliceTakesOnlyUIKeys() {
         let defaults: [String: Any] = [
             "ui.showInDock": true, "ui.network": "allstar", "audio.inputGain": 0.4,
@@ -444,5 +454,41 @@ final class ConfigArchiveTests: XCTestCase {
         XCTAssertFalse(UserDefaultsSstvSettingsStore(defaults).load().sendShown)
         XCTAssertEqual(
             UserDefaultsSstvSettingsStore(defaults).load().folder, SstvSettings.defaultFolder)
+    }
+
+    func testUsedTalkgroupsAreNotExported() {
+        let suite = "astar.tests.archive.dmrused.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        DmrUsedTalkgroups(defaults: defaults).record(91, system: "freedmr-network")
+        var sources = sampleSources()
+        sources.defaults["dmr.usedTalkgroups"] = ["freedmr-network": [91]]
+        sources.defaults["dmr.radioId"] = "3153591"
+        let archive = ConfigArchive.make(sections: Set(ConfigSection.allCases), from: sources)
+        let keys = Set(
+            (archive.settings ?? [:]).keys.map { $0 } + (archive.interface ?? [:]).keys.map { $0 })
+        XCTAssertFalse(keys.contains("dmr.usedTalkgroups"))
+        XCTAssertFalse(keys.contains { $0.hasPrefix("dmr.usedTalkgroups") })
+    }
+
+    func testUsedTalkgroupsAreRefusedOnImport() {
+        XCTAssertFalse(ConfigArchive.isImportable(key: "dmr.usedTalkgroups"))
+        XCTAssertTrue(ConfigArchive.isImportable(key: "audio.inputGain"))
+
+        let suite = "astar.tests.archive.dmrused2.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var archive = ConfigArchive.make(sections: [.settings], from: sampleSources())
+        archive.settings = (archive.settings ?? [:]).merging([
+            "dmr.usedTalkgroups": .string("planted")
+        ]) { $1 }
+        ConfigTransfer.apply(
+            archive,
+            session: CallSession(
+                station: NullStation(), userDefaults: defaults),
+            setupStore: UserDefaultsSetupStore(defaults),
+            profileStore: UserDefaultsMicProfileStore(defaults), defaults: defaults)
+        XCTAssertNil(defaults.object(forKey: "dmr.usedTalkgroups"))
+        XCTAssertEqual(DmrUsedTalkgroups(defaults: defaults).used(system: "freedmr-network"), [])
     }
 }

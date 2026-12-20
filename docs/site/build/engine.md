@@ -48,7 +48,8 @@ crate under its own MIT/Apache-2.0 license. Its `Cargo.toml` specifies its own
 license and version rather than inheriting `.workspace = true`, so it is not
 relicensed as AGPL.
 
-`vendor/codec2` is the unmodified upstream `codec2` crate (for M17), vendored
+`vendor/codec2` is the unmodified upstream `codec2` crate (the optional Codec 2
+reference for M17; astar's own `crates/astar-codec2` is the default), vendored
 under `LGPL-2.1-only AND MIT`. It is listed in the workspace `exclude` array so
 workspace-wide `fmt` and `clippy` do not touch it, while Cargo still builds it
 as a path dependency when `codec2-static` is enabled.

@@ -36,11 +36,16 @@ public struct DirectoryEntry: Hashable, Sendable, Codable {
     public let source: String?
     /// How to connect, or `nil` for listed-but-not-dialable.
     public let dial: ReflectorDial?
+    /// Path of this row's talkgroup list, relative to the feed URL
+    /// (`reflectors/dmr/<system>/talkgroups.json`). `nil` when the row has
+    /// none, or when the field is the wrong type.
+    public let talkgroupsPath: String?
 
     public init(
         network: ReflectorNetwork, id: String, name: String, aliases: [String] = [],
         description: String? = nil, country: String? = nil, sponsor: String? = nil,
-        dashboard: String? = nil, source: String? = nil, dial: ReflectorDial? = nil
+        dashboard: String? = nil, source: String? = nil, dial: ReflectorDial? = nil,
+        talkgroupsPath: String? = nil
     ) {
         self.network = network
         self.id = id
@@ -52,6 +57,7 @@ public struct DirectoryEntry: Hashable, Sendable, Codable {
         self.dashboard = dashboard
         self.source = source
         self.dial = dial
+        self.talkgroupsPath = talkgroupsPath
     }
 
     /// A directory-wide unique identity, for list diffing.
@@ -68,8 +74,23 @@ public struct DirectoryEntry: Hashable, Sendable, Codable {
     /// cannot drive.
     public var isDialable: Bool { dial?.isDialable ?? false }
 
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(network, forKey: .network)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(aliases, forKey: .aliases)
+        try c.encodeIfPresent(description, forKey: .description)
+        try c.encodeIfPresent(country, forKey: .country)
+        try c.encodeIfPresent(sponsor, forKey: .sponsor)
+        try c.encodeIfPresent(dashboard, forKey: .dashboard)
+        try c.encodeIfPresent(source, forKey: .source)
+        try c.encodeIfPresent(dial, forKey: .dial)
+        try c.encodeIfPresent(talkgroupsPath, forKey: .talkgroups)
+    }
+
     private enum CodingKeys: String, CodingKey {
-        case network, id, name, aliases, description, country, sponsor, dashboard, source, dial
+        case network, id, name, aliases, description, country, sponsor, dashboard, source, dial, talkgroups
     }
 
     /// Lenient by design. Only `network` and `id` are structurally required —
@@ -88,6 +109,7 @@ public struct DirectoryEntry: Hashable, Sendable, Codable {
         dashboard = (try? c.decodeIfPresent(String.self, forKey: .dashboard)) ?? nil
         source = (try? c.decodeIfPresent(String.self, forKey: .source)) ?? nil
         dial = (try? c.decodeIfPresent(ReflectorDial.self, forKey: .dial)) ?? nil
+        talkgroupsPath = (try? c.decodeIfPresent(String.self, forKey: .talkgroups)) ?? nil
     }
 }
 

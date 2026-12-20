@@ -46,7 +46,7 @@ The steps run in this order.
     * **EchoLink**: your callsign and password. EchoLink sends the password unencrypted, and the page warns you of that. It has no Test button.
     * **DMR**: your network, radio ID and password. A saved password shows as **Saved in the Keychain**, with **Change** if you want a new one.
     * **D-Star** and **NXDN** have their own short pages. If you have no vocoder dongle, D-Star starts on the software vocoder.
-6. **The dongle page.** When a network you ticked can use a vocoder dongle, such as a ThumbDV, you can add one here. The page lists the dongles astar already trusts and offers **Add a Dongle…** (**Add Another…** once one is trusted). astar never opens or probes a dongle by itself, and the wizard cannot remove one.
+6. **The dongle page.** When a network you ticked can use a vocoder dongle, such as a ThumbDV, you can set one up here. The page lists the dongles astar already trusts, plus any stick plugged in: a xombe stick is trusted at once, and any other waits for **Use This Stick**. astar opens a xombe stick briefly to check it while this page is open, and opens any other dongle only after you click that. The wizard cannot remove a dongle.
 7. **Ready.** A summary with one line per network. A network you set up says what was saved, for example "Signs in as N0CALL." or "Software vocoder, on this Mac." A step you skipped says so, with a **Change** link that takes you back to it. Nothing on this page connects either. **Start using astar** closes setup and shows the dial card.
 
 If you start a call while the wizard is open, it closes to the dial card, where the meters and the push-to-talk controls are.

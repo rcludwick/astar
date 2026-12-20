@@ -101,10 +101,16 @@ struct AstarApp: App {
         // snapshot in `Contents/Resources/reflectors.json` means this is
         // populated on a first launch with no network.
         let reflectors = ReflectorDirectory(storage: FileReflectorDirectoryStorage())
+        /// The RadioID user database download (Settings → RadioID database).
+        /// Off until the operator turns it on.
+        let radioID = RadioIDSync(
+            store: LiveRadioIDStore(), settings: UserDefaultsRadioIDSettingsStore())
         /// The AllStar node directory, searched from the same pane.
         let allstar = AllStarDirectory(
             storage: FileReflectorDirectoryStorage(
                 feedFileName: "allstar.json", metadataFileName: "allstar-sync.json"))
+        /// One talkgroup list per DMR network, fetched when a server is picked.
+        let dmrTalkgroups = DmrTalkgroupDirectory()
         /// Keeps `session.reflectorIndex` equal to the directory's, so a sync
         /// that replaces the feed also replaces what the dial field resolves
         /// against. Retained here; the subscription is what does the work.
@@ -170,6 +176,9 @@ struct AstarApp: App {
             onStickChoiceChanged: { [weak self] stick, chips in
                 self?.session.applyStickChoice(stick: stick, chips: chips)
             },
+            onM17VocoderChanged: { [weak self] vocoder in
+                self?.session.applyM17Vocoder(vocoder)
+            },
             stickReporter: { [weak self] in self?.session.vocoderSticks() })
         private var statusController: StatusItemController?
         // Posts VoiceOver announcements for call-session events (astar-b167,
@@ -211,6 +220,10 @@ struct AstarApp: App {
             } onChange: { [weak session] index in
                 session?.allstarIndex = index
             }
+            dmrTalkgroups.onChange = { [weak session] slug, list in
+                session?.dmrTalkgroups[slug] = list.talkgroups
+                session?.dmrTalkgroupCredits[slug] = list.credit
+            }
             observeSystemPower()
             // Before `setups.attach`, so a launch onto an M600 config attaches
             // its extra keys too.
@@ -220,8 +233,8 @@ struct AstarApp: App {
                 session: session, serial: serial, bluetooth: bluetooth,
                 remoteKeys: makeRemoteKeys(), setups: setups, micAnalyzer: micAnalyzer,
                 deviceMonitor: deviceMonitor, navigation: navigation,
-                reflectors: reflectors, allstar: allstar, vocoders: vocoders,
-                dialer: dialer, wizard: wizard)
+                reflectors: reflectors, dmrTalkgroups: dmrTalkgroups, allstar: allstar,
+                vocoders: vocoders, radioID: radioID, dialer: dialer, wizard: wizard)
             // Replace SwiftUI's placeholder menu (whose Settings… item opened the
             // empty `Settings { EmptyView() }` scene) with a real one — astar-1f7d.
             MainMenu.install(target: self)
@@ -262,6 +275,10 @@ struct AstarApp: App {
             // so most weeks it costs a 304.
             Task { @MainActor in try? await reflectors.sync(trigger: .automatic) }
             Task { @MainActor in try? await allstar.sync(trigger: .automatic) }
+            // The RadioID database: counts, then the hourly loop, whose first
+            // pass is the launch check (a no-op while the switch is off).
+            Task { @MainActor in await radioID.refreshStats() }
+            radioID.startAutomaticChecks()
         }
 
         /// First launch with no AllStarLink account: raise the window on the

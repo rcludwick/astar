@@ -95,11 +95,20 @@ final class HardwareSettingsTests: XCTestCase {
         XCTAssertEqual(list, [VocoderCandidate(serial: "TEST0001", port: "/dev/null")])
         XCTAssertNil(list[0].product)
         XCTAssertNil(list[0].kind)
+        XCTAssertNil(list[0].usbID)
         let new = Data(
             #"[{"serial":"TEST0001","port":"/dev/null","product":"AMBE3000R","kind":"dvsi-3000"}]"#.utf8)
         let decoded = try JSONDecoder().decode([VocoderCandidate].self, from: new)
         XCTAssertEqual(decoded[0].product, "AMBE3000R")
         XCTAssertEqual(decoded[0].kind, "dvsi-3000")
+    }
+
+    func testCandidateJsonCarriesTheUsbID() throws {
+        let json = Data(
+            #"[{"serial":"X1","port":"/dev/cu.x","product":"xombe_stick","kind":"xombe","usb_id":"2e8a:0009"}]"#
+                .utf8)
+        let list = try JSONDecoder().decode([VocoderCandidate].self, from: json)
+        XCTAssertEqual(list[0].usbID, "2e8a:0009")
     }
 
     func testTheStickReportDecodesTheEnginesJson() throws {

@@ -56,6 +56,11 @@ public final class Dialer {
     /// message now in `errorText`.
     @ObservationIgnored public var onDialFailed: ((_ node: String, _ message: String) -> Void)?
 
+    /// The talkgroups last dialed on DMR network `system`, newest first.
+    public func usedDmrTalkgroups(system: String) -> [UInt32] {
+        DmrUsedTalkgroups(defaults: defaults).used(system: system)
+    }
+
     public init(session: CallSession, defaults: UserDefaults = .standard) {
         self.session = session
         self.defaults = defaults

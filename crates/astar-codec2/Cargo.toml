@@ -1,0 +1,31 @@
+[package]
+name = "astar-codec2"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Independent pure-Rust implementation of a vocoder compatible with Codec 2 3200 — zero dependencies."
+keywords = ["codec2", "vocoder", "amateur-radio", "m17"]
+categories = ["multimedia::audio"]
+# The test data (golden/, corpus/) and the measurement notes the tests read
+# (docs/measurements/) stay out of a published package. See SOURCE.md.
+exclude = ["corpus", "golden", "docs"]
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+cast_possible_truncation = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+
+[dependencies]
+# Deliberately empty: pure `std` with zero third-party dependencies so there is
+# zero LGPL/GPL/external license surface for App Store distribution.

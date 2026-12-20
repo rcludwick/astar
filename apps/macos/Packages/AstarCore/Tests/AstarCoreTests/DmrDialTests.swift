@@ -179,9 +179,8 @@ final class DmrDialTests: XCTestCase {
     // MARK: - Talkgroups
 
     func testTalkgroupsDecodeAndAnAbsentListIsEmptyRatherThanAnError() {
-        // The list is a separate hamcall-db task and does not exist yet.
-        // Typing the number is how every DMR codeplug works, so its absence
-        // is a smaller product, not a broken one.
+        // Typing the number is how every DMR codeplug works, so a network
+        // with no list is a smaller product, not a broken one.
         let json =
             #"{"talkgroups":[{"tg":31313,"name":"TGIF Nationwide"},{"tg":91,"name":"Worldwide"}]}"#
         let list = DmrTalkgroups.decode(Data(json.utf8))

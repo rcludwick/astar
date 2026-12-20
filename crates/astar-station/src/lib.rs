@@ -50,6 +50,9 @@ mod sstv_tx;
 mod station;
 
 pub use astar_asl3::{PortalAuth, is_client_id, new_client_id};
+/// Whether M17's optional LGPL Codec 2 reference can be opened right now
+/// (a probe: the linked backend, or a system libcodec2 that loads).
+pub use astar_codec::codec2::reference_codec2_available;
 /// Which stick astar uses: the kinds, the Automatic order, the saved choice
 /// and the stick list for the settings page.
 pub use astar_codec::stick::{
@@ -59,8 +62,9 @@ pub use astar_codec::stick::{
 /// The D-Star vocoder choice (astar-dstar-perens): the dongle by default, or
 /// the software vocoder in a `dstar-soft-ambe` build. D-Star only.
 pub use astar_codec::vocoder_choice::{
-    DstarVocoder, P25Vocoder, SOFTWARE_DSTAR_VOCODER_NOT_COMPILED, VOCALS_NOT_COMPILED_DSTAR,
-    VOCALS_NOT_COMPILED_P25, software_dstar_vocoder_compiled, vocals_compiled,
+    DstarVocoder, M17Vocoder, P25Vocoder, REFERENCE_CODEC2_UNAVAILABLE,
+    SOFTWARE_DSTAR_VOCODER_NOT_COMPILED, VOCALS_NOT_COMPILED_DSTAR, VOCALS_NOT_COMPILED_P25,
+    software_dstar_vocoder_compiled, vocals_compiled,
 };
 /// Vocoder trust and enrolment (on-air safety): which AMBE sticks may be
 /// opened, and the one user action that adds one.

@@ -530,6 +530,15 @@ final class StationTests: XCTestCase {
         XCTAssertEqual(try st.dstarVocoder(), .dongle)
     }
 
+    func testM17VocoderDefaultsToAstarsOwnAndRoundTrips() throws {
+        let st = try Station()
+        XCTAssertEqual(try st.m17Vocoder(), .astar)
+        try st.setM17Vocoder(.codec2)
+        XCTAssertEqual(try st.m17Vocoder(), .codec2)
+        try st.setM17Vocoder(.astar)
+        XCTAssertEqual(try st.m17Vocoder(), .astar)
+    }
+
     func testDStarSoftwareVocoderIsBuiltInByDefault() {
         // `just xcframework` builds `dstar-soft-ambe` in (Rob, 2026-11-01);
         // only ASTAR_DSTAR_SOFT_AMBE=0 leaves it out.

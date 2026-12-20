@@ -23,6 +23,7 @@
         /// this — it holds the directory's frozen `index` value instead, so
         /// resolution can run off the main thread (see `ReflectorIndex`).
         @Environment(ReflectorDirectory.self) private var reflectors
+        @Environment(DmrTalkgroupDirectory.self) private var dmrTalkgroups
         /// Which pane to show. Shared (not `@State`) so the main menu's `Settings…`
         /// item can open this same pane — see `AppNavigation`.
         @Environment(AppNavigation.self) private var navigation
@@ -122,6 +123,9 @@
         @AppStorage(TalkTimerDefaults.enabledKey) private var talkTimerDefaultEnabled =
             TalkTimer.defaultEnabled
         @AppStorage(TalkTimerDefaults.minutesKey) private var talkTimerDefaultMinutes = 2
+        @State private var dmrTalkgroupSearchOpen = false
+        /// The server pick whose talkgroup list we are still waiting on.
+        @State private var dmrPendingPick: DmrTalkgroupPicker.Pick?
         /// Whether the "Dialpad" box is expanded (remembered across launches).
         /// Default collapsed so the main page stays compact (astar-b74d).
         @AppStorage("ui.dtmfExpanded") private var dtmfExpanded = false
@@ -541,6 +545,7 @@
                         // are 16-bit and a registered DMR ID does not fit in one,
                         // so they are two numbers, not one shown twice.
                         NxdnSettingsView()
+                        RadioIDSettingsView()
                         // Next to the network credentials it unlocks: D-Star,
                         // Fusion, NXDN and DMR all need a trusted stick.
                         HardwareSettingsView()
@@ -1053,9 +1058,16 @@
                 if selectedNetwork == .dmr {
                     dmrTargetRow
                         .transition(.opacity.combined(with: .move(edge: .top)))
-                        .onAppear(perform: refreshDMRGroups)
+                        .onAppear {
+                            refreshDMRGroups()
+                            loadCurrentDMRList()
+                        }
                         .onChange(of: session.brandmeisterConsent) { _ in refreshDMRGroups() }
-                        .onChange(of: reflectors.feed) { _ in refreshDMRGroups() }
+                        .onChange(of: reflectors.feed) { _ in
+                            refreshDMRGroups()
+                            loadCurrentDMRList()
+                        }
+                        .onChange(of: session.dmrTalkgroups) { _ in dmrListArrived() }
                 }
                 // Connecting via AllStar requires an account (guest mode removed,
                 // au-1517) — `.m17` doesn't (astar-c2e5 Task 9 fix: this used to
@@ -1275,31 +1287,116 @@
         /// The talkgroup: typed, and picked from a list where one exists.
         ///
         /// Typing the number is the normal case and a complete one — it is how
-        /// every DMR radio codeplug works. `session.dmrTalkgroups` is empty
-        /// today because the directory publishes no per-system list yet, so the
-        /// menu appears only if one ever arrives.
+        /// every DMR radio codeplug works. The button beside the field appears
+        /// when the selected network publishes a list or the operator has
+        /// dialed a talkgroup on it before. A short list is a menu; a long one
+        /// (more than `DmrTalkgroupPicker.searchThreshold`) is a popover with
+        /// a search field.
         private var dmrTalkgroupField: some View {
             HStack(spacing: 4) {
                 TextField("Talkgroup", text: dmrTalkgroupBinding)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 84)
                     .accessibilityLabel("Talkgroup")
-                if !dmrTalkgroupOptions.isEmpty {
-                    Menu {
-                        ForEach(dmrTalkgroupOptions) { talkgroup in
-                            Button("\(talkgroup.tg) · \(talkgroup.name)") {
-                                dmrTalkgroupBinding.wrappedValue = String(talkgroup.tg)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "list.bullet")
+                if let slug = dmrCurrentSlug {
+                    let published = session.dmrTalkgroups[slug] ?? []
+                    let sections = DmrTalkgroupPicker.sections(
+                        published: published, used: dialer.usedDmrTalkgroups(system: slug))
+                    if !sections.isEmpty {
+                        dmrTalkgroupButton(
+                            sections: sections, published: published,
+                            credit: session.dmrTalkgroupCredits[slug])
                     }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .frame(width: 22)
-                    .accessibilityLabel("Choose a talkgroup")
                 }
             }
+        }
+
+        @ViewBuilder
+        private func dmrTalkgroupButton(
+            sections: DmrTalkgroupPicker.Sections, published: [DmrTalkgroup], credit: String?
+        ) -> some View {
+            let count = sections.recent.count + sections.published.count
+            let help = "Talkgroups this network publishes, and ones you've used here."
+            if DmrTalkgroupPicker.usesSearch(published) {
+                Button {
+                    dmrTalkgroupSearchOpen = true
+                } label: {
+                    Image(systemName: "list.bullet")
+                }
+                .buttonStyle(.borderless)
+                .frame(width: 22)
+                .accessibilityLabel("Choose a talkgroup")
+                .accessibilityValue("\(count) talkgroups")
+                .help(help)
+                .popover(isPresented: $dmrTalkgroupSearchOpen, arrowEdge: .bottom) {
+                    DmrTalkgroupSearchView(
+                        sections: sections, total: published.count, credit: credit) { tg in
+                        dmrTalkgroupBinding.wrappedValue = String(tg)
+                        dmrTalkgroupSearchOpen = false
+                    }
+                }
+            } else {
+                Menu {
+                    if !sections.recent.isEmpty {
+                        Section("Recently used") {
+                            ForEach(sections.recent) { dmrTalkgroupMenuRow($0) }
+                        }
+                    }
+                    if !sections.published.isEmpty {
+                        Section("Talkgroups") {
+                            ForEach(sections.published) { dmrTalkgroupMenuRow($0) }
+                        }
+                    }
+                    if let credit, !credit.isEmpty {
+                        Divider()
+                        Text(verbatim: credit)
+                    }
+                } label: {
+                    Image(systemName: "list.bullet")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .frame(width: 22)
+                .accessibilityLabel("Choose a talkgroup")
+                .accessibilityValue("\(count) talkgroups")
+                .help(help)
+            }
+        }
+
+        private func dmrTalkgroupMenuRow(_ row: DmrTalkgroupPicker.Row) -> some View {
+            Button(row.name.map { "\(row.tg) · \($0)" } ?? String(row.tg)) {
+                dmrTalkgroupBinding.wrappedValue = String(row.tg)
+            }
+            .accessibilityLabel(
+                row.name.map { "Talkgroup \(row.tg), \($0)" } ?? "Talkgroup \(row.tg)")
+        }
+
+        /// The network slug of the selected master, when it names a row.
+        /// Looked up in the cached groups (185 masters at most), not in the
+        /// whole directory: the dial field calls this on every keystroke.
+        private var dmrCurrentSlug: String? {
+            let key = DmrDialText.parts(dialer.target).address
+                .trimmingCharacters(in: .whitespaces).lowercased()
+            guard !key.isEmpty else { return nil }
+            for group in dmrGroupsCache {
+                if let match = group.systems.first(where: { $0.entryID.lowercased() == key }) {
+                    return match.slug
+                }
+            }
+            return nil
+        }
+
+        /// The window opened (or the directory changed) with a DMR server
+        /// already chosen: fetch its list. Fills nothing in; the field is the
+        /// operator's own.
+        private func loadCurrentDMRList() {
+            guard let slug = dmrCurrentSlug else { return }
+            let key = DmrDialText.parts(dialer.target).address
+                .trimmingCharacters(in: .whitespaces).lowercased()
+            let path = reflectors.entries.first {
+                $0.network == .dmr && $0.id.lowercased() == key
+            }?.talkgroupsPath
+            Task { await dmrTalkgroups.select(system: slug, path: path) }
         }
 
         /// Refill `dmrGroupsCache`. Called when the feed loads or is replaced
@@ -1324,21 +1421,12 @@
             return address
         }
 
-        /// The talkgroups published for the selected master's network, if any.
-        /// Nothing publishes them yet, so the empty check short-circuits before
-        /// any lookup runs.
-        private var dmrTalkgroupOptions: [DmrTalkgroup] {
-            guard !session.dmrTalkgroups.isEmpty else { return [] }
-            let address = DmrDialText.parts(dialer.target).address
-            guard let slug = DmrSystemCatalog.slug(forEntryID: address, in: reflectors.entries)
-            else { return [] }
-            return session.dmrTalkgroups[slug] ?? []
-        }
-
         private var dmrTalkgroupBinding: Binding<String> {
             Binding(
                 get: { DmrDialText.parts(dialer.target).talkgroup },
                 set: { talkgroup in
+                    // An edit makes the number the operator's own.
+                    dmrPendingPick = nil
                     let parts = DmrDialText.parts(dialer.target)
                     dialer.target = DmrDialText.compose(
                         address: parts.address, talkgroup: talkgroup, timeslot: parts.timeslot)
@@ -1357,8 +1445,56 @@
 
         private func selectDMRSystem(_ entryID: String) {
             let parts = DmrDialText.parts(dialer.target)
+            let previous = dmrCurrentSlug
+            var talkgroup = parts.talkgroup
+            let entry = reflectors.entries.first {
+                $0.network == .dmr && $0.id.lowercased() == entryID.lowercased()
+            }
+            if let slug = DmrSystemCatalog.slug(forEntryID: entryID, in: reflectors.entries) {
+                let published = session.dmrTalkgroups[slug] ?? []
+                if let fill = DmrTalkgroupPicker.autofill(
+                    previousSystem: previous, newSystem: slug, field: talkgroup,
+                    published: published, used: dialer.usedDmrTalkgroups(system: slug))
+                {
+                    talkgroup = fill
+                }
+                // A list that is not here yet runs the same rule when it lands,
+                // if the field still reads what it reads after this pick.
+                dmrPendingPick =
+                    published.isEmpty
+                    ? DmrTalkgroupPicker.Pick(
+                        system: slug, previousSystem: previous, fieldAtPick: talkgroup)
+                    : nil
+                let path = entry?.talkgroupsPath
+                Task {
+                    await dmrTalkgroups.select(system: slug, path: path)
+                    // The fetch is over; a list that never came is not waited for.
+                    if dmrPendingPick?.system == slug,
+                        session.dmrTalkgroups[slug]?.isEmpty ?? true
+                    {
+                        dmrPendingPick = nil
+                    }
+                }
+            } else {
+                dmrPendingPick = nil
+            }
             dialer.target = DmrDialText.compose(
-                address: entryID, talkgroup: parts.talkgroup, timeslot: parts.timeslot)
+                address: entryID, talkgroup: talkgroup, timeslot: parts.timeslot)
+        }
+
+        /// A talkgroup list for the selected network landed after the pick:
+        /// run the pick's autofill rule, unless the field was edited since.
+        private func dmrListArrived() {
+            guard let pick = dmrPendingPick, let slug = dmrCurrentSlug, slug == pick.system,
+                let published = session.dmrTalkgroups[slug], !published.isEmpty
+            else { return }
+            dmrPendingPick = nil
+            if let fill = DmrTalkgroupPicker.autofillOnArrival(
+                pick: pick, field: dmrTalkgroupBinding.wrappedValue, selectedSystem: slug,
+                published: published, used: dialer.usedDmrTalkgroups(system: slug))
+            {
+                dmrTalkgroupBinding.wrappedValue = fill
+            }
         }
 
         /// Whether DMR's radio-ID requirement is unmet right now — mirrors
@@ -1838,10 +1974,10 @@
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Using a vocoder stick? Add it to use D-Star, Fusion, NXDN and DMR.")
+                    Text("Using a vocoder stick? Set it up in Hardware Settings to use D-Star, Fusion, NXDN and DMR.")
                         .font(.caption)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("Add Vocoder…") { navigation.showSettings(at: .hardware) }
+                    Button("Open Hardware Settings…") { navigation.showSettings(at: .hardware) }
                         .controlSize(.small)
                 }
                 Spacer(minLength: 4)
@@ -2873,6 +3009,7 @@
                     session: previewSession,
                     defaults: UserDefaults(suiteName: "astar.preview")!)
             )
+            .environment(DmrTalkgroupDirectory())
             .environment(SerialController())
             // Never attached, so the factory never runs and no Bluetooth
             // central exists in a preview.

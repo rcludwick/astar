@@ -55,8 +55,9 @@ serves those recordings in a browser as a conversation timeline.
 > Intel Macs download `astar-intel.dmg`. The last release for macOS 13 is
 > 0.1.27-beta. There is no Homebrew tap, cask, or App Store listing.
 >
-> **M17 requires no extra install.** The macOS app statically links Codec 2
-> since `0.1.4beta`; a system `libcodec2` is still preferred if present.
+> **M17 requires no extra install.** astar carries its own Codec 2 (the speech
+> codec M17 uses) in every build. A system `libcodec2` is needed only if you
+> choose the optional Codec 2 reference vocoder.
 >
 > **System Fusion, NXDN, and DMR require an AMBE-3000 USB dongle; D-Star can
 > use one.** System Fusion, NXDN, and DMR use AMBE+2, which remains under
@@ -84,9 +85,9 @@ Engine support and UI support do not always match. Current status:
 | **Iced client** (`apps/gui`) | yes | yes¹ | **no** — not implemented | **no** — not implemented | **no** — not implemented | **no** — not implemented |
 | **CLI** (`astar-cli`) | yes | **no** — IAX2 only | `dstar-listen` (receive) | `ysf-listen` (receive) | `nxdn-listen` (receive) | `dmr-listen` (receive) |
 
-¹ M17 is capability-gated and shown only when the build can place M17 calls.
-Since `0.1.4beta`, the macOS app links Codec 2 directly so M17 works out of the
-box; see [M17 and Codec 2](#m17-and-codec-2).
+¹ M17 is capability-gated and shown only when the build can place M17 calls. A plain build can; the only exception is a Codec 2 reference choice that cannot load (see [M17 and Codec 2](#m17-and-codec-2)).
+M17 works out of the box in every build, because astar carries its own Codec 2;
+see [M17 and Codec 2](#m17-and-codec-2).
 
 ² D-Star, System Fusion, NXDN, and DMR are capability-gated on hardware: they
 use an AMBE-3000 USB dongle (DVMEGA DVstick 30 or ThumbDV / DV3000), so each
@@ -133,7 +134,8 @@ One Cargo workspace, one git history, three main deliverables:
 | `apps/gui` | **astar** — Iced client for Windows and Linux (paused; replacement planned). |
 | `bindings/` | Engine bindings: Swift (`AstarStation`, `AstarSerial`) and Python. |
 | `vendor/ambe-thumbdv` | ThumbDV / DV3000 AMBE vocoder driver (MIT/Apache-2.0; see [License](#license)). |
-| `vendor/codec2` | Codec 2 M17 voice codec (unmodified pure-Rust `codec2` crate; LGPL-2.1-only AND MIT; see [License](#license)). |
+| `crates/astar-codec2` | astar's own Codec 2 3200 for M17: the default M17 voice codec, pure Rust, AGPL-3.0-only. |
+| `vendor/codec2` | The optional Codec 2 reference for M17 (unmodified pure-Rust `codec2` crate; LGPL-2.1-only AND MIT; see [License](#license)). |
 | `vendor/ham-digital-modes-ambe` | Bruce Perens' software D-Star vocoder (AMBE 3600×2400, without AMBE+2; LGPL-3.0-or-later; see [License](#license)). |
 | `vendor/mp3lame-sys`, `vendor/mp3lame-encoder` | LAME MP3 encoder for `astar-server`'s opt-in `/stream.mp3` (LGPL; see [License](#license)). |
 | `vendor/sstv` | Patched fork of the `sstv` crate. Its de-jitter repairs received SSTV timing in shipped builds; its encoder sends pictures from the macOS app and is in no other shipped build (MIT; see [License](#license)). |
@@ -148,7 +150,7 @@ so features are implemented once and exposed through per-platform native UIs.
 |---|---|
 | `astar-iax-core` | IAX2 wire framing and session state machine (no I/O). |
 | `astar-iax` | High-level IAX2 client stack over `astar-iax-core`. |
-| `astar-codec` | G.711 µ-law/A-law, signed-linear (8/16 kHz), Codec 2, and the AMBE dongle backend (DVstick 30 / ThumbDV). |
+| `astar-codec` | G.711 µ-law/A-law, signed-linear (8/16 kHz), Codec 2 (astar's own, plus the optional reference), and the AMBE dongle backend (DVstick 30 / ThumbDV). |
 | `astar-audio` | Network-agnostic `cpal` device I/O. |
 | `astar-sstv` | Receive-only SSTV decoding over `slowrx` with `sstv` de-jitter and PNG output. Sending is separate: `astar-station`'s off-by-default `sstv-tx` feature, which only the macOS app's engine build turns on. |
 | `astar-station` | Multi-network station facade driven by the clients. |
@@ -290,23 +292,33 @@ serial device error instead of hanging the UI.
 
 ### M17 and Codec 2
 
-M17 requires Codec 2:
+M17 needs nothing installed. Its voice codec, Codec 2 at 3200 bit/s (a program
+that squeezes speech into a few thousand bits per second and turns it back into
+sound), is astar's own: `crates/astar-codec2`, pure Rust, AGPL-3.0-only, part of
+every build. It is the default everywhere.
 
-* **macOS app:** Since `0.1.4beta`, `just xcframework` builds `astar-sys` with
-  `--features codec2-static`, so both the release DMG and local builds include
-  M17 with no extra install.
-* **Engine, `astar-server`, and Iced client:** Resolved at runtime via `dlopen`
-  in this order: `IAX_CODEC2_PATH`, configured search directories,
-  `/opt/homebrew/lib`, `/usr/local/lib`, `/usr/lib`, and on Linux
-  `/usr/lib/x86_64-linux-gnu` and `/usr/lib/aarch64-linux-gnu`. In each
-  directory it looks for `libcodec2.so`, then `libcodec2.so.1.2`, `.1.1`, and
-  `.1.0` (so a distro runtime package works without `-dev`; on macOS,
-  `libcodec2.dylib`). If neither a system library nor a linked copy is found,
-  M17 is reported as unavailable and hidden in the network picker.
+The original Codec 2 library stays available as an optional choice, "Codec 2
+reference (LGPL)". You pick it per machine:
 
-When both exist, a working system library takes precedence over the linked
-copy. Codec 2 is omitted from default Cargo builds because it is LGPL-2.1 and
-MIT: both `codec2-static` and `codec2-runtime` are opt-in, and
+* **macOS app:** Settings → Vocoders → M17.
+* **`astar-server`:** `[vocoder] m17 = "codec2"` in `node.toml`.
+* **Net recorder:** `[vocoder] m17 = "codec2"`.
+
+Only when you choose the reference does astar look for it. It first tries a
+system `libcodec2`, loaded at runtime with `dlopen`, in this order:
+`IAX_CODEC2_PATH`, configured search directories, `/opt/homebrew/lib`,
+`/usr/local/lib`, `/usr/lib`, and on Linux `/usr/lib/x86_64-linux-gnu` and
+`/usr/lib/aarch64-linux-gnu`. In each directory it looks for `libcodec2.so`,
+then `libcodec2.so.1.2`, `.1.1`, and `.1.0` (so a distro runtime package works
+without `-dev`; on macOS, `libcodec2.dylib`). If none loads, it uses the copy
+linked into the build by `codec2-static`, which the macOS DMGs and the
+`astar-server` and net-recorder releases include. If neither exists, the
+reference can't be used: the macOS app hides M17 from the network list until
+you choose astar Codec 2 again, and `astar-server` refuses to start a node that
+runs M17.
+
+The reference is LGPL-2.1 and MIT, so it is left out of default Cargo builds:
+both `codec2-static` and `codec2-runtime` are opt-in, and
 `ci/guard-codec2-licensing.sh` fails CI if a plain `cargo build` pulls LGPL
 code in.
 
@@ -364,7 +376,7 @@ dependencies:
 | Path or crate | Component | License |
 |---|---|---|
 | `vendor/ambe-thumbdv` | ThumbDV / DV3000 AMBE driver (vendored) | MIT **OR** Apache-2.0 — see `LICENSE-MIT`, `LICENSE-APACHE`, and `VENDORED.md` |
-| `vendor/codec2` (unmodified `codec2` crate) / system `libcodec2` | Codec 2 M17 voice codec. Opt-in features only, never in a default feature set | `LGPL-2.1-only AND MIT` / LGPL-2.1 — see `LICENSE-LGPL-2.1` and `VENDORED.md`; notices and relink offer in [`LICENSE-EXCEPTIONS.md`](LICENSE-EXCEPTIONS.md) |
+| `vendor/codec2` (unmodified `codec2` crate) / system `libcodec2` | The optional Codec 2 reference vocoder for M17 (astar's own M17 codec, `crates/astar-codec2`, is AGPL-3.0-only and needs none of this). Opt-in features only, never in a default feature set | `LGPL-2.1-only AND MIT` / LGPL-2.1 — see `LICENSE-LGPL-2.1` and `VENDORED.md`; notices and relink offer in [`LICENSE-EXCEPTIONS.md`](LICENSE-EXCEPTIONS.md) |
 | `vendor/ham-digital-modes-ambe` | Bruce Perens' software D-Star vocoder (`dstar-soft-ambe`: not a Cargo default, statically linked into the macOS app and `astar-server` static release; D-Star only, dongle remains default) | `LGPL-3.0-or-later` — see `LICENSE` and `VENDORED.md`; notices and patent reasoning in [`LICENSE-EXCEPTIONS.md`](LICENSE-EXCEPTIONS.md) §9 |
 | `vendor/mp3lame-sys`, `vendor/mp3lame-encoder` | LAME MP3 encoder for `astar-server`'s `/stream.mp3` (opt-in `stream-mp3` feature only, never a default) | LAME: LGPL-2.0-or-later; Rust crates: LGPL-3.0 — see [`LICENSE-EXCEPTIONS.md`](LICENSE-EXCEPTIONS.md) §5 |
 | `vendor/sstv` | Patched fork of Tobias Klockau's `sstv` crate 0.3.1. Linked by `astar-sstv` for receive de-jitter before `slowrx` decoding. Its encoder, behind `astar-station`'s `sstv-tx`, is linked into the macOS app to send pictures | MIT — see `LICENSE` and `VENDORED.md`; notice in [`LICENSE-EXCEPTIONS.md`](LICENSE-EXCEPTIONS.md) §14 |

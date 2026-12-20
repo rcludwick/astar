@@ -96,13 +96,13 @@ pub(crate) fn dead_port() -> (UdpSocket, String) {
 }
 
 /// `count` stream packets of a 1 kHz tone from `callsign`, encoded with the
-/// static Codec 2 the test build links, ending with EOS. Test-only use of
+/// astar's own Codec 2 (the node's default M17 codec), ending with EOS. Test-only use of
 /// `astar_codec`: the node's own M17 code never names it. Shared by the
 /// controller's M17 tests and the Discord adapter's tests.
 #[allow(clippy::cast_possible_truncation)]
 pub(crate) fn far_talker_packets(callsign: &str, count: u16) -> Vec<Vec<u8>> {
-    let (mut codec, _) = astar_codec::codec2::open_codec2(&[])
-        .expect("the codec2-static dev-dependency always provides a codec");
+    let (mut codec, _) =
+        astar_codec::codec2::open_codec2(&[]).expect("astar's own Codec 2 always opens");
     let mut phase = 0.0_f32;
     let mut frame = || {
         let mut pcm = [0_i16; 160];

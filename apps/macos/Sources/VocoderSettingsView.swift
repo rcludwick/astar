@@ -62,6 +62,12 @@
                 set: { vocoders.setDStarVocoder($0) })
         }
 
+        private var m17Choice: Binding<M17Vocoder> {
+            Binding(
+                get: { vocoders.m17Vocoder },
+                set: { vocoders.setM17Vocoder($0) })
+        }
+
         private var dstarPickerOptions: [DStarVocoder] {
             vocoders.vocalsChosenButMissing
                 ? vocoders.dstarOptions + [.vocals] : vocoders.dstarOptions
@@ -88,6 +94,8 @@
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(VocoderModeRow.dstar.title)
                         .font(.callout)
+                        .lineLimit(1)
+                        .fixedSize()
                     Spacer(minLength: 8)
                     Picker("D-Star vocoder", selection: dstarChoice) {
                         // A stored vocals in a build without it stays listed,
@@ -98,7 +106,6 @@
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
-                    .fixedSize()
                     .help("Which vocoder D-Star uses")
                 }
                 dstarCaption
@@ -136,6 +143,53 @@
                     .fixedSize(horizontal: false, vertical: true)
 
                 p25Row
+
+                m17Row
+            }
+        }
+
+        /// M17: astar's own Codec 2 (the default) or the LGPL reference. The
+        /// reference is greyed out where it cannot be opened; a saved choice of
+        /// it stays listed, with the reason, so nothing switches silently.
+        @ViewBuilder
+        private var m17Row: some View {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(VocoderModeRow.m17Title)
+                    .font(.callout)
+                    .lineLimit(1)
+                    .fixedSize()
+                Spacer(minLength: 8)
+                Picker("M17 vocoder", selection: m17Choice) {
+                    Text(VocoderModeRow.m17AstarLabel).tag(M17Vocoder.astar)
+                    Text(VocoderModeRow.m17ReferenceLabel)
+                        .tag(M17Vocoder.codec2)
+                        .disabled(!vocoders.m17ReferenceAvailable)
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+                .help("Which Codec 2 M17 uses")
+            }
+            .padding(.top, 4)
+            if vocoders.m17ChosenButMissing {
+                Label(
+                    "The Codec 2 reference is chosen, but \(VocoderModeRow.m17ReferenceMissing) "
+                        + "M17 is hidden from the network list until you choose astar Codec 2.",
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            } else if !vocoders.m17ReferenceAvailable {
+                Text(VocoderModeRow.m17ReferenceMissing.capitalizedFirst)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(VocoderModeRow.m17Caption)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
 
@@ -263,6 +317,9 @@
 
     extension String {
         /// "This build…" → "this build…", for a sentence spliced mid-line.
+        fileprivate var capitalizedFirst: String {
+            prefix(1).uppercased() + dropFirst()
+        }
         fileprivate var lowercasedFirst: String {
             prefix(1).lowercased() + dropFirst()
         }
@@ -377,258 +434,6 @@
             let f = RelativeDateTimeFormatter()
             f.unitsStyle = .full
             return "Not plugged in · last seen \(f.localizedString(for: seen, relativeTo: Date()))"
-        }
-    }
-
-    /// "Add Vocoder…": pick an attached device, confirm it is not a radio
-    /// cable, then check it and show what it turned out to be.
-    ///
-    /// Nothing is opened until the operator presses Check and Add — the list
-    /// comes from USB enumeration alone. The confirmation resets whenever the
-    /// selection changes, so it is always about the device being checked.
-    struct AddVocoderSheet: View {
-        @Environment(VocoderSettings.self) private var vocoders
-        @Binding var isPresented: Bool
-
-        @State private var selection: String?
-        @State private var confirmedNotACable = false
-        @State private var outcome: VocoderEnrolment?
-
-        private var checking: Bool { vocoders.enrollingSerial != nil }
-
-        var body: some View {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Add Vocoder").font(.headline)
-                if checking {
-                    checkingView
-                } else if let outcome {
-                    outcomeView(outcome)
-                } else {
-                    pickView
-                }
-            }
-            .padding(20)
-            .frame(minWidth: 290, idealWidth: 400)
-            .onAppear {
-                vocoders.refresh()
-                if vocoders.addableCandidates.count == 1 {
-                    selection = vocoders.addableCandidates.first?.serial
-                }
-            }
-        }
-
-        // MARK: Pick and confirm
-
-        @ViewBuilder
-        private var pickView: some View {
-            Text("Choose the vocoder stick to add.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            if vocoders.addableCandidates.isEmpty {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "cable.connector.slash")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("No new vocoder-class USB devices found")
-                            .font(.callout)
-                        Text("Plug the stick in, then refresh.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("Refresh") { vocoders.refresh() }
-                        .controlSize(.small)
-                }
-                .padding(10)
-                .background(
-                    Color.secondary.opacity(0.06),
-                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            } else {
-                VStack(spacing: 4) {
-                    ForEach(vocoders.addableCandidates, id: \.serial) { candidate in
-                        CandidateRow(
-                            candidate: candidate, selected: selection == candidate.serial
-                        ) {
-                            if selection != candidate.serial {
-                                selection = candidate.serial
-                                confirmedNotACable = false
-                            }
-                        }
-                    }
-                }
-            }
-
-            catCableWarning
-
-            HStack {
-                Spacer()
-                Button("Cancel") { isPresented = false }
-                    .keyboardShortcut(.cancelAction)
-                Button("Check and Add", action: check)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(selectedCandidate == nil || !confirmedNotACable)
-            }
-        }
-
-        private var catCableWarning: some View {
-            VStack(alignment: .leading, spacing: 8) {
-                Label {
-                    Text(
-                        "Make sure this is not a radio’s CAT/PTT cable. Vocoder sticks and "
-                            + "many radio cables use the same USB chip, and checking a device "
-                            + "opens it. On a cable wired to a transmitter, that can key the radio."
-                    )
-                    .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                }
-                .font(.caption)
-
-                Toggle(isOn: $confirmedNotACable) {
-                    Text("This is a vocoder stick, not a radio cable")
-                        .font(.callout)
-                }
-                .toggleStyle(.checkbox)
-                .disabled(selectedCandidate == nil)
-            }
-            .padding(10)
-            .background(
-                Color.orange.opacity(0.08),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        }
-
-        private var selectedCandidate: VocoderCandidate? {
-            vocoders.addableCandidates.first { $0.serial == selection }
-        }
-
-        private func check() {
-            guard let candidate = selectedCandidate, confirmedNotACable else { return }
-            Task { @MainActor in
-                outcome = await vocoders.enrol(candidate)
-                if let outcome {
-                    AccessibilityAnnouncer.post(
-                        VocoderOutcomeSummary(outcome).title, priority: .high)
-                }
-            }
-        }
-
-        // MARK: Checking
-
-        private var checkingView: some View {
-            HStack(spacing: 12) {
-                ProgressView().controlSize(.small)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Checking \(vocoders.enrollingSerial ?? "")…")
-                        .font(.callout)
-                    Text("Asking the chip what it is. This takes a couple of seconds.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
-            .accessibilityElement(children: .combine)
-        }
-
-        // MARK: Outcome
-
-        @ViewBuilder
-        private func outcomeView(_ outcome: VocoderEnrolment) -> some View {
-            let summary = VocoderOutcomeSummary(outcome)
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: summary.systemImage)
-                    .font(.title)
-                    .foregroundStyle(summary.isSuccess ? Color.green : Color.orange)
-                    .symbolRenderingMode(.hierarchical)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(summary.title).font(.callout.weight(.semibold))
-                    Text(summary.detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let note = summary.channelNote {
-                        Text(note)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if outcome.result == .unsupported {
-                        Text(
-                            "astar drives the AMBE-3000 (DVstick 30, ThumbDV) and the "
-                                + "AMBE-3003 (DVstick 33)."
-                        )
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            .accessibilityElement(children: .combine)
-
-            HStack {
-                Spacer()
-                if !summary.isSuccess {
-                    Button("Try Another") {
-                        self.outcome = nil
-                        selection = nil
-                        confirmedNotACable = false
-                        vocoders.refresh()
-                    }
-                }
-                Button("Done") { isPresented = false }
-                    .keyboardShortcut(.defaultAction)
-            }
-        }
-    }
-
-    /// One attached, not-yet-trusted device in the add sheet. A whole-row
-    /// button so the hit target is the row, with a radio-style mark.
-    struct CandidateRow: View {
-        let candidate: VocoderCandidate
-        let selected: Bool
-        let select: () -> Void
-
-        var body: some View {
-            Button(action: select) {
-                HStack(spacing: 10) {
-                    Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                        .foregroundStyle(selected ? Color.accentColor : Color.secondary)
-                        .accessibilityHidden(true)
-                    Image(systemName: "memorychip")
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 1) {
-                        if let product = candidate.product {
-                            Text(product)
-                                .font(.callout)
-                        }
-                        Text(candidate.serial)
-                            .font(.callout.monospaced())
-                        Text(candidate.port)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .contentShape(Rectangle())
-                .background(
-                    selected ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.06),
-                    in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(
-                "USB device "
-                    + (candidate.product.map { "\($0), " } ?? "")
-                    + "\(candidate.serial) at \(candidate.port)")
-            .accessibilityAddTraits(selected ? [.isSelected] : [])
         }
     }
 

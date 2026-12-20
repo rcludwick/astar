@@ -12,6 +12,9 @@ members = [
     "crates/astar-iax-core",
     "crates/astar-http",
     "crates/astar-codec",
+    # astar's own Codec 2 3200 vocoder, pure Rust, AGPL (M17's default
+    # voice codec). Copied from astar-m17; see crates/astar-codec2/SOURCE.md.
+    "crates/astar-codec2",
     "crates/astar-echolink",
     "crates/astar-audio",
     "crates/astar-record",
@@ -41,6 +44,7 @@ members = [
     "crates/astar-netarchive",
     "crates/astar-netrec",
     "crates/astar-netvideo",
+    "crates/astar-radioid",
     "apps/gui",
 ]
 exclude = [
@@ -80,7 +84,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 edition = "2024"
 # Real floor, verified against the committed Cargo.lock: apps/gui's graph pulls
 # font-types 1.89 (and iced/wgpu/image 1.88, zbus 1.87). The engine crates alone
@@ -154,6 +158,13 @@ jiff = { version = "1.1", default-features = false, features = ["std", "tz-syste
 toml = "1.2"
 clap = { version = "4", features = ["derive"] }
 base64 = "0.23"
+# RadioID user database (docs/superpowers/specs/2026-08-31-radioid-user-database-design.md).
+# `bundled` compiles SQLite's public-domain amalgamation into the binary rather
+# than linking whatever the OS shipped, so macOS, Linux and Windows run an
+# identical engine. serde_rusqlite maps rows to structs BY COLUMN NAME, which is
+# what removes the positional row.get(3) failure mode.
+rusqlite = { version = "0.40", features = ["bundled"] }
+serde_rusqlite = "0.43"
 # SSTV picture decoding (crates/astar-sstv). Exact pin: a bump is a fresh
 # licence read (LICENSE-EXCEPTIONS.md §10).
 slowrx = "=0.9.0"
@@ -175,6 +186,11 @@ opt-level = 3
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# astar's own Codec 2 (M17's default voice codec) runs in every M17 test;
+# optimised, its decoder-safety tests take seconds rather than a minute.
+[profile.dev.package.astar-codec2]
+opt-level = 3
 
 # The net video's renderer draws 1080p frames pixel by pixel; unoptimised,
 # a test render of a 90 s session takes minutes. Optimise it (and tiny-skia)

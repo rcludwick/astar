@@ -291,6 +291,10 @@ final class FakeStation: StationDriving {
     func setDStarVocoder(_ vocoder: DStarVocoder) throws {
         dstarVocoderCalls.append(vocoder)
     }
+    private(set) var m17VocoderCalls: [M17Vocoder] = []
+    func setM17Vocoder(_ vocoder: M17Vocoder) throws {
+        m17VocoderCalls.append(vocoder)
+    }
     private(set) var p25VocoderCalls: [P25Vocoder] = []
     func setP25Vocoder(_ vocoder: P25Vocoder) throws {
         p25VocoderCalls.append(vocoder)

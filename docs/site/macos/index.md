@@ -88,9 +88,9 @@ Settings → Keyboard, use Tab to move between headers and Space to toggle them.
 | Network | Notes |
 |---|---|
 | **AllStarLink (IAX2)** | Primary target. Dials nodes using the `app_rpt` link-layer dialect over IAX2. |
-| **M17** | Native support including reflectors. Transmits your callsign, so configure it before keying. Codec 2 is linked into the macOS app; a system `libcodec2` is preferred when present (see [Codec 2](../build/prerequisites.md#codec-2-only-for-m17)). |
+| **M17** | Native support including reflectors. Transmits your callsign, so configure it before keying. M17 needs nothing installed: astar carries its own Codec 2. The original Codec 2 library is an optional choice in Settings → Vocoders (see [Vocoders](vocoders.md) and [Codec 2 reference](../build/prerequisites.md#codec-2-reference-optional)). |
 | **EchoLink** | Sign in with a validated callsign, browse and search the station list, connect, talk, and chat. Built-in GSM 06.10 codec. See [EchoLink](echolink.md). |
-| **D-Star** *(dongle or software vocoder)* | XLX/XRF reflectors over DExtra. Uses AMBE via a **hardware vocoder dongle** added in [Settings → Hardware](hardware.md#adding-a-stick), or the built-in software vocoder (always available when selected). See [Digital voice](hardware.md#digital-voice). |
+| **D-Star** *(dongle or software vocoder)* | XLX/XRF reflectors over DExtra. Uses AMBE via a **hardware vocoder dongle** added in [Settings → Hardware](hardware.md#using-a-stick), or the built-in software vocoder (always available when selected). See [Digital voice](hardware.md#digital-voice). |
 | **System Fusion** *(needs a dongle)* | YSF reflectors, transmit and receive. Uses AMBE+2 (hardware dongle only). |
 | **NXDN** *(needs a dongle; receive only)* | Talkgroup on an NXDNReflector. Configure your NXDN ID in Settings → NXDN. |
 | **P25** *(in testing; receive only, no dongle)* | Reflector monitoring, decoded in software. See [Listening to P25 reflectors](p25.md). |

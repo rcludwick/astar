@@ -393,11 +393,13 @@ reflector on a node without M17 enabled leaves M17 off until switched on.
     dial uses the dialer's registered callsign, and `POST /m17` requires one in
     the request body.
 
-**Codec 2.** Decoding M17 audio requires the LGPL `libcodec2` library, loaded at
-runtime by `astar-server` rather than linked statically. The container image
-installs Debian's package; elsewhere, install `libcodec2` or point `codec_dirs`
-to it. Without it, all dials are refused and the status page shows an
-**M17: no codec** badge.
+**Codec 2.** M17 voice is Codec 2 at 3200 bit/s. By default `astar-server`
+decodes it with astar's own Codec 2, which is built into every build and
+needs no library. If `[vocoder] m17 = "codec2"` picks the Codec 2 reference
+instead (the LGPL library), the node loads `libcodec2` at runtime: the
+container image installs Debian's package; elsewhere, install `libcodec2` or
+point `codec_dirs` to it. With the reference picked, M17 switched on and no
+library found, the node refuses to start (see `[vocoder] m17` below).
 
 **The bundled directory** is a dated snapshot of the M17 rows from the
 [hamcall-db](../about/reflector-data.md) reflector list, compiled into the
@@ -424,12 +426,14 @@ opens no vocoder port and never scans for one.
 [vocoder]                          # OPTIONAL. Absent = no vocoder is ever opened.
 trusted_serials = ["TESTSER1", "TESTSER3=AMBE3003"]  # USB serials, as `vocoder list` shows them
 dstar = "dongle"                   # OPTIONAL. "dongle" (default) or "software"
+m17 = "astar"                      # OPTIONAL. "astar" (default) or "codec2"
 ```
 
 | Key | Default | Meaning |
 |---|---|---|
 | `trusted_serials` | `[]` | Exact USB serial numbers of sticks the node may open. Each is 1–64 printable ASCII characters with no spaces or commas. Duplicates are ignored. Read at startup. A DVstick 33 is written `"SERIAL=AMBE3003"`: only a serial tagged that way is driven as a three-channel AMBE-3003, at 921 600 baud. `=` followed by anything else is a startup error. |
 | `dstar` | `"dongle"` | Vocoder backend for D-Star. `"dongle"` uses a trusted stick from `trusted_serials`. `"software"` uses Bruce Perens' software AMBE vocoder, which requires no stick and opens no port. Read at startup. |
+| `m17` | `"astar"` | Codec 2 implementation for M17. `"astar"` is astar's own Codec 2, built into every build. `"codec2"` is the Codec 2 reference (LGPL): a system `libcodec2` found at runtime (see `[m17] codec_dirs`), else the copy linked in by the `codec2-static` feature. Both send the same 3200 bit/s voice, so every M17 radio hears either one. Read at startup. The reference is probed (and a missing one refuses to start the node) only when M17 is on; with no `[m17]` section, or `enabled = false`, it is not probed. |
 
 ### `[hardware]` — which trusted stick to use
 
@@ -459,6 +463,16 @@ run in software via `dstar = "software"`. It is included in the static release
 `--features dstar-soft-ambe`. In a build without that feature,
 `dstar = "software"` is a startup error naming the feature rather than falling
 back to a dongle. `"dongle"` remains the default when the key is omitted.
+
+**The M17 codec.** With `m17 = "codec2"` and M17 switched on (an `[m17]`
+section that is not `enabled = false`), the node tries to open the reference
+as it starts: the copy linked in by `codec2-static` (the static release has
+it), or else a system `libcodec2` from `[m17] codec_dirs` or the system library
+directories. If neither opens, the node refuses to start with a message saying
+libcodec2 could not be found, rather than quietly using astar's own.
+`m17 = "astar"`, the default, needs neither. A node with no `[m17]` section, or
+with `enabled = false`, never probes: `m17 = "codec2"` is just stored there and
+the node starts whether or not the reference exists.
 
 System Fusion, NXDN, and DMR use AMBE+2 (covered by US patent 8,359,197 until
 2028-05-20), so they always require a hardware stick. Setting `ysf`, `nxdn`, or

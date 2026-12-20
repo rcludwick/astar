@@ -48,7 +48,7 @@ alongside the code take precedence.
 | Path or crate | Component | License |
 |---|---|---|
 | `vendor/ambe-thumbdv` | ThumbDV / DV3000 AMBE driver | MIT **OR** Apache-2.0 |
-| `vendor/codec2` / system `libcodec2` | Codec 2, the M17 voice codec (the `codec2` crate, vendored unmodified). Opt-in features only | `LGPL-2.1-only AND MIT` / LGPL-2.1 |
+| `vendor/codec2` / system `libcodec2` | The optional Codec 2 reference vocoder for M17 (the `codec2` crate, vendored unmodified). astar's own M17 codec, `crates/astar-codec2`, is AGPL-3.0-only and needs none of this. Opt-in features only | `LGPL-2.1-only AND MIT` / LGPL-2.1 |
 | `vendor/ham-digital-modes-ambe` | Bruce Perens' software D-Star vocoder (AMBE 3600×2400), without its AMBE+2 code. Linked into the macOS app and astar-server's static release | `LGPL-3.0-or-later` |
 | `vendor/mp3lame-sys`, `vendor/mp3lame-encoder` | LAME, the MP3 encoder behind astar-server's `/stream.mp3`. Only in the opt-in `stream-mp3` feature | LAME itself LGPL-2.0-or-later; the two Rust crates LGPL-3.0 |
 | `vendor/sstv` | A patched fork of the `sstv` crate, an SSTV encoder and decoder. Linked into the macOS app and the net recorder for its de-jitter. The macOS app also carries its encoder, which sends pictures | MIT |
@@ -94,14 +94,16 @@ be reused outside AGPL projects.
 
 ### `vendor/codec2`
 
-`vendor/codec2` is Codec 2 (the M17 voice codec) packaged as the pure-Rust
+`vendor/codec2` is the optional Codec 2 reference for M17 (astar's default M17
+codec is its own AGPL `crates/astar-codec2`), packaged as the pure-Rust
 `codec2` crate (version 0.3.1), licensed **LGPL-2.1-only AND MIT**. Its source
 files are unmodified from upstream; any additions are documented in
 `VENDORED.md`.
 
 It is built only when the opt-in `codec2-static` feature is enabled (used by the
-macOS app and `just server-release`, not by a default `cargo build`). Because
-both link it statically, the library source is included in this repository so
+macOS app and `just server-release`, not by a default `cargo build`), and it is
+used only when someone chooses the reference in the vocoder settings. Because
+the shipped builds link it statically, the library source is included in this repository so
 anyone can modify and rebuild it. Its notices are:
 
 * `vendor/codec2/LICENSE-LGPL-2.1`

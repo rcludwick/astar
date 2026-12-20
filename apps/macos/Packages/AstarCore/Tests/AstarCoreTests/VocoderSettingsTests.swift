@@ -19,6 +19,12 @@ final class FakeVocoderEnroller: VocoderEnrolling, @unchecked Sendable {
     private var _outcomes: [String: VocoderEnrolment] = [:]
     private var _enrolCalls: [String] = []
     private var _listCalls = 0
+    /// When set, `enrol` waits on it before answering.
+    var gate: DispatchSemaphore? {
+        get { lock.withLock { _gate } }
+        set { lock.withLock { _gate = newValue } }
+    }
+    private var _gate: DispatchSemaphore?
 
     var candidatesToReturn: [VocoderCandidate] {
         get { lock.withLock { _candidates } }
@@ -39,7 +45,9 @@ final class FakeVocoderEnroller: VocoderEnrolling, @unchecked Sendable {
     }
 
     func enrol(serial: String) throws -> VocoderEnrolment {
-        lock.withLock {
+        let gate = lock.withLock { _gate }
+        gate?.wait()
+        return lock.withLock {
             _enrolCalls.append(serial)
             return _outcomes[serial]
                 ?? VocoderEnrolment(

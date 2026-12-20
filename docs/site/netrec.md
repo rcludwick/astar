@@ -83,8 +83,11 @@ cargo build --release -p astar-netrec --features release
 
 This produces `target/release/astar-netrec`. Copy it to a directory on your
 `PATH`, such as `/usr/local/bin/`. A build without `--features release` still
-runs, but M17 requires a system `libcodec2` at runtime, and `check` and `run`
-reject D-Star nets configured with `[vocoder] dstar = "software"`.
+runs, and M17 uses astar's own Codec 2, which every build has; `check` and
+`run` reject D-Star nets configured with `[vocoder] dstar = "software"`, and
+`[vocoder] m17 = "codec2"` (the LGPL Codec 2 reference) then needs a system
+`libcodec2`: `check` and `run` refuse an M17 net on it when none can be
+opened.
 
 ### The first config
 

@@ -7,62 +7,37 @@
     import SwiftUI
 
     /// The one dongle page, shared by every ticked network that needs an AMBE
-    /// vocoder stick. It lists the sticks already added, by model and USB
-    /// serial number, and opens Settings' own Add a vocoder sheet, where the
-    /// user picks the stick and confirms it is not a radio cable.
+    /// vocoder stick. It draws the shared stick list: the sticks already in
+    /// use, and each plugged-in stick with its own **Use This Stick** button
+    /// where the user must confirm it is not a radio cable. A xombe stick is
+    /// trusted as soon as it is plugged in.
     ///
-    /// astar never adds or opens a stick by itself: a radio cable can look the
-    /// same over USB, and opening it can key a transmitter. The list refreshes
-    /// every 2 seconds while the page is up, as Settings does, from the USB
-    /// listing alone (`VocoderSettings.refresh`), which opens nothing. A stick
-    /// the sheet adds is saved at once, so Skip never undoes it.
+    /// The list refreshes every 2 seconds while the page is up, from the USB
+    /// listing alone, which opens nothing; only a stick that may be trusted
+    /// without a click, or one the user clicks, is opened. A stick trusted
+    /// here is saved at once, so Skip never undoes it.
     struct WizardDongleStep: View {
         @Bindable var model: SetupWizardModel
-        @State private var showingAdd = false
 
         private var vocoders: VocoderSettings { model.vocoders }
 
         var body: some View {
             VStack(alignment: .leading, spacing: 16) {
                 WizardStepHeader(
-                    title: "Add your dongle",
+                    title: "Your dongle",
                     explanation:
                         "To use \(needingNames), you need an AMBE vocoder stick, such as a "
-                        + "DVstick 30, DVstick 33 or ThumbDV. Plug it in, then add it here.")
+                        + "DVstick 30, DVstick 33, ThumbDV or xombe stick. Plug it in and it appears here.")
 
-                if vocoders.trusted.isEmpty {
+                if vocoders.trusted.isEmpty && vocoders.addableCandidates.isEmpty {
                     emptyState
-                } else {
-                    VStack(spacing: 6) {
-                        ForEach(vocoders.trusted) { stick in
-                            TrustedVocoderRow(
-                                stick: stick,
-                                connected: vocoders.isConnected(serial: stick.serial),
-                                port: vocoders.port(serial: stick.serial),
-                                remove: nil)
-                        }
-                    }
                 }
-
-                HStack(spacing: 10) {
-                    Button {
-                        showingAdd = true
-                    } label: {
-                        Label(
-                            vocoders.trusted.isEmpty ? "Add a Dongle…" : "Add Another…",
-                            systemImage: "plus")
-                    }
-                    .help("Choose the stick and confirm it isn’t a radio cable")
-                    if vocoders.suggestsAdding {
-                        Label("A possible dongle is plugged in", systemImage: "cable.connector")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                VocoderStickList(allowsRemove: false, onTick: { model.refreshFacts() })
+                    .environment(vocoders)
 
                 Label {
                     Text(
-                        "astar opens only the sticks you add. Remove one in Settings, under "
+                        "astar opens only the sticks marked in use. Remove one in Settings, under "
                             + "Hardware."
                     )
                     .fixedSize(horizontal: false, vertical: true)
@@ -71,21 +46,6 @@
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            }
-            .sheet(
-                isPresented: $showingAdd,
-                onDismiss: { model.refreshFacts() }
-            ) {
-                AddVocoderSheet(isPresented: $showingAdd)
-                    .environment(vocoders)
-            }
-            // A USB listing only: no port is opened.
-            .task {
-                while !Task.isCancelled {
-                    vocoders.refresh()
-                    model.refreshFacts()
-                    try? await Task.sleep(nanoseconds: 2_000_000_000)
-                }
             }
         }
 
@@ -108,9 +68,9 @@
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("No dongle added yet")
+                    Text("No dongle found yet")
                         .font(.callout.weight(.medium))
-                    Text("You can skip this and add one later in Settings.")
+                    Text("You can skip this and set one up later in Settings.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

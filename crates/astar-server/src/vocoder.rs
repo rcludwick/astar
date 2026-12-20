@@ -322,12 +322,16 @@ mod tests {
                 serial: "TESTSER1".into(),
                 port: "/dev/cu.usbserial-TESTSER1".into(),
                 product: None,
+                vid: 0x0403,
+                pid: 0x6015,
                 family: astar_codec::stick::StickFamily::Dvsi,
             },
             VocoderCandidate {
                 serial: "CATCABLE".into(),
                 port: "/dev/cu.usbserial-CATCABLE".into(),
                 product: None,
+                vid: 0x0403,
+                pid: 0x6015,
                 family: astar_codec::stick::StickFamily::Dvsi,
             },
         ];
@@ -365,12 +369,16 @@ mod tests {
                 serial: "TESTSER1".into(),
                 port: "/dev/cu.usbserial-TESTSER1".into(),
                 product: None,
+                vid: 0x0403,
+                pid: 0x6015,
                 family: astar_codec::stick::StickFamily::Dvsi,
             },
             VocoderCandidate {
                 serial: "TESTSER2".into(),
                 port: "/dev/cu.usbmodem-TESTSER2".into(),
                 product: None,
+                vid: 0x2E8A,
+                pid: 0x0009,
                 family: astar_codec::stick::StickFamily::Xombe,
             },
         ];

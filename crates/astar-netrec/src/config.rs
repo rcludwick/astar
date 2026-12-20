@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use astar_netarchive::net_dir_name;
 use astar_secrets::Secret;
-use astar_station::{DstarVocoder, VocoderTrust};
+use astar_station::{DstarVocoder, M17Vocoder, VocoderTrust};
 use serde::Deserialize;
 
 use crate::listen::{Network, login_callsign};
@@ -78,6 +78,8 @@ pub struct RecorderCfg {
 pub struct VocoderCfg {
     /// The D-Star vocoder: dongle (default) or software.
     pub dstar: DstarVocoder,
+    /// M17's Codec 2: astar's own (default) or the LGPL reference.
+    pub m17: M17Vocoder,
     /// USB serial numbers of the sticks the dongle may be, trimmed and
     /// de-duplicated, a `DVstick` 33 still carrying its `=AMBE3003` tag (a
     /// bare serial would open it as an AMBE-3000 at a baud that can leave it
@@ -351,6 +353,7 @@ struct RawLive {
 #[serde(deny_unknown_fields)]
 struct RawVocoder {
     dstar: Option<String>,
+    m17: Option<String>,
     #[serde(default)]
     trusted_serials: Vec<String>,
 }
@@ -569,6 +572,14 @@ pub fn from_toml_str(s: &str) -> Result<Config, ConfigError> {
             ))
         })?,
     };
+    let m17 = match raw.vocoder.m17 {
+        None => M17Vocoder::default(),
+        Some(v) => M17Vocoder::parse(&v).ok_or_else(|| {
+            invalid(format!(
+                "[vocoder] m17: {v:?} is not \"astar\" or \"codec2\""
+            ))
+        })?,
+    };
     let nets = raw
         .nets
         .into_iter()
@@ -578,6 +589,7 @@ pub fn from_toml_str(s: &str) -> Result<Config, ConfigError> {
         recorder,
         vocoder: VocoderCfg {
             dstar,
+            m17,
             trusted_serials: VocoderTrust::new(raw.vocoder.trusted_serials).entries(),
         },
         web: WebCfg {
@@ -631,6 +643,10 @@ bind = "127.0.0.1:8050"
 [vocoder]
 # "dongle" (ThumbDV/DVstick) or "software" (D-Star only).
 dstar = "dongle"
+# M17's Codec 2: "astar" (astar's own, the default) or "codec2" (the LGPL
+# reference: linked in by --features release, else a system libcodec2; with
+# neither, check and run refuse an M17 net on it).
+# m17 = "astar"
 # The USB serial of each dongle that may be opened. Nothing else ever is, so a
 # D-Star net on "dongle" needs one here.
 trusted_serials = []
@@ -906,6 +922,18 @@ fn validate_folders(nets: &[NetCfg]) -> Result<(), ConfigError> {
     Ok(())
 }
 
+/// An M17 net on `[vocoder] m17 = "codec2"`: refused when the reference
+/// cannot be opened. `available` is the probe's answer, passed in so both
+/// outcomes are testable on any machine.
+fn check_m17_reference(net: &str, available: bool) -> Result<(), ConfigError> {
+    if available {
+        return Ok(());
+    }
+    Err(invalid(format!(
+        "net {net:?}: [vocoder] m17 = \"codec2\" picks the Codec 2 reference, but libcodec2 could not be found (no system libcodec2, and this build does not link codec2-static; --features release does); install libcodec2, rebuild with --features release, or use m17 = \"astar\", the default"
+    )))
+}
+
 /// The rules of one `[[net]]`.
 fn validate_net(cfg: &Config, n: &NetCfg) -> Result<(), ConfigError> {
     let r = &cfg.recorder;
@@ -941,6 +969,11 @@ fn validate_net(cfg: &Config, n: &NetCfg) -> Result<(), ConfigError> {
             "net {:?}: [vocoder] dstar = \"software\" needs a build with the dstar-soft-ambe feature, which --features release includes; this build has none, so rebuild or choose dstar = \"dongle\"",
             n.name
         )));
+    }
+    // Probed only for an M17 net on the reference, so a default config
+    // never dlopens anything here.
+    if matches!(n.target, Target::M17 { .. }) && cfg.vocoder.m17 == M17Vocoder::Reference {
+        check_m17_reference(&n.name, astar_station::reference_codec2_available(&[]))?;
     }
     let (Target::M17 { module, .. } | Target::Dstar { module, .. }) = &n.target;
     if !module.is_ascii_uppercase() {
@@ -1076,6 +1109,54 @@ youtube_upload = false
     fn m17_net_with_the_software_setting_is_fine_in_any_build() {
         let c = from_toml_str(&SPEC.replace("dstar = \"dongle\"", "dstar = \"software\"")).unwrap();
         validate(&c, jiff::Timestamp::now()).unwrap();
+    }
+
+    #[test]
+    fn m17_vocoder_defaults_to_astars_own_and_takes_only_the_two_names() {
+        let c = from_toml_str(SPEC).unwrap();
+        assert_eq!(c.vocoder.m17, M17Vocoder::Native);
+        let with = |line: &str| {
+            from_toml_str(
+                &SPEC.replace("dstar = \"dongle\"", &format!("dstar = \"dongle\"\n{line}")),
+            )
+        };
+        assert_eq!(
+            with("m17 = \"astar\"").unwrap().vocoder.m17,
+            M17Vocoder::Native
+        );
+        assert_eq!(
+            with("m17 = \"codec2\"").unwrap().vocoder.m17,
+            M17Vocoder::Reference
+        );
+        for bad in ["Astar", "native", "lgpl", ""] {
+            let e = with(&format!("m17 = \"{bad}\"")).unwrap_err().to_string();
+            assert!(e.contains("[vocoder] m17"), "{e}");
+        }
+    }
+
+    /// An M17 net on the reference is refused when the reference cannot be
+    /// opened, and the refusal says what to do.
+    #[test]
+    fn m17_net_on_the_reference_follows_the_probe() {
+        check_m17_reference("Tuesday M17 net", true).unwrap();
+        let e = check_m17_reference("Tuesday M17 net", false)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("Tuesday M17 net"), "{e}");
+        assert!(e.contains("libcodec2 could not be found"), "{e}");
+        assert!(e.contains("m17 = \"astar\", the default"), "{e}");
+        // The real path uses the real probe: test builds link codec2-static
+        // through a dev-dependency, so it opens here.
+        let c = from_toml_str(
+            &SPEC.replace("dstar = \"dongle\"", "dstar = \"dongle\"\nm17 = \"codec2\""),
+        )
+        .unwrap();
+        let r = validate(&c, jiff::Timestamp::now());
+        assert_eq!(
+            r.is_ok(),
+            astar_station::reference_codec2_available(&[]),
+            "{r:?}"
+        );
     }
 
     #[test]

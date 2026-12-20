@@ -54,10 +54,24 @@ further restrictions of their own.
 
 ## 2. Codec 2 (LGPL) — notices and written offer
 
-M17 voice uses **Codec 2**. astar can obtain it two ways, both opt-in Cargo
-features that are deliberately **never** part of any default feature set (see
+M17 voice uses **Codec 2** at 3200 bit/s. Since 2026-12-18 M17's default
+codec is **astar's own Codec 2** (`crates/astar-codec2`): an independent
+pure-Rust implementation of the same 3200 bit/s format, written by Rob
+Ludwick, licensed AGPL-3.0-only like the rest of astar, with no dependencies
+and no LGPL code. It is compiled into every build, a plain `cargo build`
+included, and section 1's App Store permission covers it like any other part
+of astar. Where it came from is in `crates/astar-codec2/SOURCE.md`.
+
+The rest of this section is about the **Codec 2 reference** (LGPL), which
+stays in astar as the alternative a user can pick (Settings → Vocoders in the
+app, `[vocoder] m17 = "codec2"` in `node.toml`). Both speak the same frames
+on the air, so the choice never changes who can hear a station. astar can
+obtain the reference two ways, both opt-in Cargo features that are
+deliberately **never** part of any default feature set (see
 `crates/astar-codec/src/codec2.rs` and the `[features]` comment in
-`crates/astar-codec/Cargo.toml`), so a plain `cargo build` links no LGPL code:
+`crates/astar-codec/Cargo.toml`), so a plain `cargo build` links no LGPL code
+(`ci/guard-codec2-licensing.sh` checks this, and that `astar-codec2` is
+there instead):
 
 | Feature | Component | Licence |
 |---|---|---|
@@ -176,9 +190,11 @@ astar's store builds must therefore:
   LGPL-3.0 for the D-Star vocoder) in the app's licences screen, together
   with the written offers in this section and section 9.
 
-A cleanly-licensed Codec 2 (`iax-e5d9` in `docs/BACKLOG.md`) is no longer
-needed for the store. It stays as a fallback in case Apple or the copyright
-holders object. The research is in Rob's notes,
+A cleanly-licensed Codec 2 (`iax-e5d9` in `docs/BACKLOG.md`) was not needed
+for the store, and it now exists anyway: astar's own Codec 2, M17's default
+since 2026-12-18. A store build that has to be LGPL-free for Codec 2 builds
+without `codec2-static` (`ASTAR_CODEC2=runtime just xcframework`); M17 then
+still works, on astar's own codec. The research is in Rob's notes,
 `superpowers/notes/astar/2026-11-21-lgpl-app-store-m17.md` and
 `2026-11-21-codec2-non-lgpl-feasibility.md`.
 

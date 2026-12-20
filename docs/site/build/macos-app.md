@@ -227,7 +227,7 @@ implemented; the target only compiles.
 | Undefined symbols that exist in the Rust source | One xcframework is stale | Re-run `just xcframework` to rebuild both |
 | `xcodegen: command not found` | Missing prerequisite | `brew install xcodegen` |
 | App builds and runs, but no menu-bar icon appears | Menu bar is crowded | Look for the rainbow asterisk or clear space in the menu bar. If the Dock icon is also hidden, run `defaults delete com.aj7hr.astar ui.showInDock` to restore it |
-| No M17 in the network picker | Built with `ASTAR_CODEC2=runtime` and no system `libcodec2` is installed | Re-run `just xcframework` without `ASTAR_CODEC2=runtime` (the default links Codec 2), or install a system library: [Codec 2](prerequisites.md#codec-2-only-for-m17) |
+| No M17 in the network picker | Settings → Vocoders → M17 is set to **Codec 2 reference (LGPL)**, and this Mac can't load it: no `libcodec2` is installed and the build doesn't link one (for example, built with `ASTAR_CODEC2=runtime`) | Open Settings → Vocoders and choose **astar Codec 2**. M17 comes back at once. To keep the reference instead, install a system library: [Codec 2 reference](prerequisites.md#codec-2-reference-optional) |
 
 ## Next steps
 

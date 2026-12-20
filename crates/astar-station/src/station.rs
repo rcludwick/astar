@@ -704,6 +704,11 @@ pub struct Station {
     /// app can point at its own bundled library before
     /// [`Station::m17_connect`].
     codec_dirs: Mutex<Vec<std::path::PathBuf>>,
+    /// Which Codec 2 implementation M17 uses: astar's own (the default) or
+    /// the LGPL reference. Set via [`Station::set_m17_vocoder`]; read by
+    /// every later [`Station::m17_connect`], [`Station::m17_monitor_connect`]
+    /// and [`Station::m17_available`].
+    m17_vocoder: Mutex<crate::M17Vocoder>,
     /// The PTT arbiter: the OR of held sources, per-source latches, the
     /// Bluetooth lease and the one transmit time-out. Every keying entry
     /// point (`set_ptt`, `ptt_source`, `ptt_lease_press`) goes through it and
@@ -731,7 +736,8 @@ pub struct Station {
     #[cfg(all(feature = "sstv-tx", feature = "test-hooks"))]
     fail_next_picture_pacer: AtomicBool,
     /// Memoized [`Station::m17_available`] probe, keyed on the exact
-    /// `codec_dirs` value it was computed against (iax-f2b8 Task 4).
+    /// `codec_dirs` value and M17 vocoder it was computed against (iax-f2b8
+    /// Task 4).
     /// `codec2_available`'s static backend does a full `Codec2::new()`
     /// construction (iax-f2b8 Task 2's ledgered "don't call in hot paths"
     /// warning), so this re-probes only when `codec_dirs` actually changes
@@ -741,7 +747,7 @@ pub struct Station {
     /// its bundled `libcodec2`. Only compiled/read when the `m17` feature is
     /// enabled.
     #[cfg(feature = "m17")]
-    codec2_probe_cache: Mutex<Option<(Vec<std::path::PathBuf>, bool)>>,
+    codec2_probe_cache: Mutex<Option<(Vec<std::path::PathBuf>, crate::M17Vocoder, bool)>>,
     /// Call recording: the app recorder and the server's frame tap. See
     /// [`Station::record_start`] and [`Station::set_frame_tap`].
     recording: Mutex<RecordSlot>,
@@ -844,6 +850,7 @@ impl Station {
             dtmf_mode: Mutex::new(DtmfMode::default()),
             dtmf_queue: Mutex::new(None),
             codec_dirs: Mutex::new(Vec::new()),
+            m17_vocoder: Mutex::new(crate::M17Vocoder::Native),
             ptt: Arc::new(Mutex::new(PttArbiter::new())),
             ptt_watch: Mutex::new(None),
             ptt_seen_seq: AtomicU64::new(0),
@@ -907,6 +914,7 @@ impl Station {
             dtmf_mode: Mutex::new(DtmfMode::default()),
             dtmf_queue: Mutex::new(None),
             codec_dirs: Mutex::new(Vec::new()),
+            m17_vocoder: Mutex::new(crate::M17Vocoder::Native),
             ptt: Arc::new(Mutex::new(PttArbiter::new())),
             ptt_watch: Mutex::new(None),
             ptt_seen_seq: AtomicU64::new(0),
@@ -1005,6 +1013,25 @@ impl Station {
     #[must_use]
     pub fn dstar_vocoder(&self) -> crate::DstarVocoder {
         self.session.lock().unwrap().dstar_vocoder()
+    }
+
+    /// Choose M17's Codec 2: astar's own ([`crate::M17Vocoder::Native`], the
+    /// default) or the LGPL reference. Applies to every later
+    /// [`Station::m17_connect`] and [`Station::m17_monitor_connect`] and to
+    /// [`Station::m17_available`]; a live session keeps the codec it opened.
+    ///
+    /// Choosing the reference where none can be opened (no `codec2-static`,
+    /// and no system `libcodec2` for `codec2-runtime`) is accepted here and
+    /// refused at connect with [`crate::REFERENCE_CODEC2_UNAVAILABLE`]; it is
+    /// never quietly turned into astar's own codec.
+    pub fn set_m17_vocoder(&self, vocoder: crate::M17Vocoder) {
+        *self.m17_vocoder.lock().unwrap() = vocoder;
+    }
+
+    /// The current M17 Codec 2 choice.
+    #[must_use]
+    pub fn m17_vocoder(&self) -> crate::M17Vocoder {
+        *self.m17_vocoder.lock().unwrap()
     }
 
     /// Choose P25's vocoder (OP25 IMBE, the default, or the experimental
@@ -2572,6 +2599,7 @@ impl Station {
                 module: module_byte,
                 callsign: callsign.to_string(),
                 codec_dirs,
+                vocoder: self.m17_vocoder(),
                 // iax-f2b8 Task 4: no `M17Config::default()` exists yet
                 // (ledgered in the Task 3 report) — hard-coded here, matching
                 // `SessionFsm`'s own 30 s default.
@@ -2602,7 +2630,8 @@ impl Station {
     }
 
     /// `true` when M17 voice is available: the `m17` feature is compiled in
-    /// AND a working Codec 2 backend was found — probed against the CURRENT
+    /// AND the chosen Codec 2 ([`Station::set_m17_vocoder`]) can be opened —
+    /// always, for astar's own; for the reference, when a backend was found — probed against the CURRENT
     /// [`Station::set_codec_dirs`] value (iax-f2b8 Task 4), NOT the
     /// hard-coded system paths alone. Deliberately does NOT delegate to
     /// [`astar_console::m17_available`] (that free function always probes
@@ -2615,16 +2644,18 @@ impl Station {
         #[cfg(feature = "m17")]
         {
             let dirs = self.codec_dirs.lock().unwrap().clone();
+            let vocoder = self.m17_vocoder();
             {
                 let cache = self.codec2_probe_cache.lock().unwrap();
-                if let Some((cached_dirs, available)) = cache.as_ref()
+                if let Some((cached_dirs, cached_vocoder, available)) = cache.as_ref()
                     && *cached_dirs == dirs
+                    && *cached_vocoder == vocoder
                 {
                     return *available;
                 }
             }
-            let available = astar_codec::codec2::codec2_available(&dirs);
-            *self.codec2_probe_cache.lock().unwrap() = Some((dirs, available));
+            let available = astar_codec::codec2::codec2_available_with(vocoder, &dirs);
+            *self.codec2_probe_cache.lock().unwrap() = Some((dirs, vocoder, available));
             available
         }
         #[cfg(not(feature = "m17"))]
@@ -2678,6 +2709,7 @@ impl Station {
                 module: module_byte,
                 callsign: req.callsign,
                 codec_dirs,
+                vocoder: self.m17_vocoder(),
                 keepalive_timeout: M17_MONITOR_KEEPALIVE,
             };
             // `m17_monitor_connect` only validates, enrols and spawns a
@@ -5926,6 +5958,29 @@ mod tests {
         assert!(!s.busy() && !s.stop_requested);
     }
 
+    #[cfg(feature = "m17")]
+    #[test]
+    fn m17_vocoder_defaults_to_astars_own_and_keys_the_probe() {
+        let station = Station::with_backend_factory(
+            StationConfig::default(),
+            Box::new(|| Box::new(astar_audio::NullBackend::new())),
+        );
+        assert_eq!(station.m17_vocoder(), crate::M17Vocoder::Native);
+        assert!(station.m17_available(), "astar's own Codec 2 always opens");
+        // A cached answer for one vocoder must not be read back for another.
+        *station.codec2_probe_cache.lock().unwrap() =
+            Some((Vec::new(), crate::M17Vocoder::Native, false));
+        station.set_m17_vocoder(crate::M17Vocoder::Reference);
+        assert_eq!(station.m17_vocoder(), crate::M17Vocoder::Reference);
+        assert_eq!(
+            station.m17_available(),
+            astar_codec::codec2::codec2_available_with(crate::M17Vocoder::Reference, &[]),
+            "the reference is probed afresh, not read from the native entry"
+        );
+        station.set_m17_vocoder(crate::M17Vocoder::Native);
+        assert!(station.m17_available());
+    }
+
     // --- iax-f2b8-fix Fix 2: snapshot's m17_available must be dirs-aware ---
 
     /// Deterministic, hermetic proof that `snapshot()`/`try_snapshot()` read
@@ -5947,7 +6002,8 @@ mod tests {
         );
         // Prime the station's OWN memoized probe to `false` for the current
         // (empty) `codec_dirs` — a cache hit, so no real codec2 probe runs.
-        *station.codec2_probe_cache.lock().unwrap() = Some((Vec::new(), false));
+        *station.codec2_probe_cache.lock().unwrap() =
+            Some((Vec::new(), crate::M17Vocoder::Native, false));
         assert!(
             !station.m17_available(),
             "the primed cache must be read back verbatim"

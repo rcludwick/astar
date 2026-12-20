@@ -205,6 +205,10 @@ pub struct VocoderCandidate {
     pub port: String,
     /// The USB product string, when the device reports one.
     pub product: Option<String>,
+    /// USB vendor id.
+    pub vid: u16,
+    /// USB product id.
+    pub pid: u16,
     /// Who made the stick.
     pub family: StickFamily,
 }
@@ -222,6 +226,8 @@ pub fn list_vocoder_candidates() -> Vec<VocoderCandidate> {
                 serial: c.serial,
                 port: c.port,
                 product: c.product,
+                vid: c.vid,
+                pid: c.pid,
                 family: c.family.into(),
             })
             .collect()
@@ -741,6 +747,16 @@ mod enrol_family_tests {
             serial: "TESTSER1".into(),
             port: "/dev/test-TESTSER1".into(),
             product: None,
+            vid: if family == crate::stick::StickFamily::Xombe {
+                0x2E8A
+            } else {
+                0x0403
+            },
+            pid: if family == crate::stick::StickFamily::Xombe {
+                0x0009
+            } else {
+                0x6015
+            },
             family,
         }]
     }

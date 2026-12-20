@@ -1273,6 +1273,8 @@ mod tests {
             serial: serial.into(),
             port: port.into(),
             product: None,
+            vid: 0x0403,
+            pid: 0x6015,
             family: crate::stick::StickFamily::Dvsi,
         })
         .collect()

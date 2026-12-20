@@ -385,6 +385,11 @@
 #define IAX_ERR_SUPERSEDED -30
 
 /**
+ * `RadioID` database error — open, migrate, query or fetch failed.
+ */
+#define IAX_ERR_RADIOID -31
+
+/**
  * Number of log-spaced dBFS bins [`iax_station_mic_spectrum`] writes when
  * monitoring (iax-e73e). Size the `out` array to (at least) this; a larger
  * buffer is fine (the extra entries are left untouched). A literal here so
@@ -558,6 +563,31 @@
  * [`astar_networks_compiled`]: `EchoLink`.
  */
 #define ASTAR_NET_ECHOLINK (1 << 6)
+
+/**
+ * `IaxRadioIdSyncResult::status`: at least one registry was replaced.
+ */
+#define IAX_RADIOID_UPDATED 0
+
+/**
+ * Every registry answered 304: what is held is current.
+ */
+#define IAX_RADIOID_UNCHANGED 1
+
+/**
+ * The automatic cadence has not elapsed; `wait_secs` is the time left.
+ */
+#define IAX_RADIOID_NOT_DUE 2
+
+/**
+ * Inside the 24-hour manual floor; `wait_secs` is the time left.
+ */
+#define IAX_RADIOID_FLOOR 3
+
+/**
+ * The cadence is "never" and the trigger was automatic.
+ */
+#define IAX_RADIOID_DISABLED 4
 
 /**
  * Top-level operating mode. Mirrors `astar_station::OperatingMode`.
@@ -809,6 +839,23 @@ typedef enum {
  * else.
  */
 typedef struct IaxBleMachine IaxBleMachine;
+
+/**
+ * An open `RadioID` database. Opaque to C.
+ *
+ * The cache lives here rather than inside `RadioIdDb` because this is where
+ * the per-tick traffic arrives: a client re-renders the talker line many times
+ * a second and calls straight back in.
+ *
+ * Both fields carry their own `Mutex`, and that is load-bearing, not just the
+ * cache's: this handle is shared across threads behind a bare `*mut`, and
+ * `rusqlite::Connection` is `Send` but **not** `Sync` — its statement cache
+ * is a `RefCell`, so two threads calling in on the same handle at once would
+ * race that borrow flag, which is undefined behaviour, not merely a stale
+ * read. Each lock is held only around its own field's use and the two are
+ * never held at once, so there is no ordering to get wrong.
+ */
+typedef struct IaxRadioId IaxRadioId;
 
 /**
  * Opaque remote-keys machine for one button. Heap-allocated by
@@ -1577,6 +1624,95 @@ typedef struct {
    */
   uint32_t lines;
 } IaxSstvFrameInfo;
+
+/**
+ * One operator, flattened for C.
+ *
+ * Fixed-size arrays rather than pointers: there is then nothing to own and
+ * nothing for a caller to free, which is the whole ownership question gone.
+ * The sizes are generous against the live data — the longest country string
+ * is well under 48 bytes — and any longer value is truncated at a character
+ * boundary rather than overflowing.
+ */
+typedef struct {
+  /**
+   * 0 = DMR, 1 = NXDN. Matches `IdSource`.
+   */
+  uint32_t source;
+  /**
+   * The registered number.
+   */
+  uint32_t radio_id;
+  /**
+   * NUL-terminated callsign.
+   */
+  char callsign[16];
+  /**
+   * NUL-terminated given name.
+   */
+  char first[40];
+  /**
+   * NUL-terminated surname.
+   */
+  char last[40];
+  /**
+   * NUL-terminated city.
+   */
+  char city[48];
+  /**
+   * NUL-terminated state or province.
+   */
+  char state[40];
+  /**
+   * NUL-terminated country.
+   */
+  char country[48];
+} IaxOperator;
+
+/**
+ * What one [`iax_radioid_sync`] call did. Fixed-size, nothing to free.
+ */
+typedef struct {
+  /**
+   * One of the `IAX_RADIOID_*` status codes.
+   */
+  uint32_t status;
+  /**
+   * Rows now held across both registries (on `UPDATED`).
+   */
+  uint64_t rows;
+  /**
+   * Rows the reader could not use (on `UPDATED`).
+   */
+  uint64_t skipped;
+  /**
+   * Seconds until a sync would run (on `NOT_DUE` and `FLOOR`).
+   */
+  uint64_t wait_secs;
+  /**
+   * NUL-terminated. On a partial `UPDATED`, `"<source>: <error>"` joined
+   * by `"; "`; on a failed sync, the error text; otherwise empty.
+   */
+  char message[256];
+} IaxRadioIdSyncResult;
+
+/**
+ * Row counts and freshness of a database, for the Settings line.
+ */
+typedef struct {
+  /**
+   * Rows from the DMR registry.
+   */
+  uint64_t dmr;
+  /**
+   * Rows from the NXDN registry.
+   */
+  uint64_t nxdn;
+  /**
+   * Unix seconds of the last successful sync; 0 means never.
+   */
+  uint64_t synced_at;
+} IaxRadioIdStats;
 
 #ifdef __cplusplus
 extern "C" {
@@ -3052,6 +3188,40 @@ int iax_station_dstar_vocoder(IaxStation *st, char *buf, uintptr_t len);
 int astar_dstar_software_vocoder_compiled(void);
 
 /**
+ * Choose M17's Codec 2: `"astar"` (astar's own pure-Rust Codec 2, the
+ * default) or `"codec2"` (the LGPL Codec 2 reference), exactly. Applies to
+ * every later M17 connect and M17 monitor and to the snapshot's
+ * `m17_available`; a live session keeps the codec it opened.
+ *
+ * `"codec2"` is accepted in every build; where no reference backend can be
+ * opened (see [`astar_m17_reference_codec2_available`]) the next M17 connect
+ * fails with a sentence saying so, rather than quietly using astar's own.
+ *
+ * Returns [`IAX_OK`], [`IAX_ERR_NULL`] (NULL `st` or `vocoder`),
+ * [`IAX_ERR_UTF8`], [`IAX_ERR_UNSUPPORTED`] (any other string), or
+ * [`IAX_ERR_PANIC`].
+ */
+int iax_station_set_m17_vocoder(IaxStation *st, const char *vocoder);
+
+/**
+ * Write the station's M17 Codec 2 choice (`"astar"` or `"codec2"`) into
+ * `buf` (NUL-terminated, truncate-safe). Returns the bytes the name needs
+ * (excluding the NUL), or a negative `IAX_ERR_*`.
+ */
+int iax_station_m17_vocoder(IaxStation *st, char *buf, uintptr_t len);
+
+/**
+ * `1` when the Codec 2 reference (`"codec2"`) can be opened right now,
+ * `0` when it cannot. A probe, not a build flag: it opens the linked
+ * `codec2-static` backend if there is one, else tries to `dlopen` a system
+ * `libcodec2` (the `IAX_CODEC2_PATH` override, then the system library
+ * directories; not a station's [`iax_station_set_codec_dirs`]). A
+ * front-end greys the reference choice out on `0`. Not for a hot path:
+ * call it when a settings screen opens.
+ */
+int astar_m17_reference_codec2_available(void);
+
+/**
  * Choose P25 Phase 1's vocoder for the next P25 connect: `"op25"` (the
  * default) or `"vocals"` (experimental; see [`astar_vocals_compiled`]). A
  * live link keeps the vocoder it opened. `"vocals"` is accepted in every
@@ -3081,8 +3251,9 @@ int astar_vocals_compiled(void);
 /**
  * List the vocoder-class USB serial ports that could be enrolled, as a JSON
  * array `[{"serial":"…","port":"/dev/cu.…","product":"…"|null,
- * "kind":"dvsi"|"xombe"}, …]` (`product` is the USB product string, when the
- * device reports one; `kind` says who made the stick), into `buf`
+ * "kind":"dvsi"|"xombe","usb_id":"vvvv:pppp"}, …]` (`product` is the USB
+ * product string, when the device reports one; `kind` says who made the
+ * stick; `usb_id` is the USB vendor:product id in lower-case hex), into `buf`
  * (NUL-terminated, truncate-safe). **Enumeration only: no port is opened.**
  * Ports with no USB serial number are omitted (they can never be trusted).
  * Includes sticks already trusted; the caller marks those. Empty (`[]`)
@@ -3729,6 +3900,92 @@ int iax_station_echolink_state(IaxStation *st, char *buf, uintptr_t len);
  * [`IAX_ERR_PANIC`].
  */
 int iax_station_echolink_stations(IaxStation *st, char *buf, uintptr_t len);
+
+/**
+ * Open the database at `path`, creating it if absent.
+ *
+ * Returns NULL on failure. A database that has never been synced opens
+ * successfully and answers every lookup with a miss.
+ *
+ * # Safety
+ * `path` must be a NUL-terminated UTF-8 string.
+ */
+IaxRadioId *iax_radioid_open(const char *path);
+
+/**
+ * Close a handle from [`iax_radioid_open`].
+ *
+ * # Safety
+ * `handle` must come from `iax_radioid_open` and must not be used again.
+ */
+void iax_radioid_close(IaxRadioId *handle);
+
+/**
+ * Look up one operator by registry and number.
+ *
+ * Returns 0 on a hit, 1 on a miss, or a negative `IAX_ERR_*`.
+ *
+ * # Safety
+ * `handle` must be live and `out` must point to one writable `IaxOperator`.
+ */
+int iax_radioid_lookup_id(IaxRadioId *handle, uint32_t source, uint32_t radio_id, IaxOperator *out);
+
+/**
+ * Look up every ID registered to `callsign`.
+ *
+ * Writes at most `cap` entries into `out` and stores the number available in
+ * `found` — which may exceed `cap`, so a caller can tell it was truncated.
+ * `found` may be NULL, in which case the count is not written. Returns 0 on
+ * success or a negative `IAX_ERR_*`.
+ *
+ * # Safety
+ * `handle` must be live, `callsign` NUL-terminated, and `out` must point to
+ * `cap` writable `IaxOperator` values.
+ */
+int iax_radioid_lookup_callsign(IaxRadioId *handle,
+                                const char *callsign,
+                                IaxOperator *out,
+                                uintptr_t cap,
+                                uintptr_t *found);
+
+/**
+ * Sync the database at `path` from `base_url` (NULL = radioid.net).
+ *
+ * **Blocking**: it downloads two dumps, so call it off the main thread.
+ * `manual` selects the manual trigger (24-hour floor) over the automatic one
+ * (gated by `interval_secs`; 0 means never). Creates the parent directory.
+ * Returns 0 with `out` filled, or `IAX_ERR_RADIOID` with the error text in
+ * `out->message`.
+ *
+ * # Safety
+ * `path` (and `base_url`, if non-NULL) must be NUL-terminated UTF-8 strings
+ * and `out` must point to one writable `IaxRadioIdSyncResult`.
+ */
+int iax_radioid_sync(const char *path,
+                     const char *base_url,
+                     bool manual,
+                     uint64_t interval_secs,
+                     IaxRadioIdSyncResult *out);
+
+/**
+ * Counts and last-sync time of the database at `path`, without creating it:
+ * a missing file reads as all zeros.
+ *
+ * # Safety
+ * `path` must be a NUL-terminated UTF-8 string and `out` must point to one
+ * writable `IaxRadioIdStats`.
+ */
+int iax_radioid_stats(const char *path, IaxRadioIdStats *out);
+
+/**
+ * Delete the database at `path` and its `-wal`, `-shm` and `-journal`
+ * files. A database that is already gone is success.
+ *
+ * # Safety
+ * `path` must be a NUL-terminated UTF-8 string, and no handle from
+ * `iax_radioid_open` may still be open on it.
+ */
+int iax_radioid_remove(const char *path);
 
 #ifdef __cplusplus
 }  // extern "C"

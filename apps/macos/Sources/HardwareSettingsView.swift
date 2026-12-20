@@ -14,35 +14,28 @@
     /// here. A DVstick and many radio CAT/PTT cables use the same FTDI chip
     /// and look identical over USB, and opening a cable's port raises DTR/RTS
     /// — which can key the transmitter on the other end. So nothing is
-    /// trusted until the operator adds it, one stick at a time, through the
-    /// add sheet; the list stays on this Mac and never travels in an exported
-    /// config.
+    /// trusted until a xombe stick is plugged in or the operator clicks Use
+    /// this stick on another; the list stays on this Mac and never travels in
+    /// an exported config.
     struct HardwareSettingsView: View {
         @Environment(VocoderSettings.self) private var vocoders
-        @Environment(SettingsDisclosure.self) private var disclosure
-        @State private var showingAdd = false
 
         var body: some View {
             SettingsSection(.hardware) {
                 VStack(alignment: .leading, spacing: 8) {
-                    if vocoders.trusted.isEmpty {
-                        emptyState
-                    } else {
+                    if !vocoders.trusted.isEmpty {
                         stickPicker
-                        ForEach(vocoders.trusted) { stick in
-                            TrustedVocoderRow(
-                                stick: stick,
-                                connected: vocoders.isConnected(serial: stick.serial),
-                                port: vocoders.port(serial: stick.serial),
-                                remove: { vocoders.remove(serial: stick.serial) },
-                                report: vocoders.stickReport?.sticks.first {
-                                    $0.serial == stick.serial
-                                })
-                        }
                     }
+                    if vocoders.trusted.isEmpty && vocoders.addableCandidates.isEmpty {
+                        emptyState
+                    }
+                    // Owns the 2-second USB listing loop. Listing opens no
+                    // port, so the connected dots stay live while Settings is up.
+                    VocoderStickList()
                     Label(
-                        "astar opens only the sticks listed here. They stay on this Mac "
-                            + "and are never included in an exported config.",
+                        "astar opens only trusted sticks. A xombe stick is trusted when you "
+                            + "plug it in; any other stick waits for Use This Stick. They stay "
+                            + "on this Mac and are never included in an exported config.",
                         systemImage: "lock.shield"
                     )
                     .font(.caption2)
@@ -52,40 +45,7 @@
                 // The scroll target for "Open Hardware Settings…". On the row,
                 // not the Section: a List scrolls to rows.
                 .id(SettingsAnchor.hardware)
-                // Off this view rather than the Section, for the reason
-                // `ConfigTransferView` documents: a sheet on a Section is
-                // presented once per row.
-                .sheet(isPresented: $showingAdd) {
-                    AddVocoderSheet(isPresented: $showingAdd)
-                        .environment(vocoders)
-                }
                 .listRowSeparator(.hidden)
-                // Listing is enumeration only — no port is opened — so it is
-                // safe to keep the connected dots and the stick list live
-                // while Settings is up.
-                .task {
-                    while !Task.isCancelled {
-                        vocoders.refresh()
-                        vocoders.refreshStickReport()
-                        try? await Task.sleep(nanoseconds: 2_000_000_000)
-                    }
-                }
-            } accessory: {
-                AddButton(help: "Add a vocoder…") {
-                    // The sheet hangs off the section's row, which a folded
-                    // section has not mounted: open it, then present on the
-                    // next turn once the row is there to present from.
-                    if disclosure.isExpanded(.hardware) {
-                        showingAdd = true
-                    } else {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            disclosure.setExpanded(.hardware, true)
-                        }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                            showingAdd = true
-                        }
-                    }
-                }
             }
         }
 
@@ -142,12 +102,12 @@
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("No vocoders added")
+                        Text("No vocoder sticks found")
                             .font(.callout.weight(.medium))
                         Text(
-                            "System Fusion, NXDN and DMR need an AMBE vocoder stick "
-                                + "(DVstick 30, DVstick 33 or ThumbDV), and so does D-Star unless "
-                                + "it uses the software vocoder. Add yours to use them."
+                            "Plug in a vocoder stick; astar finds it here. System Fusion, NXDN and DMR need one "
+                                + "(DVstick 30, DVstick 33, ThumbDV or a xombe stick), and so does D-Star "
+                                + "unless it uses the software vocoder."
                         )
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -155,8 +115,6 @@
                     }
                 }
                 HStack(spacing: 8) {
-                    Button("Add Vocoder…") { showingAdd = true }
-                        .controlSize(.small)
                     // No stick yet: D-Star has another way in, one click away.
                     if vocoders.softwareVocoderCompiled, vocoders.dstarVocoder == .dongle {
                         Button("Use Software for D-Star") {
@@ -164,11 +122,6 @@
                         }
                         .controlSize(.small)
                         .help("D-Star runs its voice on this Mac; no stick needed for it")
-                    }
-                    if vocoders.suggestsAdding {
-                        Label("A possible vocoder is plugged in", systemImage: "cable.connector")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
                     }
                 }
             }

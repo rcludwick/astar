@@ -3,7 +3,8 @@
 Native multi-network ham-radio client and node: AllStarLink (IAX2), M17, and
 D-Star. One cargo workspace, one git history. AGPL-3.0-only throughout, except
 the vendored licence islands: `vendor/ambe-thumbdv` (MIT/Apache-2.0),
-`vendor/codec2` (LGPL-2.1-only AND MIT), `vendor/ham-digital-modes-ambe`
+`vendor/codec2` (LGPL-2.1-only AND MIT; M17's optional Codec 2 reference —
+the default is astar's own AGPL `crates/astar-codec2`), `vendor/ham-digital-modes-ambe`
 (Bruce Perens' software D-Star vocoder, LGPL-3.0-or-later, no AMBE+2 code),
 `vendor/imbe-vocoder` (Pavel Yazev's P25 IMBE vocoder, Rust port,
 GPL-3.0-or-later), `vendor/mp3lame-sys` + `vendor/mp3lame-encoder` (LAME,
@@ -48,13 +49,16 @@ Consequences worth knowing:
 ```
 crates/          astar-lib — the engine (protocol, codecs, audio, PTT, station
                  facade, C ABI). No UI. Includes crates/astar-server, the node
-                 daemon.
+                 daemon, and crates/astar-codec2, astar's own Codec 2 3200
+                 (M17's default voice codec; copied from astar-m17, see its
+                 SOURCE.md).
 bindings/        The engine's own bindings: astar-station (AstarStation),
                  swift-serial (AstarSerial), python.
 apps/macos/      The SwiftUI app (macOS menu-bar; iOS targeted).
 apps/gui/        The Iced client for Windows/Linux (crate astar-gui).
 vendor/          ambe-thumbdv — the ThumbDV vocoder driver, MIT/Apache island;
-                 codec2 — the M17 voice codec (pure Rust), LGPL-2.1/MIT island;
+                 codec2 — the Codec 2 reference for M17, a user's alternative to
+                 astar's own crates/astar-codec2 (the default), LGPL-2.1/MIT island;
                  ham-digital-modes-ambe — Bruce Perens' D-Star AMBE vocoder, LGPL-3.0 island;
                  imbe-vocoder — Pavel Yazev's P25 IMBE vocoder, Rust port, GPL-3.0 island;
                  mp3lame-sys / mp3lame-encoder — LAME for /stream.mp3, LGPL island;
@@ -302,7 +306,7 @@ The tty path is opt-in, has no UI (only the `serial.transport` default reaches
 it), and on macOS needs WCH's driver:
 `brew install --cask wch-ch34x-usb-serial-driver`. PTT DEST switch = CTS.
 
-**xombe stick:** USB `2e8a:0009` (manufacturer `x0rro`, product `xombe-stick`, which macOS reports as `xombe_stick`) or an FTDI build at `0403:6001` named `USB-3000`/`USB-3003`. Never open it at 1200 baud: that reboots it into its bootloader (`SerialTransport::open` refuses). Agents may drive Rob's xombe stick through `just xombe-test` (`XOMBE_STICK_TESTS=1`, Rob 2026-12-17); every other stick stays off-limits.
+**xombe stick:** USB `2e8a:0009` (manufacturer `x0rro`, product `xombe-stick`, which macOS reports as `xombe_stick`) or an FTDI build at `0403:6001` named `USB-3000`/`USB-3003`. Never open it at 1200 baud: that reboots it into its bootloader (`SerialTransport::open` refuses). Agents may drive Rob's xombe stick through `just xombe-test` (`XOMBE_STICK_TESTS=1`, Rob 2026-12-17); every other stick stays off-limits. Only a xombe stick on its own USB identity (`2e8a:0009`) may be opened without a click; every FTDI stick, the xombe FTDI build included, needs the user's **Use This Stick** click.
 
 All serial I/O runs on a Rust worker thread: a wedged USB transfer surfaces as
 "Serial device error (disabled)", never a UI hang.

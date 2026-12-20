@@ -366,6 +366,13 @@ fn rule(segments: &[&str]) -> Option<Rule> {
             nullable: true,
             exact_case: true,
         },
+        // M17's Codec 2. Whether "codec2" (the LGPL reference) is in this
+        // build is the loader's check.
+        ["vocoder", "m17"] => Pick {
+            options: &["astar", "codec2"],
+            nullable: true,
+            exact_case: true,
+        },
 
         ["hardware"] => Table,
         ["hardware", "vocoder_stick"] => VocoderStick,
@@ -1184,6 +1191,7 @@ impl RedactedConfig {
         if let Some(v) = &cfg.vocoder {
             put(&mut m, "vocoder.trusted_serials", v.trusted_serials.clone());
             put_opt(&mut m, "vocoder.dstar", v.dstar.as_deref());
+            put_opt(&mut m, "vocoder.m17", v.m17.as_deref());
         }
         if let Some(h) = &cfg.hardware {
             put_opt(&mut m, "hardware.vocoder_stick", h.vocoder_stick.as_deref());
@@ -4068,6 +4076,22 @@ enabled = false
         }
         let v = redacted(&(minimal() + "[vocoder]\ndstar = \"dongle\"\n"));
         assert_eq!(v.get("vocoder.dstar"), Some(&json!("dongle")));
+    }
+
+    /// `vocoder.m17` is a closed, exact-case picker of "astar" and "codec2",
+    /// restart-tier like the rest of the section.
+    #[test]
+    fn the_m17_vocoder_is_a_closed_picker() {
+        let path = "vocoder.m17";
+        assert_eq!(tier(path), Some(Tier::Restart));
+        assert_eq!(validate_field(path, &json!("astar")), Ok(()));
+        assert_eq!(validate_field(path, &json!("codec2")), Ok(()));
+        assert_eq!(validate_field(path, &Value::Null), Ok(()));
+        for bad in ["Astar", "CODEC2", "native", "reference", ""] {
+            assert!(validate_field(path, &json!(bad)).is_err(), "{bad:?}");
+        }
+        let v = redacted(&(minimal() + "[vocoder]\nm17 = \"astar\"\n"));
+        assert_eq!(v.get("vocoder.m17"), Some(&json!("astar")));
     }
 
     #[test]

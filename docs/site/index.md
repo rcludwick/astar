@@ -29,8 +29,8 @@ front-ends per platform.
 !!! info "Beta"
 
     astar is in beta and under active development. AllStarLink is the primary
-    target. M17 requires no extra install — Codec 2 is linked into the macOS
-    app as of `0.1.4beta`. D-Star and System Fusion are supported; System
+    target. M17 requires no extra install — astar carries its own Codec 2
+    in every build. D-Star and System Fusion are supported; System
     Fusion requires a hardware vocoder dongle, while D-Star uses either the
     dongle or the built-in software vocoder (see
     [Digital voice](macos/hardware.md#digital-voice)). Other protocols in the

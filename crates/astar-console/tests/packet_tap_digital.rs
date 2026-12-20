@@ -537,6 +537,7 @@ fn m17_session_run() -> Run {
         module: b'A',
         callsign: CALLSIGN.into(),
         codec_dirs: Vec::new(),
+        vocoder: astar_codec::vocoder_choice::M17Vocoder::Native,
         keepalive_timeout: Duration::from_secs(30),
     };
     let session = M17Session::connect(cfg, audio).expect("connect");
@@ -574,6 +575,7 @@ fn m17_monitor_run() -> Run {
         module: b'a',
         callsign: CALLSIGN.into(),
         codec_dirs: Vec::new(),
+        vocoder: astar_codec::vocoder_choice::M17Vocoder::Native,
         keepalive_timeout: Duration::from_secs(30),
     };
     let monitor = M17Monitor::spawn(

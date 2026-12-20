@@ -36,8 +36,8 @@ use astar_audio::pull_backend::{PullBackend, PullSink};
 use astar_console::ConsoleSession;
 use astar_iax::{BridgeConfig, BridgeMode};
 use astar_station::{
-    DstarLinkState as LinkState, DstarVocoder, M17MonitorEdge, M17MonitorRequest, Station,
-    StationConfig, VocoderTrust,
+    DstarLinkState as LinkState, DstarVocoder, M17MonitorEdge, M17MonitorRequest, M17Vocoder,
+    Station, StationConfig, VocoderTrust,
 };
 
 use crate::feed::{AudioFeed, BusTap, ConferenceFeed, Pump};
@@ -101,6 +101,12 @@ pub struct ListenOnlyStation {
 }
 
 impl ListenOnlyStation {
+    /// Choose M17's Codec 2 for later joins: astar's own (the default) or the
+    /// LGPL reference. Decoding only; it changes nothing about keying.
+    pub fn set_m17_vocoder(&self, vocoder: M17Vocoder) {
+        self.station.set_m17_vocoder(vocoder);
+    }
+
     /// Build the station and its engine. Opens no socket and no device.
     ///
     /// `trusted_serials` is `[vocoder] trusted_serials`, the only sticks a

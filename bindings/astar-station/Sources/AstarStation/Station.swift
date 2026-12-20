@@ -1098,6 +1098,18 @@ public enum DStarVocoder: String, Sendable, CaseIterable {
     case vocals
 }
 
+/// Which Codec 2 M17 uses (``Station/setM17Vocoder(_:)``). The raw values
+/// are the engine's own spelling. Both speak the same 3200 bit/s frame, so
+/// the choice never changes who can hear the station.
+public enum M17Vocoder: String, Sendable, CaseIterable {
+    /// astar's own pure-Rust Codec 2 (AGPL, no LGPL code). The default.
+    case astar
+    /// The Codec 2 reference (LGPL). Usable only where it can be opened
+    /// (``Station/m17ReferenceCodec2Available``); otherwise an M17 connect is
+    /// refused, never silently switched to astar's own.
+    case codec2
+}
+
 /// Which vocoder P25 Phase 1 uses (``Station/setP25Vocoder(_:)``). The raw
 /// values are the engine's own spelling. P25 only.
 public enum P25Vocoder: String, Sendable, CaseIterable {
@@ -1505,12 +1517,24 @@ public struct VocoderCandidate: Codable, Equatable, Sendable, Hashable {
     public let product: String?
     /// The stick family, `dvsi` or `xombe`. Absent from older JSON.
     public let kind: String?
+    /// The USB vendor:product id in lower-case hex (`2e8a:0009`). Absent
+    /// from older JSON.
+    public let usbID: String?
 
-    public init(serial: String, port: String, product: String? = nil, kind: String? = nil) {
+    public init(
+        serial: String, port: String, product: String? = nil, kind: String? = nil,
+        usbID: String? = nil
+    ) {
         self.serial = serial
         self.port = port
         self.product = product
         self.kind = kind
+        self.usbID = usbID
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case serial, port, product, kind
+        case usbID = "usb_id"
     }
 }
 
@@ -2994,6 +3018,31 @@ public final class Station {
     /// fails and says so, rather than quietly using the dongle.
     public func setDStarVocoder(_ vocoder: DStarVocoder) throws {
         try check(vocoder.rawValue.withCString { iax_station_set_dstar_vocoder(handle, $0) })
+    }
+
+    /// Choose M17's Codec 2: astar's own (the default) or the LGPL
+    /// reference. Applies to every later M17 connect and monitor and to the
+    /// snapshot's `m17Available`; a live session keeps the codec it opened.
+    /// ``M17Vocoder/codec2`` is accepted in every build; where no reference
+    /// can be opened the next M17 connect fails and says so, rather than
+    /// quietly using astar's own.
+    public func setM17Vocoder(_ vocoder: M17Vocoder) throws {
+        try check(vocoder.rawValue.withCString { iax_station_set_m17_vocoder(handle, $0) })
+    }
+
+    /// The station's current M17 Codec 2 choice.
+    public func m17Vocoder() throws -> M17Vocoder {
+        M17Vocoder(rawValue: try readJSON { h, buf, len in iax_station_m17_vocoder(h, buf, len) })
+            ?? .astar
+    }
+
+    /// Whether the Codec 2 reference (``M17Vocoder/codec2``) can be opened
+    /// right now: the copy linked into the engine (`codec2-static`, which
+    /// the shipped app has), or else a system libcodec2 that loads. A probe,
+    /// not a build flag; the Settings picker greys the reference out when it
+    /// is `false`. Read it when the screen opens, not on every redraw.
+    public static var m17ReferenceCodec2Available: Bool {
+        astar_m17_reference_codec2_available() != 0
     }
 
     /// Choose P25 Phase 1's vocoder: OP25's IMBE (the default) or the

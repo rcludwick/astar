@@ -14,6 +14,9 @@
 //! Compiled into every build — the enum is how configuration names the
 //! choice — whether or not the software vocoder itself
 //! (`dstar-soft-ambe`) is.
+//!
+//! Also here: [`M17Vocoder`], M17's Codec 2 choice (astar's own, the
+//! default, or the LGPL reference), and [`P25Vocoder`].
 
 /// Which vocoder a D-Star session runs its voice through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
@@ -126,6 +129,53 @@ pub const SOFTWARE_DSTAR_VOCODER_NOT_COMPILED: &str = "The software D-Star vocod
 /// does. Never an automatic switch: the operator chooses.
 pub const NO_TRUSTED_VOCODER_DSTAR: &str = "No trusted vocoder — add one in Settings → Hardware, or switch D-Star to the software vocoder in Settings → Vocoders";
 
+/// Which Codec 2 implementation an M17 session runs its voice through.
+///
+/// Both speak the same 3200 bit/s frame, so the choice never changes what
+/// goes on the air or who can hear it; it changes only whose code does the
+/// work, and under which licence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum M17Vocoder {
+    /// astar's own pure-Rust Codec 2 3200 (`astar-codec2`, AGPL, no LGPL
+    /// code). The default, and compiled into every build.
+    #[default]
+    Native,
+    /// The Codec 2 reference (LGPL): a system `libcodec2` loaded at run time
+    /// (`codec2-runtime`), else the linked `codec2` crate (`codec2-static`).
+    /// Usable only where one of those is compiled in and, for the runtime
+    /// one, installed; never a silent fallback to [`Self::Native`].
+    Reference,
+}
+
+impl M17Vocoder {
+    /// A stable lowercase name: the `node.toml` value, the C-ABI string and
+    /// the macOS preference value. Treat these as fixed.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Native => "astar",
+            Self::Reference => "codec2",
+        }
+    }
+
+    /// Parse [`Self::as_str`]'s spelling, exactly. Anything else is `None`:
+    /// a misspelt choice must be an error, not a silent default.
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "astar" => Some(Self::Native),
+            "codec2" => Some(Self::Reference),
+            _ => None,
+        }
+    }
+}
+
+/// What an M17 connect says when the Codec 2 reference was chosen but no
+/// reference backend could be opened: neither is compiled in, or only the
+/// run-time loader is and no system `libcodec2` was found. Never a silent
+/// fallback to astar's own codec.
+pub const REFERENCE_CODEC2_UNAVAILABLE: &str = "The Codec 2 reference library (LGPL) isn't available: this build of astar doesn't link it and no system libcodec2 was found. Choose astar's own Codec 2 for M17 in Settings → Vocoders (node.toml: [vocoder] m17 = \"astar\").";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,6 +229,34 @@ mod tests {
         }
         for bad in ["", "OP25", "yazev", "software", " vocals"] {
             assert_eq!(P25Vocoder::parse(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn m17_default_is_astars_own_codec() {
+        assert_eq!(M17Vocoder::default(), M17Vocoder::Native);
+        assert_eq!(M17Vocoder::default().as_str(), "astar");
+    }
+
+    #[test]
+    fn m17_names_round_trip_and_nothing_else_parses() {
+        assert_eq!(M17Vocoder::Native.as_str(), "astar");
+        assert_eq!(M17Vocoder::Reference.as_str(), "codec2");
+        for v in [M17Vocoder::Native, M17Vocoder::Reference] {
+            assert_eq!(M17Vocoder::parse(v.as_str()), Some(v));
+        }
+        for bad in [
+            "",
+            "Astar",
+            "CODEC2",
+            "native",
+            "reference",
+            "lgpl",
+            " astar",
+            "codec2 ",
+            "codec",
+        ] {
+            assert_eq!(M17Vocoder::parse(bad), None, "{bad:?}");
         }
     }
 

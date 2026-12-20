@@ -447,13 +447,26 @@ mod m17_on {
         sock
     }
 
-    /// One 20 ms frame of a 1 kHz tone at 8 kHz. `n` carries the phase across frames.
-    #[allow(clippy::cast_possible_truncation)] // amplitude 8000 < i16::MAX: the cast never truncates
+    /// One 20 ms frame of a voiced, vowel-like sound at 8 kHz: a 125 Hz
+    /// fundamental and eleven harmonics falling as 1/h. `n` carries the
+    /// phase across frames.
+    ///
+    /// Speech-shaped rather than a pure sine, because these tests are about
+    /// the monitor's plumbing and speech is what M17 carries. (A pure sine
+    /// would work too: astar's own Codec 2 holds a steady tone's level since
+    /// astar-m17 `f45cf75`.)
+    #[allow(clippy::cast_possible_truncation)] // peak about 9000 < i16::MAX: the cast never truncates
     fn tone_frame(n: &mut u32) -> [i16; 160] {
         let mut pcm = [0i16; 160];
         for sample in &mut pcm {
             let t = f64::from(*n) / 8_000.0;
-            *sample = (8_000.0 * (2.0 * std::f64::consts::PI * 1_000.0 * t).sin()) as i16;
+            let v: f64 = (1..=12)
+                .map(|h| {
+                    let h = f64::from(h);
+                    (2.0 * std::f64::consts::PI * 125.0 * h * t).sin() / h
+                })
+                .sum();
+            *sample = (3_000.0 * v) as i16;
             *n += 1;
         }
         pcm
@@ -464,8 +477,8 @@ mod m17_on {
     /// pacing, which the monitor's flood gate expects. It is not a wait for
     /// a condition.
     fn stream_tone(sock: &UdpSocket, packets: u16) {
-        let (mut codec, _) = astar_codec::codec2::open_codec2(&[])
-            .expect("Codec 2 via the codec2-static dev-dependency");
+        let (mut codec, _) =
+            astar_codec::codec2::open_codec2(&[]).expect("astar's own Codec 2 always opens");
         let src = encode_callsign(FAR_CALL).expect("far callsign encodes");
         let mut n = 0u32;
         for k in 0..packets {

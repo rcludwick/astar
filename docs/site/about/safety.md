@@ -63,9 +63,15 @@ enumerate identically over USB. Opening a USB radio interface's tty **asserts
 RTS**, which is commonly wired to the radio PTT line. Scanning every matching
 port would key any radio connected to such a cable.
 
-Adding a stick is the only operation that opens a port before it is trusted. It
-is always initiated by the user after confirming the device is not a radio
+Clicking **Use This Stick** is the only operation that opens an FTDI stick's port before it
+is trusted. It is always initiated by the user after confirming the device is not a radio
 cable, and it holds DTR and RTS low before writing anything.
+
+There is one exception. A device whose USB identity is a xombe stick's own
+(`2e8a:0009`, made by `x0rro`, product `xombe-stick`) is opened briefly to check
+it, without a click, while Settings → Hardware or the setup wizard's dongle page
+is open. That identity is never a radio cable's, and it has no radio-key line.
+Everything else waits for **Use This Stick**.
 
 Opening a xombe stick at 1200 baud restarts it into its bootloader, so the
 serial layer refuses that speed outright. Nothing is damaged, but the stick

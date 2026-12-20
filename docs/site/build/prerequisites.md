@@ -125,28 +125,30 @@ Mac, this reduces test runtime from about nine minutes to about three. If
 `cargo-nextest` is not installed, `just ci` falls back to `cargo test` and notes
 that in its output.
 
-### Codec 2 — only for M17
+### Codec 2 reference — optional { #codec-2-reference-optional }
 
-M17 requires Codec 2. How it is provided depends on the build target.
+M17 needs nothing installed. Its voice codec, Codec 2 (a program that squeezes
+speech into a few thousand bits per second and turns it back into sound), is
+astar's own `crates/astar-codec2`, and every build has it. You only need the
+steps below if you choose the original Codec 2 library, the **Codec 2 reference
+(LGPL)**, in Settings → Vocoders (macOS app), `[vocoder] m17 = "codec2"`
+(`astar-server`, net recorder).
 
-**The macOS app bundles its own** (astar-8c4d). By default, `just xcframework`
-builds `astar-sys` with `--features codec2-static`, so both the published DMG and
-local macOS builds support M17 without external packages. Pass
-`ASTAR_CODEC2=runtime just xcframework` to opt out and exclude linked LGPL code.
-
-**All other targets load a system `libcodec2` at runtime.** A plain `cargo build`
-of the engine, `astar-server`, or the Iced client loads it with `dlopen` rather
-than linking it. Search order: `IAX_CODEC2_PATH`, configured search directories,
+**When you choose the reference, astar looks for it in two places, in order.**
+First it tries a system `libcodec2`, loaded at runtime with `dlopen` rather than
+linked. Search order: `IAX_CODEC2_PATH`, configured search directories,
 `/opt/homebrew/lib`, `/usr/local/lib`, and `/usr/lib`. On Linux, it also
 searches `/usr/lib/x86_64-linux-gnu` and `/usr/lib/aarch64-linux-gnu`. In each
 directory it checks `libcodec2.so` followed by `libcodec2.so.1.2`, `.1.1`, and
 `.1.0` (on macOS, `libcodec2.dylib`), so a runtime package is sufficient without
 a `-dev` package. Each candidate library is validated before use so broken or
-incompatible libraries are rejected.
+incompatible libraries are rejected. If none loads, it uses the copy linked into
+the build by the `codec2-static` feature.
 
-When both a system library and a statically linked copy are present, the runtime
-system library takes precedence and the linked copy acts as a fallback. Install
-a system package if you want to control which Codec 2 library astar uses.
+**Which builds link a copy.** The macOS app (`just xcframework` builds
+`astar-sys` with `--features codec2-static`; pass `ASTAR_CODEC2=runtime` to leave
+it out), and the `astar-server` and net-recorder releases. A plain
+`cargo build` links none, so there the reference needs a system library.
 
 === "macOS"
 
@@ -168,18 +170,19 @@ To point directly to a library in a non-standard path:
 export IAX_CODEC2_PATH=/path/to/libcodec2.dylib
 ```
 
-!!! warning "No Codec 2 at all looks exactly like no M17 support"
+!!! note "If the reference can't be found"
 
-    If a build finds neither a system `libcodec2` nor a linked copy, it reports
-    M17 as unavailable and clients omit M17 from the network picker without
-    showing an error dialog. AllStarLink does not require Codec 2.
+    Nothing falls back to astar's own Codec 2 behind your back. The macOS app
+    hides M17 from the network list until you choose **astar Codec 2** again,
+    and `astar-server` refuses to start a node that runs M17. AllStarLink never
+    needs Codec 2.
 
-    Codec 2 is excluded from default Cargo builds because it is dual-licensed
+    The reference is excluded from default Cargo builds because it is licensed
     LGPL-2.1 and MIT. Both `codec2-static` and `codec2-runtime` are opt-in so a
     plain `cargo build` contains no LGPL code; `ci/guard-codec2-licensing.sh`
-    enforces this. Linking Codec 2 and the software D-Star vocoder (LGPL-3.0)
-    into the macOS app is covered by the notices and relinking terms in
-    `LICENSE-EXCEPTIONS.md`.
+    enforces this. Linking the reference and the software D-Star vocoder
+    (LGPL-3.0) into the macOS app is covered by the notices and relinking terms
+    in `LICENSE-EXCEPTIONS.md`.
 
 ### Leaving out SSTV sending { #sstv-sending }
 

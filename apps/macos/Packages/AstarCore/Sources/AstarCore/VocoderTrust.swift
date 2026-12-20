@@ -255,6 +255,24 @@ public enum P25VocoderPreference {
     }
 }
 
+/// Where M17's Codec 2 choice lives: `vocoder.m17`, `"astar"` or `"codec2"`.
+/// Machine-local like the other `vocoder.` keys (whether the reference can be
+/// opened depends on this Mac), and absent or unreadable reads as astar's own,
+/// the default.
+public enum M17VocoderPreference {
+    public static let key = "vocoder.m17"
+
+    public static func load(_ defaults: UserDefaults = ProcessStorage.defaults) -> M17Vocoder {
+        defaults.string(forKey: key).flatMap(M17Vocoder.init(rawValue:)) ?? .astar
+    }
+
+    public static func save(
+        _ vocoder: M17Vocoder, _ defaults: UserDefaults = ProcessStorage.defaults
+    ) {
+        defaults.set(vocoder.rawValue, forKey: key)
+    }
+}
+
 /// The modes Settings → Vocoders lists, and what each may use. Pure, so the
 /// rule — a software vocoder for D-Star only — is pinned by tests rather than
 /// buried in a view.
@@ -280,6 +298,16 @@ public enum VocoderModeRow: String, CaseIterable, Identifiable, Sendable {
     public static let vocalsLabel = "vocals (Gregg Wonderly, experimental)"
     /// P25's default choice, in the picker a vocals build shows.
     public static let p25Op25Label = "OP25 IMBE (default)"
+    /// M17's picker, which has no software/dongle split: two Codec 2s.
+    public static let m17Title = "M17"
+    public static let m17AstarLabel = "astar Codec 2 (default)"
+    public static let m17ReferenceLabel = "Codec 2 reference (LGPL)"
+    /// Why the reference is greyed out. Lower-case start: it is spliced into a
+    /// sentence, and capitalised when it stands alone.
+    public static let m17ReferenceMissing =
+        "the Codec 2 reference library isn’t available in this build or on this Mac."
+    public static let m17Caption =
+        "Both sound the same on the air; astar’s own needs nothing installed."
     /// The caption under a chosen vocals vocoder.
     public static let vocalsCaption =
         "vocals is experimental and is not bit-exact with a DVSI chip."
@@ -352,7 +380,10 @@ public protocol VocoderEnrolling: Sendable {
     /// Vocoder-class USB ports by serial. Enumeration only; opens nothing.
     func candidates() -> [VocoderCandidate]
     /// Open the port, drive DTR/RTS low, ask for PRODID, close, classify.
-    /// Blocks up to about four seconds. Only ever from an explicit user action.
+    /// Blocks up to about four seconds. Only ever from a person's click, or
+    /// for the one stick ``VocoderAutoTrust/qualifies(_:)`` (a xombe stick on
+    /// its own USB port, which has no radio-key line) from
+    /// ``VocoderSettings/adoptAutoTrustableSticks()``.
     func enrol(serial: String) throws -> VocoderEnrolment
 }
 
@@ -365,6 +396,35 @@ public struct LiveVocoderEnroller: VocoderEnrolling {
     }
 }
 
+// MARK: - Auto-trust and dismissed sticks
+
+/// Which attached stick astar may enrol without a click.
+///
+/// Opening an FTDI tty raises DTR/RTS, which can key a radio, so only the
+/// xombe stick's own USB serial port (a CDC device, `2e8a:0009`) qualifies.
+/// Everything else waits for a person.
+public enum VocoderAutoTrust {
+    public static let xombeUSBID = "2e8a:0009"
+
+    public static func qualifies(_ c: VocoderCandidate) -> Bool {
+        c.kind == "xombe" && c.usbID == xombeUSBID
+    }
+}
+
+/// Serials of sticks the operator removed. An auto-trustable stick on this
+/// list needs a click again. Machine-local (`vocoder.` is never exported).
+public enum DismissedSticks {
+    public static let key = "vocoder.dismissed"
+
+    public static func load(_ d: UserDefaults) -> Set<String> {
+        Set(d.stringArray(forKey: key) ?? [])
+    }
+
+    public static func save(_ s: Set<String>, _ d: UserDefaults) {
+        d.set(s.sorted(), forKey: key)
+    }
+}
+
 // MARK: - View-model
 
 /// Settings → Hardware and Vocoders: the trusted sticks, what is attached now, and the
@@ -372,8 +432,10 @@ public struct LiveVocoderEnroller: VocoderEnrolling {
 ///
 /// Listing is cheap and opens nothing, so `refresh()` may run whenever the
 /// pane appears. Enrolment is the one call that opens a port that is not yet
-/// trusted; it runs only from `enrol(_:)`, which the UI calls only after the
-/// operator has confirmed the CAT-cable warning.
+/// trusted; it runs from `enrol(_:)`, which the UI calls only after the
+/// operator has confirmed the CAT-cable warning, or, for a stick
+/// ``VocoderAutoTrust/qualifies(_:)``, from `adoptAutoTrustableSticks()`.
+/// `refresh()` never enrols.
 @MainActor
 @Observable
 public final class VocoderSettings {
@@ -382,6 +444,12 @@ public final class VocoderSettings {
     public private(set) var candidates: [VocoderCandidate] = []
     /// The serial being enrolled right now, if any. One at a time.
     public private(set) var enrollingSerial: String?
+    /// Serials the operator removed; an auto-trustable one needs a click again.
+    public private(set) var dismissed: Set<String>
+    /// The last enrolment outcome per serial, manual or automatic.
+    public private(set) var outcomes: [String: VocoderEnrolment] = [:]
+    /// Serials already tried automatically while plugged in.
+    private var autoTried: Set<String> = []
 
     private let store: VocoderTrustStore
     private let enroller: VocoderEnrolling
@@ -411,6 +479,12 @@ public final class VocoderSettings {
     public let vocalsCompiled: Bool
     /// P25's vocoder: OP25's IMBE unless the operator chose vocals.
     public private(set) var p25Vocoder: P25Vocoder
+    /// M17's Codec 2: astar's own unless the operator chose the reference.
+    public private(set) var m17Vocoder: M17Vocoder
+    /// Whether the Codec 2 reference can be opened on this Mac right now.
+    /// When it cannot, that option is offered greyed out with the reason.
+    public let m17ReferenceAvailable: Bool
+    private let onM17VocoderChanged: (M17Vocoder) -> Void
     private let dstarDefaults: UserDefaults
     private let onDStarVocoderChanged: (DStarVocoder) -> Void
     private let onP25VocoderChanged: (P25Vocoder) -> Void
@@ -427,6 +501,8 @@ public final class VocoderSettings {
         vocalsCompiled: Bool = Station.vocalsCompiled,
         onP25VocoderChanged: @escaping (P25Vocoder) -> Void = { _ in },
         onStickChoiceChanged: @escaping (String, [String: String]) -> Void = { _, _ in },
+        m17ReferenceAvailable: Bool = Station.m17ReferenceCodec2Available,
+        onM17VocoderChanged: @escaping (M17Vocoder) -> Void = { _ in },
         stickReporter: @escaping () -> VocoderStickReport? = { nil }
     ) {
         self.store = store
@@ -442,9 +518,13 @@ public final class VocoderSettings {
         self.vocalsCompiled = vocalsCompiled
         self.onP25VocoderChanged = onP25VocoderChanged
         self.p25Vocoder = P25VocoderPreference.load(dstarDefaults)
+        self.m17ReferenceAvailable = m17ReferenceAvailable
+        self.onM17VocoderChanged = onM17VocoderChanged
+        self.m17Vocoder = M17VocoderPreference.load(dstarDefaults)
         self.onStickChoiceChanged = onStickChoiceChanged
         self.stickReporter = stickReporter
         self.stickChoice = StickChoiceSettings.load(dstarDefaults)
+        self.dismissed = DismissedSticks.load(dstarDefaults)
     }
 
     /// Choose the stick astar tries first; `nil` is Automatic. Saves it,
@@ -494,6 +574,24 @@ public final class VocoderSettings {
         p25Vocoder = vocoder
         P25VocoderPreference.save(vocoder, dstarDefaults)
         onP25VocoderChanged(vocoder)
+    }
+
+    /// The reference is stored for M17, but it cannot be opened here (a
+    /// preference written on another Mac, or before libcodec2 went away). The
+    /// picker keeps showing it, unavailable; M17 refuses to connect until the
+    /// operator chooses astar's own, and the pane says so.
+    public var m17ChosenButMissing: Bool {
+        m17Vocoder == .codec2 && !m17ReferenceAvailable
+    }
+
+    /// Choose M17's Codec 2. The reference is refused where it cannot be
+    /// opened, so the picker never stores a choice that cannot work.
+    public func setM17Vocoder(_ vocoder: M17Vocoder) {
+        guard vocoder != m17Vocoder else { return }
+        if vocoder == .codec2 && !m17ReferenceAvailable { return }
+        m17Vocoder = vocoder
+        M17VocoderPreference.save(vocoder, dstarDefaults)
+        onM17VocoderChanged(vocoder)
     }
 
     /// The software choice is stored, but this build cannot honour it (a
@@ -551,6 +649,7 @@ public final class VocoderSettings {
         let listed = enroller.candidates()
         if listed != candidates { candidates = listed }
         let present = Set(listed.map(\.serial))
+        autoTried.formIntersection(present)
         guard trusted.contains(where: { present.contains($0.serial) }) else { return }
         let stamp = now()
         trusted = trusted.map { v in
@@ -559,6 +658,27 @@ public final class VocoderSettings {
             return v
         }
         store.save(trusted)
+    }
+
+    /// Whether a person must click before this stick is enrolled.
+    public func needsConfirmation(_ c: VocoderCandidate) -> Bool {
+        !VocoderAutoTrust.qualifies(c) || dismissed.contains(c.serial)
+    }
+
+    /// Enrol, one at a time, each detected stick that needs no confirmation
+    /// and has not been tried since it was plugged in. Never called from
+    /// `refresh()`.
+    @discardableResult
+    public func adoptAutoTrustableSticks() async -> [VocoderEnrolment] {
+        guard enrollingSerial == nil else { return [] }
+        var results: [VocoderEnrolment] = []
+        for c in addableCandidates where !needsConfirmation(c) && !autoTried.contains(c.serial) {
+            // A serial shared by two devices could open the other one.
+            guard candidates.filter({ $0.serial == c.serial }).count == 1 else { continue }
+            autoTried.insert(c.serial)
+            if let outcome = await enrol(c) { results.append(outcome) }
+        }
+        return results
     }
 
     /// Enrol `candidate`. Returns the engine's outcome, or `nil` when another
@@ -585,6 +705,10 @@ public final class VocoderSettings {
                 result: .openFailed, serial: serial, port: candidate.port, prodid: nil,
                 model: nil, message: "Enrolment failed. Nothing was added.")
         }
+        outcomes[serial] = outcome
+        if outcome.isTrusted, dismissed.remove(serial) != nil {
+            DismissedSticks.save(dismissed, dstarDefaults)
+        }
         if outcome.isTrusted, !serials.contains(serial) {
             trusted.append(
                 TrustedVocoder(
@@ -599,6 +723,9 @@ public final class VocoderSettings {
     /// Stop trusting `serial`. The engine will not open it again.
     public func remove(serial: String) {
         let before = trusted.count
+        dismissed.insert(serial)
+        DismissedSticks.save(dismissed, dstarDefaults)
+        outcomes[serial] = nil
         trusted.removeAll { $0.serial == serial }
         guard trusted.count != before else { return }
         store.save(trusted)

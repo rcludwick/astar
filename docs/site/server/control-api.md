@@ -218,7 +218,7 @@ Refusal conditions, evaluated in order:
 | Invalid callsign | ``"AJ7 HR" isn't an M17 callsign — use 1 to 9 letters, digits, '-', '/' or '.'.`` |
 | Unknown reflector | ``I don't know a reflector called M17-XYZ. The node's operator can add it under `[m17.reflectors]`.`` |
 | Module not listed in directory | ``M17-ABC has modules A–D.`` (``has module A.`` for a single module) |
-| No Codec 2 decoder | ``this node has no Codec 2 decoder — its operator needs to install libcodec2 (or build astar-server with codec2-static).`` |
+| No Codec 2 decoder | ``this node has no Codec 2 decoder — its operator chose the Codec 2 reference ([vocoder] m17 = "codec2"), which needs libcodec2 installed or astar-server built with codec2-static; m17 = "astar" needs neither.`` |
 | Monitor already active | ``Already listening to M17 M17-USA C. `/hangup` first.`` |
 | Bridge in handset or parrot mode | ``m17 error: no conference: bridge topology is handset/parrot`` |
 

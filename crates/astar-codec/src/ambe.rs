@@ -4807,12 +4807,16 @@ mod vocoder_trust_hw_tests {
                 serial: "TESTSER1".into(),
                 port: STICK1.into(),
                 product: None,
+                vid: 0x0403,
+                pid: 0x6015,
                 family: StickFamily::Dvsi,
             },
             VocoderCandidate {
                 serial: "CATCABLE".into(),
                 port: CAT.into(),
                 product: None,
+                vid: 0x0403,
+                pid: 0x6015,
                 family: StickFamily::Dvsi,
             },
         ]
@@ -4944,6 +4948,8 @@ mod vocoder_trust_hw_tests {
             serial: "TESTSER3".into(),
             port: "/dev/cu.usbserial-TESTSER3".into(),
             product: None,
+            vid: 0x0403,
+            pid: 0x6015,
             family: crate::stick::StickFamily::Dvsi,
         }];
         let out = enrol_vocoder_with("TESTSER3", &cands, |_p, baud| {
@@ -5040,6 +5046,8 @@ mod vocoder_trust_hw_tests {
             serial: "TESTSER3".into(),
             port: "/dev/cu.usbserial-TESTSER3".into(),
             product: None,
+            vid: 0x0403,
+            pid: 0x6015,
             family: crate::stick::StickFamily::Dvsi,
         }];
         let out = enrol_vocoder_with("TESTSER3", &cands, |_p, baud| {
@@ -5067,6 +5075,8 @@ mod vocoder_trust_hw_tests {
             serial: "TESTSER3".into(),
             port: "/dev/cu.usbserial-TESTSER3".into(),
             product: None,
+            vid: 0x0403,
+            pid: 0x6015,
             family: crate::stick::StickFamily::Dvsi,
         }];
         let out = enrol_vocoder_with("TESTSER3", &cands, |_p, baud| {

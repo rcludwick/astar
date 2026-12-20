@@ -86,8 +86,14 @@ pub struct M17Config {
     /// [`ConsoleError::Device`](crate::session::ConsoleError::Device)).
     pub callsign: String,
     /// Extra directories to search for a runtime `libcodec2` (ahead of the
-    /// hard-coded system paths); see [`astar_codec::open_codec2`].
+    /// hard-coded system paths); see
+    /// [`astar_codec::codec2::open_reference`]. Used only by
+    /// [`M17Vocoder::Reference`](astar_codec::vocoder_choice::M17Vocoder).
     pub codec_dirs: Vec<std::path::PathBuf>,
+    /// Which Codec 2 implementation voices the session: astar's own (the
+    /// default) or the LGPL reference. See
+    /// [`astar_codec::codec2::open_codec2_with`].
+    pub vocoder: astar_codec::vocoder_choice::M17Vocoder,
     /// How long to wait, with no packet from the reflector, before declaring
     /// the link [`LinkState::Failed`]. Default (via a fresh
     /// [`SessionFsm`](astar_m17::SessionFsm)) is 30 s; tests shorten this to

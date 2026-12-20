@@ -1,0 +1,25 @@
+[package]
+name = "astar-radioid"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "RadioID user database — a local SQLite copy of the daily DMR and NXDN dumps, for naming a callsign or a radio ID heard on the air."
+
+[lints]
+workspace = true
+
+[dependencies]
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_rusqlite = { workspace = true }
+# ~3.5: from 3.6 ureq's default TLS is aws-lc-rs, which needs cmake and a C
+# toolchain the static musl release does without; 3.5 uses ring. Default
+# features (rustls on ring, gzip), as astar-asl3 has them.
+ureq = "~3.5"
+
+[dev-dependencies]
+astar-http = { path = "../astar-http", version = "0.1.33-beta", features = ["testing"] }

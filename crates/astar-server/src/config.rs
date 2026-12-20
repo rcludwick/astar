@@ -1523,6 +1523,38 @@ pub struct VocoderCfg {
     /// it, the node refuses to start rather than quietly use the dongle.
     #[serde(default)]
     pub dstar: Option<String>,
+    /// M17's Codec 2: `"astar"` (astar's own pure-Rust Codec 2, the default
+    /// when absent) or `"codec2"` (the LGPL Codec 2 reference). With
+    /// `"codec2"`, a node that cannot open the reference at start-up (no
+    /// linked `codec2-static` and no system `libcodec2` found) refuses to
+    /// start rather than quietly use astar's own.
+    #[serde(default)]
+    pub m17: Option<String>,
+}
+
+/// `[vocoder] m17`, checked: the parsed choice, or the start-up error.
+///
+/// Takes the "can the reference be opened" answer as an argument, so both
+/// outcomes are testable on any machine. The loader passes `true` (it only
+/// parses: probing means `dlopen`, which must not happen while the settings
+/// page checks a proposed file); [`NodeFileConfig::m17_vocoder_at_start`]
+/// passes the real probe.
+pub fn check_m17_vocoder(
+    value: Option<&str>,
+    reference_available: bool,
+) -> Result<astar_station::M17Vocoder, String> {
+    let Some(value) = value else {
+        return Ok(astar_station::M17Vocoder::Native);
+    };
+    match astar_station::M17Vocoder::parse(value) {
+        None => Err(format!(
+            "vocoder.m17: unknown value {value:?} (expected \"astar\" or \"codec2\")"
+        )),
+        Some(astar_station::M17Vocoder::Reference) if !reference_available => Err(
+            "vocoder.m17: \"codec2\" picks the Codec 2 reference, but libcodec2 could not be found (no system libcodec2 in [m17] codec_dirs or the system library directories, and this astar-server does not link codec2-static); install libcodec2, or use m17 = \"astar\", the default, which needs neither".to_string(),
+        ),
+        Some(v) => Ok(v),
+    }
 }
 
 /// `[vocoder] dstar`, checked: the parsed choice, or the start-up error.
@@ -2364,6 +2396,7 @@ impl NodeFileConfig {
             .flat_map(|v| &v.trusted_serials)
             .try_for_each(|s| check_vocoder_serial(s))?;
         self.vocoder_stick_choice()?;
+        self.m17_vocoder()?;
         self.dstar_vocoder().map(|_| ())
     }
 
@@ -2396,6 +2429,56 @@ impl NodeFileConfig {
             self.vocoder.as_ref().and_then(|v| v.dstar.as_deref()),
             astar_station::software_dstar_vocoder_compiled(),
         )
+    }
+
+    /// `[vocoder] m17`: which Codec 2 M17 uses. astar's own when absent.
+    /// Parses only; see [`Self::m17_vocoder_at_start`] for the probe.
+    ///
+    /// # Errors
+    /// An unknown value — see [`check_m17_vocoder`].
+    pub fn m17_vocoder(&self) -> Result<astar_station::M17Vocoder, String> {
+        check_m17_vocoder(self.vocoder.as_ref().and_then(|v| v.m17.as_deref()), true)
+    }
+
+    /// Whether this node runs M17: an `[m17]` section is present and not
+    /// switched off with `enabled = false`.
+    #[must_use]
+    pub fn m17_runs(&self) -> bool {
+        self.m17.as_ref().is_some_and(|m| m.enabled)
+    }
+
+    /// `[vocoder] m17` as the node starts: [`Self::m17_vocoder`], and for
+    /// `"codec2"` on a node that runs M17 ([`Self::m17_runs`]) a real attempt
+    /// to open the reference, searching `[m17] codec_dirs` first (as the
+    /// station will). Probes only then, so a default node, and a node with M17
+    /// off, never `dlopen` anything here.
+    ///
+    /// # Errors
+    /// An unknown value, or `"codec2"` on an M17 node when the reference
+    /// cannot be opened.
+    pub fn m17_vocoder_at_start(&self) -> Result<astar_station::M17Vocoder, String> {
+        self.m17_vocoder_at_start_with(astar_station::reference_codec2_available)
+    }
+
+    /// [`Self::m17_vocoder_at_start`] with the probe injected, so a test can
+    /// say whether the reference opens. `probe` gets `[m17] codec_dirs`.
+    fn m17_vocoder_at_start_with(
+        &self,
+        probe: impl FnOnce(&[std::path::PathBuf]) -> bool,
+    ) -> Result<astar_station::M17Vocoder, String> {
+        let value = self.vocoder.as_ref().and_then(|v| v.m17.as_deref());
+        let available = match self.m17_vocoder()? {
+            astar_station::M17Vocoder::Reference if self.m17_runs() => {
+                let dirs: Vec<std::path::PathBuf> = self
+                    .m17
+                    .as_ref()
+                    .map(|m| m.codec_dirs.iter().map(std::path::PathBuf::from).collect())
+                    .unwrap_or_default();
+                probe(&dirs)
+            }
+            _ => true,
+        };
+        check_m17_vocoder(value, available)
     }
 
     /// The trust list the station opens vocoders by: `[vocoder]
@@ -4429,6 +4512,88 @@ peer_connected = { enabled = true, destination = "to_air" }
         assert_eq!(
             loaded.is_ok(),
             astar_station::software_dstar_vocoder_compiled()
+        );
+    }
+
+    #[test]
+    fn m17_vocoder_defaults_to_astars_own() {
+        use astar_station::M17Vocoder;
+        let cfg = NodeFileConfig::from_toml_str(&vocoder_toml("")).unwrap();
+        assert_eq!(cfg.m17_vocoder(), Ok(M17Vocoder::Native));
+        let cfg = NodeFileConfig::from_toml_str(&vocoder_toml("[vocoder]\ntrusted_serials = []\n"))
+            .unwrap();
+        assert_eq!(cfg.m17_vocoder(), Ok(M17Vocoder::Native));
+        let cfg =
+            NodeFileConfig::from_toml_str(&vocoder_toml("[vocoder]\nm17 = \"astar\"\n")).unwrap();
+        assert_eq!(cfg.m17_vocoder(), Ok(M17Vocoder::Native));
+    }
+
+    #[test]
+    fn m17_vocoder_codec2_depends_on_the_build_and_bad_values_stop_the_node() {
+        use astar_station::M17Vocoder;
+        assert_eq!(
+            check_m17_vocoder(Some("codec2"), true),
+            Ok(M17Vocoder::Reference)
+        );
+        let err = check_m17_vocoder(Some("codec2"), false).unwrap_err();
+        assert!(err.contains("libcodec2 could not be found"), "{err}");
+        assert!(err.contains("m17 = \"astar\", the default"), "{err}");
+        // astar's own never needs the probe.
+        assert_eq!(
+            check_m17_vocoder(Some("astar"), false),
+            Ok(M17Vocoder::Native)
+        );
+        assert_eq!(check_m17_vocoder(None, false), Ok(M17Vocoder::Native));
+        for bad in ["Codec2", "native", "reference", "lgpl", ""] {
+            let err = check_m17_vocoder(Some(bad), true).unwrap_err();
+            assert!(err.starts_with("vocoder.m17: unknown value"), "{err}");
+        }
+        // The loader refuses a bad value at start-up...
+        let bad = NodeFileConfig::from_toml_str(&vocoder_toml("[vocoder]\nm17 = \"lgpl\"\n"));
+        assert!(bad.is_err());
+        // ...but only parses "codec2"; the probe is the start-up step's.
+        let loaded =
+            NodeFileConfig::from_toml_str(&vocoder_toml("[vocoder]\nm17 = \"codec2\"\n")).unwrap();
+        assert_eq!(loaded.m17_vocoder(), Ok(M17Vocoder::Reference));
+        // Test builds link codec2-static (dev-dependency), so the start-up
+        // probe opens it.
+        assert_eq!(loaded.m17_vocoder_at_start(), Ok(M17Vocoder::Reference));
+        let default = NodeFileConfig::from_toml_str(&vocoder_toml("")).unwrap();
+        assert_eq!(default.m17_vocoder_at_start(), Ok(M17Vocoder::Native));
+    }
+
+    /// The reference is probed only when the node runs M17: `codec2` with no
+    /// `[m17]` section, or with `enabled = false`, starts even where the
+    /// reference cannot open; with M17 on it is refused.
+    #[test]
+    fn the_reference_is_probed_only_when_the_node_runs_m17() {
+        use astar_station::M17Vocoder;
+        let none = |_: &[std::path::PathBuf]| false;
+        let build = |extra: &str| {
+            NodeFileConfig::from_toml_str(&vocoder_toml(&format!(
+                "[vocoder]\nm17 = \"codec2\"\n{extra}"
+            )))
+            .unwrap()
+        };
+        let off = build("");
+        assert!(!off.m17_runs());
+        assert_eq!(
+            off.m17_vocoder_at_start_with(none),
+            Ok(M17Vocoder::Reference)
+        );
+        let disabled = build("[m17]\nenabled = false\n");
+        assert!(!disabled.m17_runs());
+        assert_eq!(
+            disabled.m17_vocoder_at_start_with(none),
+            Ok(M17Vocoder::Reference)
+        );
+        let on = build("[m17]\n");
+        assert!(on.m17_runs());
+        let err = on.m17_vocoder_at_start_with(none).unwrap_err();
+        assert!(err.contains("libcodec2 could not be found"), "{err}");
+        assert_eq!(
+            on.m17_vocoder_at_start_with(|_| true),
+            Ok(M17Vocoder::Reference)
         );
     }
 

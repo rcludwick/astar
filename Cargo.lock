@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "astar-asl3"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-http",
  "serde_json",
@@ -334,7 +334,7 @@ dependencies = [
 
 [[package]]
 name = "astar-audio"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -353,7 +353,7 @@ dependencies = [
 
 [[package]]
 name = "astar-ble-ptt"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "proptest",
  "serde_json",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "astar-cli"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-asl3",
  "astar-audio",
@@ -378,9 +378,10 @@ dependencies = [
 
 [[package]]
 name = "astar-codec"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "ambe-thumbdv",
+ "astar-codec2",
  "astar-dmr",
  "astar-nxdn",
  "astar-ysf",
@@ -398,8 +399,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "astar-codec2"
+version = "0.1.33-beta"
+
+[[package]]
 name = "astar-conformance"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-iax-core",
  "pcap-parser",
@@ -410,7 +415,7 @@ dependencies = [
 
 [[package]]
 name = "astar-console"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-asl3",
  "astar-audio",
@@ -439,7 +444,7 @@ dependencies = [
 
 [[package]]
 name = "astar-discord"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-audio",
  "astar-iax",
@@ -453,18 +458,18 @@ dependencies = [
 
 [[package]]
 name = "astar-dmr"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "sha2 0.11.3",
 ]
 
 [[package]]
 name = "astar-dstar"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 
 [[package]]
 name = "astar-echolink"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-codec",
  "miniz_oxide 0.9.1",
@@ -474,7 +479,7 @@ dependencies = [
 
 [[package]]
 name = "astar-gui"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-station",
  "directories",
@@ -489,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "astar-http"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "proptest",
  "rcgen",
@@ -501,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "astar-iax"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -524,7 +529,7 @@ dependencies = [
 
 [[package]]
 name = "astar-iax-core"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "bitflags 2.13.2",
  "bytes",
@@ -540,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "astar-inspect"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-asl3",
  "astar-audio",
@@ -557,14 +562,14 @@ dependencies = [
 
 [[package]]
 name = "astar-m17"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "rand 0.10.5",
 ]
 
 [[package]]
 name = "astar-netarchive"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-http",
  "astar-netarchive",
@@ -579,7 +584,7 @@ dependencies = [
 
 [[package]]
 name = "astar-netrec"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -611,7 +616,7 @@ dependencies = [
 
 [[package]]
 name = "astar-netvideo"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "ab_glyph",
  "astar-netarchive",
@@ -635,7 +640,7 @@ dependencies = [
 
 [[package]]
 name = "astar-nodebench"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -656,23 +661,35 @@ dependencies = [
 
 [[package]]
 name = "astar-nxdn"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 
 [[package]]
 name = "astar-p25"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 
 [[package]]
 name = "astar-ptt"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "nusb",
  "serialport",
 ]
 
 [[package]]
+name = "astar-radioid"
+version = "0.1.33-beta"
+dependencies = [
+ "astar-http",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "serde_rusqlite",
+ "ureq",
+]
+
+[[package]]
 name = "astar-record"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "claxon",
  "flacenc",
@@ -687,7 +704,7 @@ dependencies = [
 
 [[package]]
 name = "astar-secrets"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "tempfile",
  "toml_edit",
@@ -695,7 +712,7 @@ dependencies = [
 
 [[package]]
 name = "astar-serial-sys"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-ptt",
  "futures-lite",
@@ -704,7 +721,7 @@ dependencies = [
 
 [[package]]
 name = "astar-server"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -751,7 +768,7 @@ dependencies = [
 
 [[package]]
 name = "astar-sstv"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-record",
  "claxon",
@@ -765,7 +782,7 @@ dependencies = [
 
 [[package]]
 name = "astar-station"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-asl3",
  "astar-audio",
@@ -793,7 +810,7 @@ dependencies = [
 
 [[package]]
 name = "astar-sys"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "astar-audio",
  "astar-ble-ptt",
@@ -802,6 +819,7 @@ dependencies = [
  "astar-dmr",
  "astar-http",
  "astar-iax-core",
+ "astar-radioid",
  "astar-sstv",
  "astar-station",
  "astar-sys",
@@ -811,7 +829,7 @@ dependencies = [
 
 [[package]]
 name = "astar-wireguard"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 dependencies = [
  "base64 0.23.1",
  "boringtun",
@@ -821,7 +839,7 @@ dependencies = [
 
 [[package]]
 name = "astar-ysf"
-version = "0.1.32-beta"
+version = "0.1.33-beta"
 
 [[package]]
 name = "async-broadcast"
@@ -2649,6 +2667,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fallible-iterator"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649"
+
+[[package]]
+name = "fallible-streaming-iterator"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3280,6 +3310,18 @@ name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
+dependencies = [
+ "foldhash 0.2.0",
+]
+
+[[package]]
+name = "hashlink"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
+dependencies = [
+ "hashbrown 0.17.2",
+]
 
 [[package]]
 name = "hashmap_derive"
@@ -4599,6 +4641,17 @@ dependencies = [
  "libc",
  "plain",
  "redox_syscall 0.9.5",
+]
+
+[[package]]
+name = "libsqlite3-sys"
+version = "0.38.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1d20bef17f513b9b3004532233187769cd072d790971f4e4da0e346eb6401e8"
+dependencies = [
+ "cc",
+ "pkg-config",
+ "vcpkg",
 ]
 
 [[package]]
@@ -6923,6 +6976,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsqlite-vfs"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c51c9ae4df8a7fba42103df5c621fa3c37eccf3a3c650879e90fc48b11cc192c"
+dependencies = [
+ "hashbrown 0.16.1",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "rubato"
 version = "0.16.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6948,6 +7011,21 @@ dependencies = [
  "realfft",
  "visibility",
  "windowfunctions",
+]
+
+[[package]]
+name = "rusqlite"
+version = "0.40.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23f2a97da3e3873c73cb2a2e71b35c40ff95e0b1eefa8d72d8499a6928c3b5b3"
+dependencies = [
+ "bitflags 2.13.2",
+ "fallible-iterator",
+ "fallible-streaming-iterator",
+ "hashlink",
+ "libsqlite3-sys",
+ "smallvec",
+ "sqlite-wasm-rs",
 ]
 
 [[package]]
@@ -7381,6 +7459,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "serde_rusqlite"
+version = "0.43.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "44f51ff08953caf83bbd0d9be7ee58d41f1d1adc19a2e84c43f83ca50258571e"
+dependencies = [
+ "rusqlite",
+ "serde_core",
 ]
 
 [[package]]
@@ -7858,6 +7946,18 @@ checksum = "d91ed6c858b01f942cd56b37a94b3e0a1798290327d1236e4d9cf4eaca44d29d"
 dependencies = [
  "base64ct",
  "der 0.7.10",
+]
+
+[[package]]
+name = "sqlite-wasm-rs"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc3efc0da82635d7e1ced0053bbbfa8c7ab9645d0bf36ceb4f7127bb85315d75"
+dependencies = [
+ "cc",
+ "js-sys",
+ "rsqlite-vfs",
+ "wasm-bindgen",
 ]
 
 [[package]]

@@ -56,6 +56,7 @@ fn monitor_cfg(addr: SocketAddr) -> M17MonitorConfig {
         module: b'A',
         callsign: CALLSIGN.to_string(),
         codec_dirs: Vec::new(),
+        vocoder: astar_codec::vocoder_choice::M17Vocoder::Native,
         keepalive_timeout: Duration::from_secs(30),
     }
 }

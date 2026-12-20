@@ -5738,7 +5738,9 @@ fn monitor_reap_reason(leg: LegHealth<'_>, conference: Option<ConferenceHealth>)
 }
 
 /// `true` when M17 voice is available: the `m17` feature is compiled in AND a
-/// working Codec 2 backend was found (iax-f2b8 Task 4). Cached after the
+/// working Codec 2 backend was found (iax-f2b8 Task 4). With astar's own
+/// Codec 2 the default, that is every `m17` build; this probes the default
+/// vocoder only (`Station::m17_available` probes the chosen one). Cached after the
 /// first call — `codec2_available`'s static backend does a full
 /// `Codec2::new()` construction (iax-f2b8 Task 2's ledgered "don't call in
 /// hot paths" warning), so [`ConsoleSession::snapshot`] and the station
@@ -6658,6 +6660,7 @@ mod tests {
             module: b'A',
             callsign: "N0CALL".to_string(),
             codec_dirs: Vec::new(),
+            vocoder: astar_codec::vocoder_choice::M17Vocoder::Native,
             keepalive_timeout: Duration::from_secs(30),
         }
     }
@@ -8610,6 +8613,7 @@ mod tests {
             module: b'A',
             callsign: "AJ7HR".to_string(),
             codec_dirs: Vec::new(),
+            vocoder: astar_codec::vocoder_choice::M17Vocoder::Native,
             keepalive_timeout: Duration::from_secs(30),
         }
     }

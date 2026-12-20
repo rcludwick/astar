@@ -32,11 +32,13 @@
         /// the AppDelegate owns it, because the dial path subscribes to its
         /// index at launch.
         private let reflectors: ReflectorDirectory
+        private let dmrTalkgroups: DmrTalkgroupDirectory
         /// The AllStar node directory, for the same search pane.
         private let allstar: AllStarDirectory
         /// Settings → Hardware's model (vocoder trust). Owned by the AppDelegate,
         /// which wires its changes into the session's station.
         private let vocoders: VocoderSettings
+        private let radioID: RadioIDSync
         /// The dial field and its routing, shared with the window's views.
         /// Owned by the AppDelegate, next to the session it dials through.
         private let dialer: Dialer
@@ -60,8 +62,9 @@
             remoteKeys: RemoteKeysController, setups: SetupController,
             micAnalyzer: MicAnalyzerController,
             deviceMonitor: AudioDeviceMonitor, navigation: AppNavigation,
-            reflectors: ReflectorDirectory, allstar: AllStarDirectory, vocoders: VocoderSettings,
-            dialer: Dialer, wizard: SetupWizardModel
+            reflectors: ReflectorDirectory, dmrTalkgroups: DmrTalkgroupDirectory,
+            allstar: AllStarDirectory, vocoders: VocoderSettings,
+            radioID: RadioIDSync, dialer: Dialer, wizard: SetupWizardModel
         ) {
             self.session = session
             self.serial = serial
@@ -72,8 +75,10 @@
             self.deviceMonitor = deviceMonitor
             self.navigation = navigation
             self.reflectors = reflectors
+            self.dmrTalkgroups = dmrTalkgroups
             self.allstar = allstar
             self.vocoders = vocoders
+            self.radioID = radioID
             self.dialer = dialer
             self.wizard = wizard
             self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -142,6 +147,7 @@
                 rootView: MenuPopover()
                     .environment(session)
                     .environment(reflectors)
+                    .environment(dmrTalkgroups)
                     .environment(allstar)
                     .environment(serial)
                     .environment(bluetooth)
@@ -151,6 +157,7 @@
                     .environment(deviceMonitor)
                     .environment(navigation)
                     .environment(vocoders)
+                    .environment(radioID)
                     .environment(dialer)
                     .environment(wizard)
             )

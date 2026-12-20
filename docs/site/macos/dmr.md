@@ -18,6 +18,41 @@ Choose the network in **DMR network**, then type its password into **DMR passwor
 
 The password box is always empty when you come back to it, because astar never shows a saved password. *Re-enter to change* means one is saved.
 
+## Choosing a talkgroup
+
+A *talkgroup* is a numbered room on a DMR network. Everyone who joins talkgroup 91, for example, hears the same conversation. You tell astar which room to listen to by typing its number into the **Talkgroup** field in the menu-bar window, and typing the number is always enough.
+
+Next to the field, astar may show a small list button. Click it to pick a talkgroup by name instead of looking its number up.
+
+### Where the names come from
+
+When you pick a server in the window, or open the window with a DMR server already chosen, astar asks the [hamcall-db](../about/reflector-data.md) directory for that network's list of talkgroups, then keeps a copy on your Mac. Each network has its own list and its own copy. astar looks again once the copy is a week old, the next time you pick a server on that network. Most lists come from DVRef and are shared under CC BY 4.0. The credit sits at the bottom of the list, naming whoever publishes it: DVRef for most networks, TGIF Network for TGIF.
+
+A network that publishes no list simply shows no names. The field still works.
+
+### Long lists have a search box
+
+Up to 30 talkgroups, the button opens a plain menu. With more than that, it opens a small window with a search box at the top. Type part of a name, or the first digits of a number, and the list narrows as you type. Click a row and its number goes into the **Talkgroup** field.
+
+### Recently used
+
+The top of the list shows **Recently used**: the last 10 talkgroups you connected with on that network, newest first, with names where the published list has them. They are kept on this Mac only. They are not part of an exported config. Below them, **Talkgroups** shows the network's published list. A talkgroup you used recently is not repeated there.
+
+If you have used talkgroups on a network before but it publishes no list, the button still appears, with just the recent ones.
+
+### When astar fills the field in
+
+Picking a different network can fill the **Talkgroup** field for you:
+
+- If the network publishes exactly one talkgroup, astar types that one in.
+- Otherwise, if the field is empty, astar types in the talkgroup you last used on that network.
+
+astar never overwrites a number you typed when the network publishes more than one talkgroup. Picking another server on the same network never changes the field. If the list arrives a moment after you pick, the same rules apply to it, as long as you have not typed in the field since. Once you have typed, astar leaves the number alone.
+
+### Offline
+
+With no connection, astar uses the copy saved on your Mac and shows no error. If it has never fetched a network's list, that network just shows no names until the next time you are online and pick a server.
+
 ## Test a password
 
 Once the chosen network has a saved password, a **Test** button appears under it. Click it and astar logs in to the network's server with your radio ID and password, then logs out as soon as the server has answered. It joins no talkgroup, plays no sound, and works without a dongle attached.

@@ -267,6 +267,17 @@ fn main() -> ExitCode {
     // uses. Validated at load — an unknown value, or "software" in a build
     // without the feature, already stopped the node — so this cannot fail.
     station.set_dstar_vocoder(cfg.dstar_vocoder().expect("validated at load"));
+    // `[vocoder] m17`: which Codec 2 M17 uses (astar's own by default). The
+    // loader only parsed it; "codec2" is probed here, once, when the node runs
+    // M17, and a reference that cannot be opened stops the node rather than
+    // leave M17 silent.
+    match cfg.m17_vocoder_at_start() {
+        Ok(v) => station.set_m17_vocoder(v),
+        Err(e) => {
+            eprintln!("astar-server: {e}");
+            return ExitCode::FAILURE;
+        }
+    }
 
     // Apply audio device selection from config.
     if let Some(audio) = &cfg.audio {

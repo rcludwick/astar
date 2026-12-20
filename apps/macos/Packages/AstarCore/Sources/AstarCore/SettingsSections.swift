@@ -21,6 +21,7 @@ public enum SettingsSectionID: String, CaseIterable, Hashable, Sendable {
     case echolink
     case dmr
     case nxdn
+    case radioid
     case hardware
     case vocoders
     case favorites
@@ -38,6 +39,7 @@ public enum SettingsSectionID: String, CaseIterable, Hashable, Sendable {
         case .echolink: return "EchoLink"
         case .dmr: return "DMR"
         case .nxdn: return "NXDN"
+        case .radioid: return "RadioID database"
         case .hardware: return "Hardware"
         case .vocoders: return "Vocoders"
         case .savedConfigs: return "Audio configs"
@@ -60,6 +62,7 @@ public enum SettingsSectionID: String, CaseIterable, Hashable, Sendable {
         case .echolink: return "dot.radiowaves.left.and.right"
         case .dmr: return "number.circle"
         case .nxdn: return "number.square"
+        case .radioid: return "person.text.rectangle"
         case .hardware: return "cpu"
         case .vocoders: return "memorychip"
         case .savedConfigs: return "square.stack.3d.up"

@@ -588,8 +588,11 @@ mutants-ble-ptt:
     cargo mutants -p astar-station --file ptt_arbiter.rs --output target/mutants-ptt-arbiter
 
 # The everyday Rust gate: format, lint, test, header-drift.
-# `guard-codec2-licensing.sh` and the rest of `just guards` are NOT in this
-# chain (they run as a separate pre-push step) — guard-discord-feature.sh IS,
+# The rest of `just guards` is NOT in this chain (it runs as a separate
+# pre-push step). guard-codec2-licensing.sh IS, since M17 moved to astar's own
+# Codec 2: a default build carrying astar-codec2 and no LGPL Codec 2 is what
+# keeps an App Store build's M17 working and LGPL-free, so it is checked on
+# every `just ci`. guard-discord-feature.sh IS too,
 # deliberately, so a default-features build staying tokio/songbird-free is
 # checked on every `just ci`, not just before a push. The feature's own code
 # is gated by `just discord-check` / ci.yml's `discord` job, not here.
@@ -609,7 +612,7 @@ mutants-ble-ptt:
 # The everyday Rust gate, every check at once: fmt, clippy, tests, header drift, feature checks, guards.
 [parallel]
 ci: (ci-step "fmt-check") (ci-step "clippy") (ci-step "test-ci") (ci-step "cbindgen") (ci-step "version-check") (ci-step "release-test") (ci-step "deploy-verify-test") (ci-step "public-check") (ci-step "dns-check") (ci-step "auth-check") (ci-step "http-check") (ci-step "gsm-check") (ci-step "soft-ambe-check") (ci-step "imbe-check") (ci-step "p25-check") (ci-step "picture-ffi-check") (ci-step "ci-guards")
-    @echo "✓ ci: fmt + clippy + test + cbindgen + version-check + release-test + deploy-verify-test + public-check + dns-check + auth-check + http-check + gsm-check + soft-ambe-check + imbe-check + p25-check + picture-ffi-check + discord-guard + tiny-http-guard + echolink-guard + packet-log-guard + netrec-guard + ble-ptt-guard + sstv-guard + p25-imbe-guard + binding-path-guard + vocals-guard passed"
+    @echo "✓ ci: fmt + clippy + test + cbindgen + version-check + release-test + deploy-verify-test + public-check + dns-check + auth-check + http-check + gsm-check + soft-ambe-check + imbe-check + p25-check + picture-ffi-check + codec2-licensing-guard + discord-guard + tiny-http-guard + echolink-guard + packet-log-guard + netrec-guard + ble-ptt-guard + sstv-guard + p25-imbe-guard + binding-path-guard + vocals-guard passed"
 
 # One `just ci` check, run quietly (see ci/ci-step.sh).
 [private]
@@ -618,6 +621,7 @@ ci-step recipe:
 
 # The guards `just ci` runs (a subset of `just guards`; see `ci`).
 ci-guards:
+    ./ci/guard-codec2-licensing.sh
     ./ci/guard-discord-feature.sh
     ./ci/guard-no-tiny-http.sh
     ./ci/guard-echolink.sh

@@ -67,7 +67,7 @@ public struct CallSnapshot: Equatable {
     /// Total digits of the active `sendDTMF(sequence:)` command; `0` when no
     /// sequence is playing.
     public var dtmfTotal: Int
-    /// Whether the engine can dial M17 (iax-f2b8 Task 8) — codec2 resolved,
+    /// Whether the engine can dial M17 (iax-f2b8 Task 8) — the M17 codec resolved,
     /// M17 session support compiled in. Defaults `false` so pre-existing
     /// fixtures (and `NullStation`) need no change.
     public var m17Available: Bool
