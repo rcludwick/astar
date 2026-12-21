@@ -60,13 +60,13 @@ final class NetworkTests: XCTestCase {
     }
 
     func testAllStarAdmitsExactlyTodaysSmartFieldCharacters() {
-        // Verbatim the MenuPopover filter (astar-427f): ASCII letters,
+        // Verbatim the MainPanel filter (astar-427f): ASCII letters,
         // numbers, and ".:-*#" — plus the "@" of a node@host[:port] dial,
         // which the field must not eat as it's typed. Nothing else.
         for c: Character in ["a", "Z", "5", ".", ":", "-", "*", "#", "@"] {
             XCTAssertTrue(Network.allstar.admitsDialCharacter(c), "\(c) must be admitted")
         }
-        // `é` is dropped — the pre-9b3e MenuPopover filter gates the whole
+        // `é` is dropped — the pre-9b3e MainPanel filter gates the whole
         // clause on `isASCII`, so accented/non-ASCII letters never reached
         // the node field even though `Character.isLetter` is true for them.
         // Keeping that behavior verbatim, not "fixing" it.

@@ -24,6 +24,17 @@ public protocol RemoteKeysReader: AnyObject {
     func stop()
 }
 
+/// A reader that watches for no device and opens none: what a phone, which
+/// has no HID remote keys, and the picture renderer hand the controller. It is
+/// a class because `RemoteKeysReader` is class-bound.
+public final class NoRemoteKeysReader: RemoteKeysReader {
+    public var onReport: ((UInt8) -> Void)?
+    public var onPresence: ((Bool) -> Void)?
+    public init() {}
+    public func start(namePrefix: String) {}
+    public func stop() {}
+}
+
 /// Whether astar may read HID input from other devices: macOS calls this
 /// Input Monitoring.
 public enum RemoteKeysAccess: Equatable, Sendable {

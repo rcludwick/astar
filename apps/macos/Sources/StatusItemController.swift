@@ -6,44 +6,29 @@
     import AppKit
     import SwiftUI
     import AstarCore
+    import AstarUI
 
     /// Manages astar's menu-bar status item in AppKit. A **left** click shows/hides
     /// the main window (movable / hideable / closable, hosting the SwiftUI
-    /// `MenuPopover` call UI); a **right** click shows a quick menu (status, audio /
+    /// `MainPanel` call UI); a **right** click shows a quick menu (status, audio /
     /// VOX toggles, disconnect, quit). The asterisk itself stays as a live TX/RX/
     /// connected indicator. Owns the `NSStatusItem` and the main `NSWindow`.
     @MainActor
     final class StatusItemController: NSObject, NSMenuDelegate, NSWindowDelegate {
-        private let session: CallSession
-        private let serial: SerialController
-        /// The Bluetooth PTT button. Passed through to the window's views as an
-        /// environment object; the AppDelegate owns it.
-        private let bluetooth: BluetoothPTTController
-        /// The M600's extra keys, read by its settings card.
-        private let remoteKeys: RemoteKeysController
-        private let setups: SetupController
-        private let micAnalyzer: MicAnalyzerController
-        private let deviceMonitor: AudioDeviceMonitor
+        /// Every object the window's views read. Owned by the AppDelegate,
+        /// which builds them, wires their changes into the session and keeps
+        /// them for the life of the app.
+        private let objects: AppObjects
+        private var session: CallSession { objects.session }
+        private var serial: SerialController { objects.serial }
+        private var bluetooth: BluetoothPTTController { objects.bluetooth }
+        private var setups: SetupController { objects.setups }
         /// Which pane the window shows. Shared with the main menu so ⌘, and the
         /// popover's own footer button drive the same settings pane (astar-1f7d).
-        private let navigation: AppNavigation
-        /// The cached reflector directory (astar-refl-ui) — the search sheet's
-        /// and Settings section's data. Passed through rather than built here:
-        /// the AppDelegate owns it, because the dial path subscribes to its
-        /// index at launch.
-        private let reflectors: ReflectorDirectory
-        private let dmrTalkgroups: DmrTalkgroupDirectory
-        /// The AllStar node directory, for the same search pane.
-        private let allstar: AllStarDirectory
-        /// Settings → Hardware's model (vocoder trust). Owned by the AppDelegate,
-        /// which wires its changes into the session's station.
-        private let vocoders: VocoderSettings
-        private let radioID: RadioIDSync
-        /// The dial field and its routing, shared with the window's views.
-        /// Owned by the AppDelegate, next to the session it dials through.
-        private let dialer: Dialer
-        /// The setup wizard's state, shared with the window's views.
-        private let wizard: SetupWizardModel
+        private var navigation: AppNavigation { objects.navigation }
+        private var vocoders: VocoderSettings { objects.vocoders }
+        private var dialer: Dialer { objects.dialer }
+        private var wizard: SetupWizardModel { objects.wizard }
         private let statusItem: NSStatusItem
         /// Keeps the asterisk following the call for the controller's lifetime.
         private var iconWatch: WatchToken?
@@ -57,30 +42,8 @@
         /// its own window coming to the front from any other.
         static let sstvGalleryTitle = "SSTV Pictures"
 
-        init(
-            session: CallSession, serial: SerialController, bluetooth: BluetoothPTTController,
-            remoteKeys: RemoteKeysController, setups: SetupController,
-            micAnalyzer: MicAnalyzerController,
-            deviceMonitor: AudioDeviceMonitor, navigation: AppNavigation,
-            reflectors: ReflectorDirectory, dmrTalkgroups: DmrTalkgroupDirectory,
-            allstar: AllStarDirectory, vocoders: VocoderSettings,
-            radioID: RadioIDSync, dialer: Dialer, wizard: SetupWizardModel
-        ) {
-            self.session = session
-            self.serial = serial
-            self.bluetooth = bluetooth
-            self.remoteKeys = remoteKeys
-            self.setups = setups
-            self.micAnalyzer = micAnalyzer
-            self.deviceMonitor = deviceMonitor
-            self.navigation = navigation
-            self.reflectors = reflectors
-            self.dmrTalkgroups = dmrTalkgroups
-            self.allstar = allstar
-            self.vocoders = vocoders
-            self.radioID = radioID
-            self.dialer = dialer
-            self.wizard = wizard
+        init(objects: AppObjects) {
+            self.objects = objects
             self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             super.init()
 
@@ -110,14 +73,14 @@
             // (`receive(on: RunLoop.main)`). Only the latest icon matters, so
             // a change and its undoing inside one turn rightly draw nothing.
             iconWatch = watch {
-                [weak session] in
+                [weak session = objects.session] in
                 session.map(StatusIcon.init(session:))
             } onChange: { [weak self] icon in
                 guard let icon else { return }
                 self?.updateIcon(icon.state, recording: icon.recording)
             }
 
-            // Install the serial PTT source (was done in MenuPopover.onAppear under
+            // Install the serial PTT source (was done in MainPanel.onAppear under
             // MenuBarExtra); do it once here now that we own the lifecycle.
             serial.attach(to: session)
 
@@ -144,23 +107,7 @@
         /// hides (we keep the instance); position/size persist via the autosave name.
         private func makeWindow() -> NSWindow {
             let hosting = NSHostingController(
-                rootView: MenuPopover()
-                    .environment(session)
-                    .environment(reflectors)
-                    .environment(dmrTalkgroups)
-                    .environment(allstar)
-                    .environment(serial)
-                    .environment(bluetooth)
-                    .environment(remoteKeys)
-                    .environment(setups)
-                    .environment(micAnalyzer)
-                    .environment(deviceMonitor)
-                    .environment(navigation)
-                    .environment(vocoders)
-                    .environment(radioID)
-                    .environment(dialer)
-                    .environment(wizard)
-            )
+                rootView: MainPanel().appObjects(objects))
             let w = NSWindow(contentViewController: hosting)
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             // One frosted surface from the top edge down: the content (and its

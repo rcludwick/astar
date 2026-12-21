@@ -33,7 +33,7 @@ rather than loudly, which is the recurring theme of this document.
 | 10 | Swift binding | `bindings/astar-station/Sources/AstarStation/Station.swift` | Snapshot, state struct, methods. |
 | 11 | Core model | `apps/macos/Packages/AstarCore/` | `CallSnapshot`, `StationDriving`, `Network`, `CallSession`. |
 | 12 | Dial grammar | `AstarCore/Reflector*.swift` | `ReflectorDial` kind, resolution, address fallback. |
-| 13 | Views | `apps/macos/Sources/` | Usually nothing. See §6. |
+| 13 | Views | `apps/macos/Packages/AstarUI/Sources/AstarUI/` | Usually nothing. See §6. |
 | 14 | Directory | hamcall-db | Rows with a `dial.kind` the client understands. |
 
 ---

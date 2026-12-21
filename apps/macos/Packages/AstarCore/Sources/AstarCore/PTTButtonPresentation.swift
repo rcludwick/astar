@@ -88,7 +88,7 @@ public enum PTTButtonPresentation {
     }
 
     /// What the Space key monitor does with one Space event. The monitor in
-    /// `MenuPopover` only switches on this, so the order of its rules is
+    /// `MainPanel` only switches on this, so the order of its rules is
     /// tested here rather than living untested in a view closure.
     public enum SpaceAction: Equatable, Sendable {
         /// Hand the event on untouched (typing, or nothing to do).

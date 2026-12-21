@@ -44,14 +44,27 @@ public enum PTTHardwarePickerModel {
     }
 
     /// Every choice this build offers, plus the current one if the table no
-    /// longer lists it, so the menu never shows a blank selection.
+    /// longer lists it, so the menu never shows a blank selection. With
+    /// `includeSerial` false (a phone) a serial selection is not appended.
     public static func options(
         selection: PTTHardwareChoice,
+        includeSerial: Bool = true,
         registry: HardwareProfileRegistry = HardwareProfileRegistry(),
         devices: [BLEButtonDevice] = BLEButtonDevices.all
     ) -> [PTTHardwareChoice] {
-        let all = PTTHardwareChoice.all(registry: registry, devices: devices)
-        return all.contains(selection) ? all : all + [selection]
+        let all = PTTHardwareChoice.all(
+            registry: registry, devices: devices, includeSerial: includeSerial)
+        return all.contains(selection) || !includeSerial && selection.isSerial
+            ? all : all + [selection]
+    }
+
+    /// What the row shows. A phone has no serial rows, so a config that
+    /// names a serial device reads as None there. Only the display changes;
+    /// the config keeps its serial fields.
+    public static func shownSelection(
+        _ selection: PTTHardwareChoice, includeSerial: Bool
+    ) -> PTTHardwareChoice {
+        !includeSerial && selection.isSerial ? PTTHardwareChoice.none : selection
     }
 
     /// The choice to hand to `onChoose`, or nil when the row is not editable

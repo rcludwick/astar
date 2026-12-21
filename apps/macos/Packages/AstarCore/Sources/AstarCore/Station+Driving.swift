@@ -359,7 +359,9 @@ extension CallSession {
         store: CredentialStore = KeychainCredentialStore(),
         dmrPasswords: DmrPasswordStore = KeychainDmrPasswordStore(),
         echolinkPasswords: EchoLinkCredentialStore = KeychainEchoLinkCredentialStore(),
-        audioStore: AudioSettingsStore = UserDefaultsAudioSettingsStore()
+        audioStore: AudioSettingsStore = UserDefaultsAudioSettingsStore(),
+        audioSession: CallAudioSession = NoCallAudioSession(),
+        pictureSendingCompiled: Bool = PlatformCapabilities.pictureSendingCompiled
     ) -> CallSession {
         let audio = audioStore.load()
         let credentials = store.load()
@@ -385,7 +387,8 @@ extension CallSession {
         let session = CallSession(
             station: station, hasCredentials: hasCredentials, credentials: credentials,
             dmrPasswords: dmrPasswords, echolinkPasswords: echolinkPasswords,
-            credentialStore: store)
+            credentialStore: store,
+            pictureSendingCompiled: pictureSendingCompiled, audioSession: audioSession)
         session.applyAudioSettings(audio)  // restore saved devices + gains
         return session
     }

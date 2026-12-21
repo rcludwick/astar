@@ -13,6 +13,25 @@ pre-release to the patch number, which sorts wrongly: `0.1.10beta` is newer
 than `0.1.9beta` and a string comparison says the opposite. Shipped versions
 are left as they were spelled.
 
+## 0.1.34-beta — 2026-12-20
+
+A small release that helps track down a setup wizard problem.
+
+### Changed
+
+- **The setup wizard logs how it opens your microphone.** On the Sound step,
+  the "Say something" bar once stayed still with the AllScan UCI150 picked. It
+  has not happened again, and the cause is not known yet. The wizard used to
+  hide an error from opening the microphone. It now writes the microphone's
+  name, whether macOS allows access, and any error to the Mac's own log. To
+  read it, run
+  `log show --last 30m --predicate 'subsystem == "astar" AND category == "wizard-level"'`
+  in Terminal. The log stays on your Mac, and no sound is recorded in it.
+- **The Mac app's screens moved into shared code.** They now live in a package
+  that a future iPhone app can use too. They should look and work exactly as
+  before, so if something looks different, please report it. There is no iPhone
+  or Android app to download yet.
+
 ## 0.1.33-beta — 2026-12-19
 
 M17 voice now runs on astar's own Codec 2, so M17 needs nothing extra

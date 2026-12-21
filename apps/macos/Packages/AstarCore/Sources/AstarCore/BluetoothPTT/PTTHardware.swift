@@ -32,6 +32,11 @@ public enum PTTHardwareChoice: Hashable, Identifiable, Sendable {
         }
     }
 
+    /// True for the two choices that open a serial port.
+    var isSerial: Bool {
+        self == .uci150 || self == .customSerial
+    }
+
     /// The picker label. A Bluetooth choice shows the device table's display
     /// name. For a model this build doesn't know, it shows the stored id
     /// instead of an empty row.
@@ -50,12 +55,17 @@ public enum PTTHardwareChoice: Hashable, Identifiable, Sendable {
     /// The three wired choices are fixed cases, filtered by the registry ids;
     /// a new serial preset needs a new case here. A new button model needs
     /// only a new device-table row.
+    ///
+    /// With `includeSerial` false (a phone), the two serial choices are left
+    /// out: None, then the Bluetooth buttons.
     public static func all(
         registry: HardwareProfileRegistry = HardwareProfileRegistry(),
-        devices: [BLEButtonDevice] = BLEButtonDevices.all
+        devices: [BLEButtonDevice] = BLEButtonDevices.all,
+        includeSerial: Bool = true
     ) -> [PTTHardwareChoice] {
         let profileIDs = Set(registry.builtins.map(\.id))
-        let wired: [PTTHardwareChoice] = [.none, .uci150, .customSerial]
+        let wired: [PTTHardwareChoice] =
+            includeSerial ? [.none, .uci150, .customSerial] : [.none]
         return wired.filter { profileIDs.contains($0.id) }
             + devices.map { PTTHardwareChoice.bluetooth(deviceID: $0.id) }
     }
@@ -73,15 +83,18 @@ public enum PTTHardwarePlan: Equatable, Sendable {
 
     /// The spec comes first: a non-nil `bluetoothPTT` wins over any serial
     /// profile, so a hand-edited config holding both never opens serial.
-    /// Without a spec this is exactly the old `applyHardware` rule.
+    /// Without a spec this is exactly the old `applyHardware` rule, except
+    /// that with `includeSerial` false (a phone) a plan that would open
+    /// serial is `.noHardware`. The setup itself is not changed.
     public static func plan(
-        for setup: Setup, registry: HardwareProfileRegistry = HardwareProfileRegistry()
+        for setup: Setup, registry: HardwareProfileRegistry = HardwareProfileRegistry(),
+        includeSerial: Bool = true
     ) -> PTTHardwarePlan {
         if let spec = setup.bluetoothPTT {
             return .bluetooth(spec)
         }
         let profile = registry.resolve(id: setup.hardwareProfileID)
-        guard profile.usesSerial else { return .noHardware }
+        guard includeSerial, profile.usesSerial else { return .noHardware }
         return .serial(setup.serial ?? profile.serial ?? .uci150)
     }
 }

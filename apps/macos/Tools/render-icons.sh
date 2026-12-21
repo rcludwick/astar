@@ -61,7 +61,7 @@ cat > "$RAINBOWSET/Contents.json" <<'JSON'
 }
 JSON
 
-# --- in-app brand asterisk (34pt header logo in MenuPopover, astar-a056):
+# --- in-app brand asterisk (34pt header logo in MainPanel, astar-a056):
 #     the bare rainbow mark, 34/68 px so it stays crisp at @1x/@2x. ---
 BRANDSET="$HERE/Resources/Assets.xcassets/BrandAsterisk.imageset"
 mkdir -p "$BRANDSET"

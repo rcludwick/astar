@@ -226,4 +226,4 @@ but a real caller-id (the user's node/callsign) would be more correct; and the
 - astar-lib plan: `docs/superpowers/plans/2026-06-20-iax-0c79-serial-client.md`
 - AstarSerial README: `astar-lib/bindings/swift-serial/README.md`
 - VOX/`tx_db` note: `astar-lib/docs/superpowers/notes/2026-06-20-tx-db-while-unkeyed.md`
-- astar hooks: `CallSession.swift:60` (poll), `:91` (setPTT); `MenuPopover.swift:174-175` (meters).
+- astar hooks: `CallSession.swift:60` (poll), `:91` (setPTT); `MainPanel.swift:174-175` (meters).

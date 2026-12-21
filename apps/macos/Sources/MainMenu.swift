@@ -5,6 +5,7 @@
 #if os(macOS)
     import AppKit
     import AstarCore
+    import AstarUI
 
     /// Builds astar's main menu bar (astar-1f7d).
     ///

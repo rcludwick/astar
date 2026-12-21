@@ -1199,7 +1199,7 @@ final class CallSessionTests: XCTestCase {
         XCTAssertNil(
             session.activeCallNetwork, "a failed dial must never report .m17 as active")
         // astar-dialrace: the "drop the intent" cleanup moved from
-        // MenuPopover into CallSession's (generation-gated) failure path, so
+        // MainPanel into CallSession's (generation-gated) failure path, so
         // it's now directly observable here too.
         XCTAssertNil(session.dialedNode, "a failed dial must drop the attempted node")
     }
@@ -1234,7 +1234,7 @@ final class CallSessionTests: XCTestCase {
     // MARK: - Dial race: disconnect/redial vs. an in-flight connect (astar-dialrace)
     //
     // Reproduces the mid-Connecting hang-up wedge from
-    // `.superpowers/sdd/dial-wedge-report.md`: `dispatchConnect` (MenuPopover)
+    // `.superpowers/sdd/dial-wedge-report.md`: `dispatchConnect` (MainPanel)
     // runs the blocking connect on a background queue while Hang Up calls
     // `disconnect()` synchronously on the main thread. `FakeStation.connectGate`
     // parks the engine call mid-flight so these tests can deterministically
@@ -1286,7 +1286,7 @@ final class CallSessionTests: XCTestCase {
             session.dialedNode, "55553", "precondition: the dial is showing as in-flight")
 
         // The user's Hang Up — synchronous, on the main thread, exactly like
-        // `MenuPopover.disconnect()`.
+        // `MainPanel.disconnect()`.
         try session.disconnect()
 
         gate.signal()  // let the now-superseded dial's blocked engine call finish
@@ -1980,7 +1980,7 @@ final class CallSessionTests: XCTestCase {
         XCTAssertNil(
             session.activeCallNetwork,
             "a failed dial out of M17 must not leave activeCallNetwork stuck at .m17")
-        // astar-dialrace: moved from MenuPopover into CallSession's
+        // astar-dialrace: moved from MainPanel into CallSession's
         // (generation-gated) failure path.
         XCTAssertNil(session.dialedNode, "a failed dial must drop the attempted node")
     }
@@ -2169,7 +2169,7 @@ final class CallSessionTests: XCTestCase {
 
     func testAddFavoriteDefaultsToAllStarNetwork() throws {
         // The default parameter preserves today's AllStar-only call sites
-        // (MenuPopover, FavoritesSettingsView) verbatim.
+        // (MainPanel, FavoritesSettingsView) verbatim.
         let directory = MemoryNodeDirectoryStore()
         let session = CallSession(station: FakeStation(), directoryStore: directory)
 

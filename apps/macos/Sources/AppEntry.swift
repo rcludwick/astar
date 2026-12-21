@@ -7,6 +7,9 @@ import SwiftUI
 #if os(macOS)
     import AppKit
 #endif
+#if os(iOS)
+    import UIKit
+#endif
 
 /// Where astar starts. Normally that is straight into `AstarApp`.
 ///
@@ -23,6 +26,10 @@ import SwiftUI
 /// menu bar. The pictures are drawn in windows that are never ordered in, so
 /// nothing appears on screen (see `ShotRenderer`). `Tools/shots.sh` is what
 /// runs them.
+///
+/// On the iPhone, `--render-shots <dir>` draws every phone picture in the
+/// simulator and exits the same way (see `PhoneShotRenderer`).
+/// `Tools/phone-shots.sh` is what runs it.
 @main
 enum AppEntry {
     static func main() {
@@ -42,6 +49,20 @@ enum AppEntry {
                 let directory = URL(fileURLWithPath: arguments[flag + 1], isDirectory: true)
                 let ok = MainActor.assumeIsolated { ShotRenderer.renderAll(to: directory) }
                 exit(ok ? 0 : 1)
+            }
+        #endif
+        #if os(iOS)
+            let arguments = CommandLine.arguments
+            if let flag = arguments.firstIndex(of: "--render-shots") {
+                guard flag + 1 < arguments.count else {
+                    print("usage: astar --render-shots <directory>")
+                    exit(1)
+                }
+                PhoneShotAppDelegate.directory = URL(
+                    fileURLWithPath: arguments[flag + 1], isDirectory: true)
+                _ = UIApplicationMain(
+                    CommandLine.argc, CommandLine.unsafeArgv, nil,
+                    NSStringFromClass(PhoneShotAppDelegate.self))
             }
         #endif
         AstarApp.main()

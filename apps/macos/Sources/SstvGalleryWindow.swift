@@ -5,6 +5,7 @@
 #if os(macOS)
     import AppKit
     import AstarCore
+    import AstarUI
     import SwiftUI
 
     /// The SSTV Pictures window's root: reads the SSTV folder's index and
@@ -48,18 +49,6 @@
                     items = loaded
                 }
             }
-        }
-    }
-
-    extension SstvPanelContent {
-        /// The panel's view of the session's picture.
-        init(_ live: SstvLive) {
-            self.init(
-                image: live.image, mode: live.mode, talker: live.talker, time: live.startedAt,
-                lines: live.lines, height: live.height, width: live.width,
-                expectedSecs: live.expectedSecs,
-                elapsedSecs: live.elapsedSecs, finished: live.finished, lost: live.lost,
-                partial: live.partial)
         }
     }
 #endif

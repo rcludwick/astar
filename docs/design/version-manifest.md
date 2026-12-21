@@ -330,7 +330,7 @@ settled requirement, not open question.
 
 ### Where the notification goes
 
-**The popover's bottom bar** — `MenuPopover.swift`, `private var footer`. It
+**The popover's bottom bar** — `MainPanel+Footer.swift`, `private var footer`. It
 holds, in order: the Settings gear (leading), `Text(Self.appVersion)` showing
 the *running* build's `CFBundleShortVersionString`, a `Spacer`, and "Quit astar"
 (trailing).
@@ -352,7 +352,7 @@ says "there is something newer" and gives you nowhere to go is a nag.
 
 ### The Settings toggle
 
-A checkbox in the Settings pane's `List` (`devicesPane` in `MenuPopover.swift`),
+A checkbox in the Settings pane's `List` (`devicesPane` in `MainPanel+Panes.swift`),
 in its own small section near the bottom — beside `ConfigTransferView`, with the
 application-level housekeeping, not among the audio and radio equipment.
 

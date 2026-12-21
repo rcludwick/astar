@@ -5,6 +5,7 @@
 #if os(macOS)
     import AppKit
     import AstarCore
+    import AstarUI
     import SwiftUI
 
     /// Draws every `ShotCatalog` state to a PNG, offscreen.
@@ -49,7 +50,7 @@
                 return false
             }
             var ok = true
-            let states = ShotCatalog.all
+            let states = ShotCatalog.mac
             for state in states {
                 let env = ShotEnvironment()
                 guard case (let host, let settled)? = show(state, in: env) else {
@@ -264,7 +265,6 @@
         static func selfTest() -> Bool {
             let env = ShotEnvironment()
             defer { env.tearDown() }
-            let central = env.bluetoothCentralFactory()
             var drewHidden = false
             if let first = ShotCatalog.all.first, case (let host, _)? = show(first, in: env) {
                 _ = png(of: host)
@@ -272,15 +272,10 @@
                 drewHidden = window != nil && window?.isVisible == false && release(host)
             }
             let checks: [(String, Bool)] = [
-                ("session station is a ShotStation", env.session.isDriving(ShotStation.self)),
-                ("Bluetooth central is the no-op one", central is ShotBLECentral),
-                ("Bluetooth controller has built no central", !env.bluetooth.hasCentral),
-                ("serial controller holds no open port", env.serial.openPortCount == 0),
-                ("serial controller was built with no opener", !env.serial.canOpen),
                 (
                     "preferences suite is astar.shots.*",
                     ProcessStorage.defaultsSuiteName?.hasPrefix("astar.shots.") == true
-                        && env.suiteName.hasPrefix("astar.shots.")
+                        && env.suiteIsShots
                 ),
                 ("Keychain backend is the in-memory one", ProcessStorage.keychainIsInMemory),
                 (
@@ -293,7 +288,7 @@
                 ),
             ]
             var ok = true
-            for (name, passed) in checks + pictureSheetKeyChecks() {
+            for (name, passed) in env.inertnessChecks() + checks + pictureSheetKeyChecks() {
                 print("self-test: \(passed ? "ok" : "FAILED"): \(name)")
                 if !passed { ok = false }
             }
@@ -310,7 +305,7 @@
             defer { env.tearDown() }
             guard
                 let state = ShotCatalog.all.first(where: { $0.name == "sstv-sheet-ready-light" }),
-                case (let host, _)? = show(state, in: env), let sheet = env.pictureSheet
+                case (let host, _)? = show(state, in: env), env.pictureSheetCanSend != nil
             else { return [("the Send Picture sheet could be drawn", false)] }
             defer { release(host) }
 
@@ -326,13 +321,13 @@
                 turn(host, for: 0.1)
                 return used
             }
-            let ready = sheet.canSend
+            let ready = env.pictureSheetCanSend == true
             let returnUsed = press("\r", 36)
-            let stillReady = sheet.canSend && env.session.sstvOutgoing == nil
+            let stillReady = env.pictureSheetCanSend == true && env.session.sstvOutgoing == nil
             let escapeUsed = press("\u{1b}", 53)
             return [
                 ("Return does not press Send Picture’s Send", ready && !returnUsed && stillReady),
-                ("Escape cancels Send Picture", escapeUsed && !sheet.canSend),
+                ("Escape cancels Send Picture", escapeUsed && env.pictureSheetCanSend != true),
             ]
         }
     }

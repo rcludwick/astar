@@ -974,7 +974,7 @@ public final class CallSession {
 
     // MARK: - Dial generation + single-flight (astar-dialrace)
     //
-    // Fixes the mid-Connecting hang-up wedge: `dispatchConnect` (MenuPopover)
+    // Fixes the mid-Connecting hang-up wedge: `dispatchConnect` (MainPanel)
     // runs the blocking `connect`/`connectM17` engine call on a background
     // queue with no cancellation, while Hang Up calls `disconnect()`
     // synchronously on the main thread. A disconnect landing before the
@@ -1524,6 +1524,17 @@ public final class CallSession {
     /// tests.
     @ObservationIgnored var rxMutedForHalfDuplex = false
 
+    /// What the platform needs before the engine opens audio, and gives back
+    /// when the call ends. The Mac's is a no-op; the iPhone's sets up
+    /// `AVAudioSession`.
+    public let audioSession: CallAudioSession
+    /// Whether `audioSession.begin()` has run for a call that has not been
+    /// given back yet. The lock matters: dials run on a worker thread while
+    /// the poll and the hang-up run on the main one, and `end()` must run once.
+    @ObservationIgnored private let audioLock = NSLock()
+    @ObservationIgnored private var callAudioActive = false
+    @ObservationIgnored private var loggedRoundTrip = false
+
     public init(
         station: StationDriving, hasCredentials: Bool = false,
         audioStore: AudioSettingsStore = UserDefaultsAudioSettingsStore(),
@@ -1539,10 +1550,12 @@ public final class CallSession {
         ) = { CallSession.makeStation(credentials: $0, audio: $1) },
         recordingStore: RecordingSettingsStore = UserDefaultsRecordingSettingsStore(),
         sstvStore: SstvSettingsStore? = nil,
-        pictureSendingCompiled: Bool = Station.pictureSendingCompiled,
+        pictureSendingCompiled: Bool = PlatformCapabilities.pictureSendingCompiled,
+        audioSession: CallAudioSession = NoCallAudioSession(),
         now: @escaping () -> Date = Date.init
     ) {
         self.station = station
+        self.audioSession = audioSession
         self.recordingStore = recordingStore
         self.recordingSettings = recordingStore.load()
         let sstvStore = sstvStore ?? UserDefaultsSstvSettingsStore(userDefaults)
@@ -1929,8 +1942,18 @@ public final class CallSession {
                 keyedSince = nil
             }
             if remotePTT != snap.remotePTT { remotePTT = snap.remotePTT }
+            // The first round-trip reading of an answered call, once, for the log.
+            if snap.status != .answered {
+                loggedRoundTrip = false
+            } else if !loggedRoundTrip, let rtt = snap.rttMS {
+                loggedRoundTrip = true
+                NSLog("[astar] call answered rtt=%ldms", rtt)
+            }
             if negotiatedFormat != snap.negotiatedFormat {
                 negotiatedFormat = snap.negotiatedFormat
+                if let format = snap.negotiatedFormat {
+                    NSLog("[astar] call codec=%@", String(describing: format))
+                }
             }
             if denoiseSummary != snap.denoiseSummary {
                 denoiseSummary = snap.denoiseSummary
@@ -2133,6 +2156,18 @@ public final class CallSession {
             if snap.status == .answered, lastPolledStatus != .answered {
                 try? station.setSpectrumDecay(dbPerSecond: spectrumDecayDbPerSec)
             }
+            // A call that ended without a hang-up (the node dropped us) gives
+            // the platform's audio back; a no-op when `disconnect()` already did.
+            // A dial can go idle→hangup between two polls, so a hang-up ends
+            // the audio whatever the previous poll saw (`endCallAudio()` is
+            // once-only). Idle alone may just be a dial the engine has not
+            // yet reported, so it ends the audio only after a live call.
+            if snap.status == .hangup
+                || (snap.status == .idle
+                    && (lastPolledStatus == .answered || lastPolledStatus == .dialing))
+            {
+                endCallAudio()
+            }
             // M17 TX-override teardown on the poll path (astar-5d8e): a call
             // that ends without the user calling `disconnect()` — the remote
             // end/node drops us — never reaches that method, so this edge is
@@ -2317,6 +2352,9 @@ public final class CallSession {
         /// A DMR password test holds the dial slot, so neither a dial nor
         /// another test can start until it returns, within seconds.
         case testInProgress
+        /// The platform could not ready its audio for a call (the iPhone's
+        /// `AVAudioSession`), so nothing was dialled.
+        case audioSessionFailed
         /// A call is up, so a DMR password cannot be tested: the test would
         /// log in beside it, and many networks allow one login per radio ID.
         case callInProgress
@@ -2412,6 +2450,8 @@ public final class CallSession {
             switch self {
             case .needsAccount:
                 return "Add your AllStarLink account in Settings to connect."
+            case .audioSessionFailed:
+                return "Couldn't start the iPhone's audio."
             case .unsupportedNetwork:
                 return "astar's engine doesn't support Hamlink yet."
             case .badM17Target:
@@ -2524,6 +2564,10 @@ public final class CallSession {
     /// verbatim; `.hamlink` is defensive-only until the engine gains reflector
     /// support (iax-b3d7) — the UI never offers it while unavailable.
     public func connect(node: String, network: Network) throws {
+        try withCallAudio { try dial(node: node, network: network) }
+    }
+
+    private func dial(node: String, network: Network) throws {
         switch network {
         case .allstar:
             // `publishNetwork: true` makes `connectAllStar` stamp
@@ -3346,6 +3390,10 @@ public final class CallSession {
     /// registrar-resolved dial. Same account requirement and blocking-worker
     /// contract as `connect(node:)`.
     public func connect(node: String, address: String?) throws {
+        try withCallAudio { try dialAllStar(node: node, address: address) }
+    }
+
+    private func dialAllStar(node: String, address: String?) throws {
         // `publishNetwork: false` preserves this entry point's existing
         // semantics (astar-c7a1 point 6): the Advanced-options manual-address
         // path — and `connect(node:)` below, which also lands here — has
@@ -3438,7 +3486,7 @@ public final class CallSession {
             // `activeCallNetwork` stuck at `.m17` — the standard TX chain was
             // already restored above, so the network context has to agree —
             // and the attempted node is dropped from `dialedNode` the same
-            // way MenuPopover used to (moved here so the drop is
+            // way MainPanel used to (moved here so the drop is
             // generation-gated too; see astar-0217/dialrace).
             releaseDial(
                 generation: generation,
@@ -3467,6 +3515,40 @@ public final class CallSession {
             onStale: {
                 try? station.disconnect()
             })
+    }
+
+    /// Run a dial with the platform's audio ready first. The first connect is
+    /// where the microphone is asked for; `begin()` runs before the station is
+    /// touched, and a dial that fails gives the audio back.
+    private func withCallAudio(_ dial: () throws -> Void) throws {
+        if !audioSession.hasMicPermission {
+            let answered = DispatchSemaphore(value: 0)
+            audioSession.requestMicPermission { _ in answered.signal() }
+            // A dial runs on a worker thread and can wait for the answer. On
+            // the main thread, waiting would block the very prompt.
+            if !Thread.isMainThread { answered.wait() }
+        }
+        guard audioSession.begin() else {
+            throw ConnectError.audioSessionFailed
+        }
+        audioLock.lock()
+        callAudioActive = true
+        audioLock.unlock()
+        do {
+            try dial()
+        } catch {
+            endCallAudio()
+            throw error
+        }
+    }
+
+    /// Give the platform's audio back, once per call.
+    private func endCallAudio() {
+        audioLock.lock()
+        let wasActive = callAudioActive
+        callAudioActive = false
+        audioLock.unlock()
+        if wasActive { audioSession.end() }
     }
 
     /// Set the in-flight flag. Hops to the main thread because `isConnecting` is
@@ -3658,6 +3740,9 @@ public final class CallSession {
             // mid-dial regardless of whether one is in flight; only the
             // dial that claimed it ever releases it.
             bumpDialGeneration()
+            // The platform's audio goes back with the call, even when the
+            // hang-up below throws.
+            defer { endCallAudio() }
             // A picture ends with its call, the engine's half of it or not.
             stopPicture(as: .callEnded)
             // A hangup finishes the file, and nothing resumes one after it.
@@ -4661,7 +4746,7 @@ public final class CallSession {
     /// `dialedNode` holds, which for a reflector call is the raw dial string
     /// rather than an AllStar node number. The name is looked up on the
     /// call's own network, so an EchoLink call never borrows an AllStar
-    /// favorite's label. Shared by the status card (`MenuPopover`) and the
+    /// favorite's label. Shared by the status card (`MainPanel`) and the
     /// accessibility announcer's "Connected to …" text (astar-b167) so the
     /// two can never format the same call differently.
     public func connectedTargetLabel(for node: String) -> String {

@@ -339,6 +339,8 @@ macos:swift-lint:
       apps/macos/Sources
       apps/macos/Packages/AstarCore/Sources
       apps/macos/Packages/AstarCore/Tests
+      apps/macos/Packages/AstarUI/Sources
+      apps/macos/Packages/AstarUI/Tests
 
 # The Swift packages link staticlibs wrapped as xcframeworks, and those are
 # gitignored build products — so a fresh checkout MUST build them before any

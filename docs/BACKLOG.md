@@ -2917,7 +2917,7 @@ and the reasoning behind each field: `docs/design/version-manifest.md`.
 This ticket is the client that reads it — the macOS app first, then the Iced
 client and `astar-server`.
 
-**The indicator lives in the popover's bottom bar** — `MenuPopover.swift`,
+**The indicator lives in the popover's bottom bar** — `MainPanel+Footer.swift`,
 `private var footer`, beside the `Text(Self.appVersion)` that already shows the
 running build's `CFBundleShortVersionString`. The footer already answers "what
 am I running"; "and there is a newer one" is the same question's other half, in

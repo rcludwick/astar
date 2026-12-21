@@ -12,7 +12,7 @@
 #      dev-dependencies, for the tests);
 #   2. the node daemon never links it: astar-server has no Bluetooth adapter
 #      and no button, and must not grow a wireless keying source by accident;
-#   3. only apps/macos/Sources/CoreBluetoothCentral.swift constructs a
+#   3. only apps/macos/Packages/AstarUI/Sources/AstarUI/CoreBluetoothCentral.swift constructs a
 #      CBCentralManager, so the macOS Bluetooth prompt and every connection
 #      come from one reviewed file, and AstarCore never imports CoreBluetooth
 #      (it stays testable with a fake central);
@@ -65,10 +65,10 @@ elif grep -qE '^astar-ble-ptt v' <<<"$server"; then
 fi
 
 echo "==> CoreBluetooth stays in CoreBluetoothCentral.swift"
-managers=$(git grep --untracked -l -F 'CBCentralManager(' -- apps/macos/Sources \
-  | grep -vxF 'apps/macos/Sources/CoreBluetoothCentral.swift' || true)
+managers=$(git grep --untracked -l -F 'CBCentralManager(' -- apps/macos/Sources apps/macos/Packages/AstarUI/Sources \
+  | grep -vxF 'apps/macos/Packages/AstarUI/Sources/AstarUI/CoreBluetoothCentral.swift' || true)
 if [ -n "$managers" ]; then
-  echo "FAIL: CBCentralManager( outside apps/macos/Sources/CoreBluetoothCentral.swift:"
+  echo "FAIL: CBCentralManager( outside apps/macos/Packages/AstarUI/Sources/AstarUI/CoreBluetoothCentral.swift:"
   echo "$managers"
   fail=1
 fi

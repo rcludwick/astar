@@ -5,7 +5,7 @@
 #if canImport(AppKit)
     import AppKit
 
-    /// astar-e814: guards the spacebar hold-to-talk monitor in `MenuPopover`
+    /// astar-e814: guards the spacebar hold-to-talk monitor in `MainPanel`
     /// against keying the transmitter while the user is typing into a text
     /// field (DTMF compose, M17 callsign prompt, favorite-label editor,
     /// credentials form, ...). SwiftUI `TextField`s edit through the window's

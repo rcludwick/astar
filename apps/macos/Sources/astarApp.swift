@@ -4,6 +4,7 @@
 
 import AstarCore
 import AstarStation
+import AstarUI
 import Combine
 import SwiftUI
 import os
@@ -29,7 +30,7 @@ struct AstarApp: App {
     #if os(macOS)
         @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     #else
-        @State private var session = CallSession.live()
+        @State private var objects = AppObjects.phone()
     #endif
 
     var body: some Scene {
@@ -58,7 +59,10 @@ struct AstarApp: App {
                 }
         #else
             WindowGroup {
-                ContentView().environment(session)
+                MainPanel()
+                    .appObjects(objects)
+                    // The baseline poll, started the way the Mac's launch does.
+                    .onAppear { objects.session.start() }
             }
         #endif
     }
@@ -129,7 +133,7 @@ struct AstarApp: App {
         // config's PTT hardware is the button and a unit is confirmed on this
         // Mac, or the user picks the button in the PTT picker. The factory is
         // the only route to CoreBluetooth in the app.
-        let bluetooth = BluetoothPTTController(centralFactory: { CoreBluetoothCentral() })
+        let bluetooth = BluetoothPTTController(centralFactory: { makeCoreBluetoothCentral() })
         /// System sleep/wake observers for `bluetooth`. Retained here; the
         /// subscriptions are what does the work.
         private var powerSubscriptions = Set<AnyCancellable>()
@@ -230,11 +234,12 @@ struct AstarApp: App {
             observeRemoteKeys()
             setups.attach(session: session, serial: serial, bluetooth: bluetooth)
             statusController = StatusItemController(
-                session: session, serial: serial, bluetooth: bluetooth,
-                remoteKeys: makeRemoteKeys(), setups: setups, micAnalyzer: micAnalyzer,
-                deviceMonitor: deviceMonitor, navigation: navigation,
-                reflectors: reflectors, dmrTalkgroups: dmrTalkgroups, allstar: allstar,
-                vocoders: vocoders, radioID: radioID, dialer: dialer, wizard: wizard)
+                objects: AppObjects(
+                    session: session, reflectors: reflectors, dmrTalkgroups: dmrTalkgroups,
+                    allstar: allstar, bluetooth: bluetooth, remoteKeys: makeRemoteKeys(),
+                    dialer: dialer, setups: setups, micAnalyzer: micAnalyzer,
+                    deviceMonitor: deviceMonitor, navigation: navigation, vocoders: vocoders,
+                    radioID: radioID, wizard: wizard, serial: serial))
             // Replace SwiftUI's placeholder menu (whose Settings… item opened the
             // empty `Settings { EmptyView() }` scene) with a real one — astar-1f7d.
             MainMenu.install(target: self)
@@ -246,7 +251,7 @@ struct AstarApp: App {
             // Baseline poll for the whole app lifetime, so the menu-bar tint, serial
             // PTT, and right-click status stay live even when the popover is closed.
             // The popover pauses this only while Settings is open (to avoid the device
-            // pickers re-rendering at 20 Hz) — see MenuPopover.
+            // pickers re-rendering at 20 Hz) — see MainPanel.
             session.start()
             // EchoLink logs in at launch only when the operator logged in by
             // hand once with "Log in automatically" ticked, which also saved

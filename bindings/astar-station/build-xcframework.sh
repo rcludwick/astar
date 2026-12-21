@@ -27,6 +27,8 @@
 # Usage:
 #   bindings/astar-station/build-xcframework.sh            # debug
 #   PROFILE=release bindings/astar-station/build-xcframework.sh
+#   bindings/astar-station/build-xcframework.sh --check-ios-features <list>
+#                                    # validate an iPhone feature list, build nothing
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,6 +37,44 @@ PROFILE="${PROFILE:-debug}"
 OUT_XCFRAMEWORK="$HERE/astar.xcframework"
 HEADER="$REPO/crates/astar-sys/include/astar.h"
 LIB_NAME="libastar_sys.a"
+
+# The iPhone slices' astar-sys features (see build_slice for why they differ
+# from the Mac's). ASTAR_SYS_FEATURES_IOS replaces the list, but only with
+# plain names from astar-sys's own [features] table: no `crate/feature` form,
+# so a transmit-capable or server-only feature of another crate (astar-station's
+# picture sending, astar-server's MP3 stream) can never be switched on here.
+IOS_FEATURES="${ASTAR_SYS_FEATURES_IOS:-m17,echolink,sstv,p25}"
+
+# ASTAR_P25_SOFT_IMBE=0 leaves P25, and with it the GPL IMBE vocoder, out of
+# the phone slices as well (CLAUDE.md): drop `p25` from the list.
+drop_p25_if_off() {
+  if [ "${ASTAR_P25_SOFT_IMBE:-1}" = "0" ]; then
+    printf '%s' "$1" | tr ',' '\n' | grep -vx p25 | paste -sd, - || true
+  else
+    printf '%s' "$1"
+  fi
+}
+
+validate_ios_features() {
+  local list="$1" allowed f
+  allowed="$(sed -n '/^\[features\]/,/^\[/p' "$REPO/crates/astar-sys/Cargo.toml" |
+    sed -n 's/^\([a-z0-9-]*\)[[:space:]]*=.*/\1/p' | grep -vx default)"
+  for f in $(printf '%s' "$list" | tr ',' ' '); do
+    if ! grep -qx -- "$f" <<<"$allowed"; then
+      echo "error: ASTAR_SYS_FEATURES_IOS names '$f', which is not one of astar-sys's own" >&2
+      echo "       features ($(printf '%s' "$allowed" | tr '\n' ' ' | sed 's/ $//'))." >&2
+      return 1
+    fi
+  done
+}
+
+if [ "${1:-}" = "--check-ios-features" ]; then
+  validate_ios_features "${2:-}" || exit 1
+  drop_p25_if_off "${2:-}"; echo   # the list the phone slices would get
+  exit 0
+fi
+validate_ios_features "$IOS_FEATURES"
+IOS_FEATURES="$(drop_p25_if_off "$IOS_FEATURES")"
 
 # Honor the rustup-shim workaround from MEMORY.md: prepend the real toolchain bin.
 TOOLCHAIN_BIN="/Users/rob/.rustup/toolchains/stable-aarch64-apple-darwin/bin"
@@ -99,6 +139,24 @@ build_slice() {
   if [ "${ASTAR_CODEC2:-static}" = "static" ]; then
     codec_features=(--features codec2-static)
   fi
+  # The iPhone slices (device and simulator) leave out what cannot link on iOS.
+  # dstar, ysf, nxdn and dmr each pull astar-codec's `ambe-hw`, the ThumbDV
+  # dongle driver, and with it the `serialport` crate, whose port enumeration
+  # calls IOKit. iOS has no IOKit, so the app fails to link on
+  # `_IOIteratorNext` and nine more IOKit symbols. dstar-soft-ambe goes too: it
+  # turns on `ambe-hw` and reaches no network without `dstar`. So a phone slice
+  # takes IOS_FEATURES (above) in place of astar-sys's defaults, and the two
+  # switches below for D-Star's software vocoder and P25 do not apply to it
+  # (P25 is a name in IOS_FEATURES). Codec 2 and picture sending keep their
+  # own switches. The slices record the list in ios-engine-features.txt.
+  local phone=0
+  if [ "$target" != "$HOST_TARGET" ] && [ "$target" != "x86_64-apple-darwin" ]; then
+    phone=1
+    codec_features=(--no-default-features --features "$IOS_FEATURES")
+    if [ "${ASTAR_CODEC2:-static}" = "static" ]; then
+      codec_features+=(--features codec2-static)
+    fi
+  fi
   # The software D-Star vocoder (astar-dstar-perens; Bruce Perens' AMBE
   # 3600x2400, LGPL-3.0-or-later, LICENSE-EXCEPTIONS.md section 9). Built in by
   # default — Rob, 2026-11-01: every shipped app carries it, and the operator
@@ -108,7 +166,7 @@ build_slice() {
   # code statically, which the notices and written offer in
   # LICENSE-EXCEPTIONS.md cover. ASTAR_DSTAR_SOFT_AMBE=0 builds without it;
   # Settings → Vocoders then shows Software greyed out.
-  if [ "${ASTAR_DSTAR_SOFT_AMBE:-1}" = "1" ]; then
+  if [ "$phone" = 0 ] && [ "${ASTAR_DSTAR_SOFT_AMBE:-1}" = "1" ]; then
     codec_features+=(--features dstar-soft-ambe)
   fi
   # P25 Phase 1 receive with the software IMBE vocoder (vendor/imbe-vocoder,
@@ -117,7 +175,7 @@ build_slice() {
   # app then lists P25 rows without offering to dial them. Rob decided on
   # 2026-11-21 to ship it in the iPhone App Store build too, accepting the
   # risk recorded in LICENSE-EXCEPTIONS.md section 15.
-  if [ "${ASTAR_P25_SOFT_IMBE:-1}" = "1" ]; then
+  if [ "$phone" = 0 ] && [ "${ASTAR_P25_SOFT_IMBE:-1}" = "1" ]; then
     codec_features+=(--features p25)
   fi
   # Sending SSTV pictures (astar-station's `sstv-tx`), which keys a
@@ -218,6 +276,11 @@ xcodebuild -create-xcframework "${LIB_ARGS[@]}" -output "$OUT_XCFRAMEWORK"
 # The build stamp: 1 for an ASTAR_VOCALS=1 build, 0 for the plain one. Beside
 # (not inside) the xcframework, which is deleted and recreated above.
 if [ "${ASTAR_VOCALS:-0}" = "1" ]; then echo 1 >"$HERE/VOCALS_BUILD"; else echo 0 >"$HERE/VOCALS_BUILD"; fi
+
+# Record what the iPhone slices were built with, beside them.
+ios_stamp="$IOS_FEATURES"
+if [ "${ASTAR_CODEC2:-static}" = "static" ]; then ios_stamp="$ios_stamp,codec2-static"; fi
+printf '%s\n' "$ios_stamp" >"$OUT_XCFRAMEWORK/ios-engine-features.txt"
 
 echo "built: $OUT_XCFRAMEWORK (VOCALS_BUILD=$(cat "$HERE/VOCALS_BUILD"))"
 echo

@@ -54,7 +54,9 @@ crates/          astar-lib — the engine (protocol, codecs, audio, PTT, station
                  SOURCE.md).
 bindings/        The engine's own bindings: astar-station (AstarStation),
                  swift-serial (AstarSerial), python.
-apps/macos/      The SwiftUI app (macOS menu-bar; iOS targeted).
+apps/macos/      The SwiftUI app. The Mac shell is in Sources/; the shared views
+                 (macOS and iOS) are in Packages/AstarUI; behaviour is in
+                 Packages/AstarCore.
 apps/gui/        The Iced client for Windows/Linux (crate astar-gui).
 vendor/          ambe-thumbdv — the ThumbDV vocoder driver, MIT/Apache island;
                  codec2 — the Codec 2 reference for M17, a user's alternative to
@@ -91,7 +93,12 @@ just xcframework # builds BOTH Swift xcframeworks — always both; a stale cache
 just app         # build the macOS app        just run   # build + launch (ad-hoc)
 just run-signed  # build + launch with the Developer ID, so the Keychain stops asking
                  # (Rob's Mac: use this one; plain `just run` re-prompts every build)
-just app-test    # AstarCore SwiftPM tests    just dmg   # local .dmg
+just app-test    # AstarCore + AstarUI SwiftPM tests    just dmg   # local .dmg
+just app-test-ios # AstarUI's tests on the iPhone simulator
+just ios-build   # build the shared views and engine for the iPhone (in ci-full)
+just phone-shots <dir> / just phone-shots-check # every shared screen on the
+                 # iPhone simulator beside the Mac's / fail on a changed picture
+just phone-call  # one listen-only call from the simulator (needs ASTAR_DEV_NODE)
 just app-shots-baseline # draw every app screen offscreen, the reference
 just app-shots-check    # redraw and fail on any picture that changed
 just gui-linux / just gui-windows             # Iced client cross-checks
@@ -120,6 +127,10 @@ is on disk (binaryTarget if present, systemLibrary + raw `.a` if not). The app's
 build scripts hard-fail when it is missing rather than dropping to that fallback
 silently.
 
+New views go in `apps/macos/Packages/AstarUI` and must build for the iPhone
+(`just ios-build`, part of `just ci-full`). Mac-only code inside a shared view
+stays behind `#if os(macOS)` and says why.
+
 After changing any `extern "C"` fn / `#[repr(C)]` type, run `just cbindgen`; the
 committed `astar.h` / `astarserial.h` must not drift.
 
@@ -140,7 +151,8 @@ committed `astar.h` / `astarserial.h` must not drift.
   astar-server, the net recorder, the CLI, the Python binding or the Iced
   client. `bindings/astar-station/build-xcframework.sh` turns it on by name
   for every slice, so the iOS slices carry the sender too, with no control to
-  reach it. It is in no cargo default set, and `ci/guard-sstv.sh` enforces
+  reach it: the iPhone's views leave the Send Picture card and setting out
+  (`PlatformCapabilities.sendPicture`). It is in no cargo default set, and `ci/guard-sstv.sh` enforces
   where it may go. It stays off until a person turns on Settings → SSTV →
   Advanced → Show Send Picture on that Mac: the engine refuses to send before
   that, and only `SstvSettings.sendShown` allows it. No settings import can

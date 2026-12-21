@@ -2,8 +2,8 @@
   "api_version": "v1",
   "attribution": "AllStarLink node data courtesy of AllStarLink, Inc. (https://www.allstarlink.org/).",
   "client_refresh_days": 7,
-  "count": 43117,
-  "generated": "2026-12-19",
+  "count": 43148,
+  "generated": "2026-12-20",
   "license": "none-stated",
   "license_url": "https://github.com/rcludwick/hamcall-db/blob/main/NOTICE",
   "modifications": "Reformatted from AllStarLink's pipe-separated node list. Malformed lines dropped; locations that look like street addresses removed; email addresses removed from free text.",
@@ -3220,8 +3220,8 @@
     },
     {
       "callsign": "W2GLD",
-      "description": "445.075 Simplex",
-      "location": "Mobile - Location Varies",
+      "description": "442.675 MHz",
+      "location": "Pinckney, Michigan EN82al",
       "node": "27054"
     },
     {
@@ -8116,7 +8116,7 @@
     },
     {
       "callsign": "K8BMC",
-      "description": "446.050 - Use 29272",
+      "description": null,
       "location": "Sandusky Ohio",
       "node": "29274"
     },
@@ -8284,14 +8284,14 @@
     },
     {
       "callsign": "K8BMC",
-      "description": "Portable Node",
-      "location": "Anywhere",
+      "description": null,
+      "location": "Portable",
       "node": "29334"
     },
     {
       "callsign": "K8BMC",
-      "description": null,
-      "location": "Sandusky, OH",
+      "description": "Hub",
+      "location": "Sandusky Ohio",
       "node": "29335"
     },
     {
@@ -8333,7 +8333,7 @@
     {
       "callsign": "KD5OXM",
       "description": "duplex node",
-      "location": "Corsicana Tx 75110",
+      "location": "Texas",
       "node": "29365"
     },
     {
@@ -10593,6 +10593,12 @@
       "node": "40267"
     },
     {
+      "callsign": "W1WC",
+      "description": null,
+      "location": "Hartselle, AL",
+      "node": "40268"
+    },
+    {
       "callsign": "KE2EMS",
       "description": "Local Node",
       "location": "OGDENSBURG,NY",
@@ -12555,6 +12561,12 @@
       "node": "40870"
     },
     {
+      "callsign": "KG7APJ",
+      "description": null,
+      "location": "Las vegas",
+      "node": "40871"
+    },
+    {
       "callsign": "W9KOZ",
       "description": null,
       "location": "Woodland Park, co",
@@ -14421,6 +14433,12 @@
       "node": "41408"
     },
     {
+      "callsign": "E25ZRM",
+      "description": null,
+      "location": "Nakhon Nayok,Thailand",
+      "node": "41412"
+    },
+    {
       "callsign": "K6MWT",
       "description": "147.435",
       "location": "Santiago Peak, CA",
@@ -15286,7 +15304,7 @@
     },
     {
       "callsign": "K1TEN",
-      "description": null,
+      "description": "446.200",
       "location": "Dupont, FL",
       "node": "41679"
     },
@@ -20415,12 +20433,6 @@
       "node": "43229"
     },
     {
-      "callsign": "E26BFR",
-      "description": null,
-      "location": "Bangkok, Thailand",
-      "node": "43230"
-    },
-    {
       "callsign": "WA5YZD",
       "description": "444.20 Mhz +",
       "location": "Austin Texas",
@@ -23771,7 +23783,7 @@
     {
       "callsign": "N5VGK",
       "description": null,
-      "location": null,
+      "location": "belden ms usa",
       "node": "44236"
     },
     {
@@ -23995,12 +24007,6 @@
       "description": "442.550",
       "location": "Arthurdale, WV",
       "node": "44304"
-    },
-    {
-      "callsign": "WO0O",
-      "description": null,
-      "location": "St Clair MI",
-      "node": "44305"
     },
     {
       "callsign": "PD3LKN",
@@ -25627,6 +25633,12 @@
       "description": null,
       "location": "Philippines",
       "node": "44954"
+    },
+    {
+      "callsign": "KO6PTK",
+      "description": null,
+      "location": "Oxnard, CA",
+      "node": "44957"
     },
     {
       "callsign": "KL4DW",
@@ -30363,9 +30375,9 @@
       "node": "46355"
     },
     {
-      "callsign": "VE2UAL",
-      "description": "443,000+",
-      "location": "St-Jean-sur-Richelieu, QC",
+      "callsign": "VE2CWQ",
+      "description": "BROADCASTIFY",
+      "location": "Covey Hill, QC",
       "node": "46359"
     },
     {
@@ -30661,6 +30673,12 @@
       "description": "Dwende Radioless",
       "location": "San Carlos Pangasinan",
       "node": "46445"
+    },
+    {
+      "callsign": "NJ2RQ",
+      "description": null,
+      "location": "Station",
+      "node": "46447"
     },
     {
       "callsign": "HS7ZPD",
@@ -37449,6 +37467,12 @@
       "node": "48456"
     },
     {
+      "callsign": "6K2MHQ",
+      "description": null,
+      "location": "Seongnam, Korea",
+      "node": "48458"
+    },
+    {
       "callsign": "VE2RXW",
       "description": "146.700-",
       "location": "Rougemont, Qc",
@@ -40871,7 +40895,7 @@
     {
       "callsign": "DY3GNB",
       "description": "Rain Radioless",
-      "location": "*LOVE Lang Walang Hate*",
+      "location": "Baliwag Bulacan",
       "node": "49431"
     },
     {
@@ -42141,8 +42165,8 @@
       "node": "49825"
     },
     {
-      "callsign": "KE6GVK",
-      "description": "WMRA-HUB",
+      "callsign": "N4TRQ",
+      "description": "FLEXRADIO-HUB",
       "location": "Los Angeles, California",
       "node": "49827"
     },
@@ -42189,8 +42213,8 @@
       "node": "49841"
     },
     {
-      "callsign": "KE6GVK",
-      "description": "WMRA-HUB",
+      "callsign": "N4TRQ",
+      "description": "FLEXRADIO-HUB",
       "location": "Los Angeles, California",
       "node": "49842"
     },
@@ -45285,6 +45309,12 @@
       "node": "50844"
     },
     {
+      "callsign": "F0EGV",
+      "description": null,
+      "location": "Pierrefonds",
+      "node": "50846"
+    },
+    {
       "callsign": "WA3UC",
       "description": "146.700",
       "location": "UNION CITY WIRELESS",
@@ -45301,6 +45331,12 @@
       "description": null,
       "location": "Victoria, BC",
       "node": "50852"
+    },
+    {
+      "callsign": "K4JU",
+      "description": null,
+      "location": "Poquoson, VA",
+      "node": "50856"
     },
     {
       "callsign": "KG5RDF",
@@ -45675,8 +45711,8 @@
       "node": "50987"
     },
     {
-      "callsign": "W5APX-BPT",
-      "description": "146.940- & 927.15-",
+      "callsign": "W5APX/BPT",
+      "description": "146.940-",
       "location": "Vidor, TX",
       "node": "50991"
     },
@@ -51765,6 +51801,12 @@
       "node": "52991"
     },
     {
+      "callsign": "NS6Q",
+      "description": null,
+      "location": "Folsom CA USA",
+      "node": "52992"
+    },
+    {
       "callsign": "KF8FW",
       "description": null,
       "location": "Lorain Co, Ohio",
@@ -54244,7 +54286,7 @@
     },
     {
       "callsign": "SH7LKB",
-      "description": null,
+      "description": "Radioless",
       "location": "Sweden",
       "node": "53820"
     },
@@ -54328,8 +54370,8 @@
     },
     {
       "callsign": "KD3CCS",
-      "description": null,
-      "location": "Philadelphia PA",
+      "description": "\u2620\ufe0f FRANKENODE \u2620\ufe0f",
+      "location": "Philadelphia, PA",
       "node": "53855"
     },
     {
@@ -55729,6 +55771,12 @@
       "description": null,
       "location": "Labangon Metro Cebu",
       "node": "54330"
+    },
+    {
+      "callsign": "VK5DFY",
+      "description": null,
+      "location": "Adelaide, South Australia",
+      "node": "54332"
     },
     {
       "callsign": "DS3DIF",
@@ -58635,6 +58683,12 @@
       "node": "55308"
     },
     {
+      "callsign": "W8VCK",
+      "description": null,
+      "location": "Pinckney, Michigan",
+      "node": "55309"
+    },
+    {
       "callsign": "W6DLK",
       "description": "439.050",
       "location": "Benicia, CA",
@@ -60423,7 +60477,7 @@
       "node": "55859"
     },
     {
-      "callsign": "VK3PTW",
+      "callsign": "VK3BLL",
       "description": "145.3750",
       "location": "Ballarat, Victoria",
       "node": "55860"
@@ -60525,7 +60579,7 @@
       "node": "55886"
     },
     {
-      "callsign": "W5APX-9TS2",
+      "callsign": "W5APX/9TS2",
       "description": "146.96",
       "location": "Wallisville, TX",
       "node": "55887"
@@ -61843,6 +61897,12 @@
       "description": "146.54",
       "location": "Woodinville, WA",
       "node": "56351"
+    },
+    {
+      "callsign": "4G1JMB",
+      "description": null,
+      "location": "NCR",
+      "node": "56353"
     },
     {
       "callsign": "G0PXB",
@@ -64627,6 +64687,12 @@
       "description": null,
       "location": "Antioch, IL",
       "node": "57240"
+    },
+    {
+      "callsign": "N2QGV",
+      "description": null,
+      "location": "Winter Park, FL",
+      "node": "57241"
     },
     {
       "callsign": "VE2REO",
@@ -68173,6 +68239,12 @@
       "description": null,
       "location": "Rochester, NY",
       "node": "58514"
+    },
+    {
+      "callsign": "VA7CWR",
+      "description": null,
+      "location": "British Columbia",
+      "node": "58518"
     },
     {
       "callsign": "WX4HC",
@@ -83373,12 +83445,6 @@
       "node": "62988"
     },
     {
-      "callsign": "K7BLA",
-      "description": null,
-      "location": "Princeton, TX",
-      "node": "62989"
-    },
-    {
       "callsign": "K4SBC",
       "description": "446.7000",
       "location": "Denver, NC",
@@ -96975,8 +97041,8 @@
       "node": "66389"
     },
     {
-      "callsign": "WB1GOF",
-      "description": "927.175",
+      "callsign": "K1PRE",
+      "description": "927.4375",
       "location": "Littleton MA",
       "node": "66390"
     },
@@ -101301,12 +101367,6 @@
       "node": "67435"
     },
     {
-      "callsign": "K3RDE",
-      "description": null,
-      "location": "Manheim, PA",
-      "node": "67436"
-    },
-    {
       "callsign": "MM9SCT",
       "description": "434.5125",
       "location": "Eyemouth Scottish Borders",
@@ -101338,7 +101398,7 @@
     },
     {
       "callsign": "VK2LQ",
-      "description": null,
+      "description": "439.225",
       "location": "Emu Plains NSW AU",
       "node": "67444"
     },
@@ -102505,12 +102565,6 @@
       "description": "direct audio",
       "location": "Harderwijk JO22TI",
       "node": "67710"
-    },
-    {
-      "callsign": "KI8H",
-      "description": "445.150",
-      "location": "Villas, New Jersey",
-      "node": "67711"
     },
     {
       "callsign": "KC1TYJ",
@@ -106583,7 +106637,7 @@
     {
       "callsign": "M7VDF/ALLSTAR",
       "description": null,
-      "location": "Wanstead, London, UK",
+      "location": "London, UK",
       "node": "68712"
     },
     {
@@ -110080,7 +110134,7 @@
     },
     {
       "callsign": "G8OSZ",
-      "description": "433.4250",
+      "description": null,
       "location": "Wellingborough",
       "node": "69848"
     },
@@ -110305,6 +110359,12 @@
       "description": "434.5000",
       "location": "Naoma, WV",
       "node": "69924"
+    },
+    {
+      "callsign": "KB2CDX",
+      "description": null,
+      "location": "Rensselaer, NY",
+      "node": "69925"
     },
     {
       "callsign": "KJ5KUF",
@@ -110629,6 +110689,12 @@
       "description": "434.900 Simplex",
       "location": "Pinckney, Michigan EN82al",
       "node": "270533"
+    },
+    {
+      "callsign": "W2GLD",
+      "description": "445.075 Simplex",
+      "location": "Mobile - Location Varies",
+      "node": "270534"
     },
     {
       "callsign": "W7FED",
@@ -113560,13 +113626,13 @@
     },
     {
       "callsign": "K2GXT",
-      "description": "FLARES",
+      "description": "RocCityHUB",
       "location": "Rochester, NY",
       "node": "400001"
     },
     {
       "callsign": "K2GXT",
-      "description": "HUB",
+      "description": "FLARES HUB",
       "location": "Rochester, NY",
       "node": "400002"
     },
@@ -114869,7 +114935,7 @@
     {
       "callsign": "KH6IN",
       "description": null,
-      "location": "HONOLULU, HI",
+      "location": "Oahu",
       "node": "403514"
     },
     {
@@ -116248,8 +116314,8 @@
     },
     {
       "callsign": "N9GMT",
-      "description": null,
-      "location": "New Berlin, WI",
+      "description": "444.575+",
+      "location": "Kewaskum, WI",
       "node": "408680"
     },
     {
@@ -117357,7 +117423,7 @@
       "node": "414180"
     },
     {
-      "callsign": "WB4UEE",
+      "callsign": "N4HSV",
       "description": "147.505/146.505 -1M",
       "location": "Huntsville, Monte Sano",
       "node": "414181"
@@ -118843,6 +118909,12 @@
       "description": "Rancho Blanco",
       "location": "Texas Hill Country",
       "node": "420466"
+    },
+    {
+      "callsign": "N5SIM",
+      "description": "N5SIM-Toby Troy",
+      "location": "Bertram Texas",
+      "node": "420467"
     },
     {
       "callsign": "N5NZZ",
@@ -121905,6 +121977,18 @@
       "node": "432245"
     },
     {
+      "callsign": "E26BFR",
+      "description": null,
+      "location": "Bangkok, Thailand",
+      "node": "432300"
+    },
+    {
+      "callsign": "E26BFR",
+      "description": null,
+      "location": "Bangkok, Thailand",
+      "node": "432301"
+    },
+    {
       "callsign": "KI6OSS",
       "description": null,
       "location": "Eagle Mountain, Ut",
@@ -122176,7 +122260,7 @@
     },
     {
       "callsign": "KA1VSC",
-      "description": "QSO1",
+      "description": "QSO One",
       "location": null,
       "node": "433442"
     },
@@ -123001,6 +123085,12 @@
       "description": null,
       "location": "XRH-3B",
       "node": "438547"
+    },
+    {
+      "callsign": "WZ5TX",
+      "description": null,
+      "location": "Fort Worth TX",
+      "node": "438548"
     },
     {
       "callsign": "XE2LRS",
@@ -123913,6 +124003,18 @@
       "description": "224.520",
       "location": "Fort Myers, FL",
       "node": "442862"
+    },
+    {
+      "callsign": "WO0O",
+      "description": null,
+      "location": "St Clair MI",
+      "node": "443050"
+    },
+    {
+      "callsign": "WO0O",
+      "description": null,
+      "location": "St Clair MI",
+      "node": "443051"
     },
     {
       "callsign": "K0LTC/R",
@@ -129591,9 +129693,9 @@
       "node": "464300"
     },
     {
-      "callsign": "KE0APG",
-      "description": "Allscan Node 435.300",
-      "location": "Battle Creek, Nebraska",
+      "callsign": "KB0OBQ",
+      "description": "147.375 +",
+      "location": "Albion, Nebraska",
       "node": "464301"
     },
     {
@@ -131025,6 +131127,18 @@
       "node": "468541"
     },
     {
+      "callsign": "K5TDF",
+      "description": null,
+      "location": "Houston/Texas/USA",
+      "node": "468730"
+    },
+    {
+      "callsign": "K5TDF",
+      "description": null,
+      "location": "Houston/Texas/USA",
+      "node": "468731"
+    },
+    {
       "callsign": "W9BSD",
       "description": null,
       "location": "DeForest, WI",
@@ -131369,7 +131483,7 @@
     {
       "callsign": "AF9W",
       "description": "144.55",
-      "location": "Tucson, AZ",
+      "location": "Portable",
       "node": "469921"
     },
     {
@@ -142925,7 +143039,7 @@
     {
       "callsign": "N2DYI",
       "description": "All Nodes Net",
-      "location": "Plano, TX",
+      "location": "Dallas, TX",
       "node": "503681"
     },
     {
@@ -144335,7 +144449,7 @@
     {
       "callsign": "N2DYI",
       "description": "Blind Hams Network",
-      "location": "Plano, TX",
+      "location": "Dallas, TX",
       "node": "506315"
     },
     {
@@ -147263,7 +147377,7 @@
     {
       "callsign": "AB4KK",
       "description": "DvSwitch BM 311009",
-      "location": "spare number",
+      "location": "Jacksonville Hub 2",
       "node": "510751"
     },
     {
@@ -148137,9 +148251,9 @@
       "node": "512337"
     },
     {
-      "callsign": "VE5SD",
-      "description": null,
-      "location": "Cloud Server",
+      "callsign": "VE5SKN",
+      "description": "Stargate",
+      "location": "Lakeview Tower",
       "node": "512338"
     },
     {
@@ -150093,9 +150207,9 @@
       "node": "515090"
     },
     {
-      "callsign": "W5DPS",
-      "description": "444.175",
-      "location": "Dallas, TX",
+      "callsign": "K5TKR",
+      "description": "443.975",
+      "location": "Longview, TX",
       "node": "515091"
     },
     {
@@ -154827,7 +154941,7 @@
       "node": "522350"
     },
     {
-      "callsign": "G5HMV",
+      "callsign": "G0PJC",
       "description": null,
       "location": "Harpenden Herts UK",
       "node": "522351"
@@ -172180,7 +172294,7 @@
     },
     {
       "callsign": "VK4WC",
-      "description": "Beaudesert Node",
+      "description": null,
       "location": "Beaudesert",
       "node": "550050"
     },
@@ -182297,7 +182411,7 @@
     {
       "callsign": "K4NCU",
       "description": null,
-      "location": "Charlotte, NC",
+      "location": "Gastonia",
       "node": "565234"
     },
     {
@@ -200584,15 +200698,21 @@
     },
     {
       "callsign": "E26CPS",
-      "description": null,
+      "description": "145.750Mhz Tong song",
       "location": "Nakhon Si Thammarat",
       "node": "593010"
     },
     {
       "callsign": "E26CPS",
-      "description": null,
+      "description": "145.7375Mhz HUB68777",
       "location": "Nakhon Si Thammarat",
       "node": "593011"
+    },
+    {
+      "callsign": "E26CPS",
+      "description": "HUB.68777.COM",
+      "location": "Nakhon Si Thammarat",
+      "node": "593012"
     },
     {
       "callsign": "N0TIF",
@@ -210886,7 +211006,7 @@
     },
     {
       "callsign": "WB9CSP",
-      "description": "29.690",
+      "description": "146.860",
       "location": "Paris,TX",
       "node": "608255"
     },
@@ -212896,8 +213016,8 @@
     },
     {
       "callsign": "HS6TXN",
-      "description": "145.7500 Mhz",
-      "location": "Phetchabun TH",
+      "description": null,
+      "location": "BanPhot Phetchabun TH",
       "node": "611612"
     },
     {
@@ -213011,7 +213131,7 @@
     {
       "callsign": "N5MXI",
       "description": "(currently inactive)",
-      "location": "Texas",
+      "location": "Swinney Switch, TX",
       "node": "611668"
     },
     {
@@ -222346,7 +222466,7 @@
     },
     {
       "callsign": "VK2VCC",
-      "description": "Wollongong NSW Au",
+      "description": null,
       "location": "Wollongong NSW Au",
       "node": "626200"
     },
@@ -224685,6 +224805,30 @@
       "node": "629861"
     },
     {
+      "callsign": "K7BLA",
+      "description": null,
+      "location": "Princeton, TX",
+      "node": "629890"
+    },
+    {
+      "callsign": "K7BLA",
+      "description": null,
+      "location": "Princeton, TX",
+      "node": "629891"
+    },
+    {
+      "callsign": "K7BLA",
+      "description": null,
+      "location": "Princeton, TX",
+      "node": "629892"
+    },
+    {
+      "callsign": "K7BLA",
+      "description": null,
+      "location": "Princeton, TX",
+      "node": "629893"
+    },
+    {
       "callsign": "VA2DK",
       "description": "440",
       "location": "ARES, Levis, Quebec, Canada",
@@ -226576,7 +226720,7 @@
     },
     {
       "callsign": "KE8VKY",
-      "description": "AS Desktop",
+      "description": "AllStar Desktop",
       "location": "Lambertville, MI",
       "node": "633235"
     },
@@ -231231,6 +231375,24 @@
       "node": "641056"
     },
     {
+      "callsign": "N6QDY",
+      "description": null,
+      "location": "El Dorado Hills, CA",
+      "node": "641057"
+    },
+    {
+      "callsign": "N6QDY",
+      "description": null,
+      "location": "El Dorado Hills, CA",
+      "node": "641058"
+    },
+    {
+      "callsign": "N6QDY",
+      "description": null,
+      "location": "El Dorado Hills, CA",
+      "node": "641059"
+    },
+    {
       "callsign": "KK7TBS",
       "description": null,
       "location": "Vancouver, Washington",
@@ -235018,7 +235180,7 @@
     },
     {
       "callsign": "VK3WAY",
-      "description": "Test Node",
+      "description": "Load Testing Node",
       "location": "Australia",
       "node": "647880"
     },
@@ -249147,6 +249309,18 @@
       "node": "674272"
     },
     {
+      "callsign": "K3RDE",
+      "description": null,
+      "location": "Manheim, PA",
+      "node": "674360"
+    },
+    {
+      "callsign": "K3RDE",
+      "description": null,
+      "location": "Manheim, PA",
+      "node": "674361"
+    },
+    {
       "callsign": "SA5BVE",
       "description": null,
       "location": "Tierp, Sweden",
@@ -249646,7 +249820,7 @@
     },
     {
       "callsign": "AG5IN",
-      "description": "446.200",
+      "description": "146.970",
       "location": "Morganza,La",
       "node": "675580"
     },
@@ -250201,6 +250375,18 @@
       "description": null,
       "location": "Lehigh Valley, PA",
       "node": "677083"
+    },
+    {
+      "callsign": "KI8H",
+      "description": "445.150",
+      "location": "Villas, New Jersey",
+      "node": "677110"
+    },
+    {
+      "callsign": "KI8H",
+      "description": "445.125",
+      "location": "Villas, New Jersey",
+      "node": "677111"
     },
     {
       "callsign": "NY3E",
@@ -254427,21 +254613,21 @@
       "node": "685731"
     },
     {
-      "callsign": "KE9EZI",
+      "callsign": "KC1MUR",
       "description": null,
-      "location": "AARN-AllianceAmateur.org Node2",
+      "location": "KC1MUR - AARN East Coast",
       "node": "685750"
     },
     {
-      "callsign": "KE9EZI",
+      "callsign": "KC1MUR",
       "description": null,
-      "location": "AARN Tertium node WW",
+      "location": "KC1MUR - AARN East Coast 2",
       "node": "685751"
     },
     {
       "callsign": "KC1MUR",
       "description": null,
-      "location": "AARS Mobile Node",
+      "location": "KC1MUR - Mobile",
       "node": "685752"
     },
     {
@@ -257680,8 +257866,8 @@
     },
     {
       "callsign": "N5NZZ",
-      "description": null,
-      "location": "Austin, TX USA",
+      "description": "432.100",
+      "location": "Austin, TX  (NodeSpot)",
       "node": "694269"
     },
     {
@@ -258715,7 +258901,7 @@
   "schema_version": 1,
   "sources": [
     {
-      "fetched": "2026-12-19",
+      "fetched": "2026-12-20",
       "name": "allstarlink",
       "url": "http://allmondb.allstarlink.org/"
     }

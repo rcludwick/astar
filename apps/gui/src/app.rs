@@ -145,7 +145,7 @@ pub struct State {
     /// borrow dies with the function's stack frame).
     network_available: Vec<Network>,
     /// UI: the M17 callsign field's local, unpersisted draft (M17 Task 10
-    /// fix — mirrors the Mac's `MenuPopover.callsignDraft`). Uppercased as
+    /// fix — mirrors the Mac's `MainPanel.callsignDraft`). Uppercased as
     /// you type; only written into `settings.m17_callsign` (and saved) on
     /// the field's Enter or right before an M17 Connect — never on every
     /// keystroke, unlike every other per-keystroke field in this app, none of

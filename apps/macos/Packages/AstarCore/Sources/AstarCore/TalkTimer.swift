@@ -57,7 +57,7 @@ public enum TalkTimer {
     }
 
     /// The courtesy caption for a phase — shared verbatim between the dot's
-    /// `.help`/VO value (`MenuPopover`'s talk-timer dot) and the accessibility
+    /// `.help`/VO value (`MainPanel`'s talk-timer dot) and the accessibility
     /// announcer (astar-b167), so the two can never disagree.
     public static func help(for phase: Phase) -> String {
         switch phase {

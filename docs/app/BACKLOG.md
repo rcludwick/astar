@@ -108,7 +108,7 @@ the phone too, for example while biking (2026-11-30). The device table, the
 decode rules and the button state machine already live in the engine
 (`crates/astar-ble-ptt`), so the mobile clients inherit every row. What each
 client owes is its own Bluetooth central, the same reviewed shape as
-`apps/macos/Sources/CoreBluetoothCentral.swift`:
+`apps/macos/Packages/AstarUI/Sources/AstarUI/CoreBluetoothCentral.swift`:
 
 - **iPhone:** CoreBluetooth, as on the Mac. Expand short UUIDs (`FFE0`) to
   the full form before comparing them, as the Mac's `fullUUIDString` does.
@@ -271,8 +271,10 @@ Scope:
   (`watch()` in AstarCore replaces the `$published` sinks), the level graph,
   spectrum and banner timer draw without `Canvas` or `TimelineView`, and
   `just app-shots-check` draws every screen offscreen and fails on any picture
-  that changed. Plans 1b (the shared `AstarUI` package) and 1c (tokens and
-  astar's own controls) come next; the results are in the notes site
+  that changed. **Stage 1b landed the AstarUI part** (branch `work/mobile-stage1b`,
+  2026-12): the SwiftUI screens live in `apps/macos/Packages/AstarUI` and build
+  and run on the iPhone simulator as well as the Mac. Plan 1c (tokens and
+  astar's own controls) comes next; the results are in the notes site
   (`superpowers/notes/astar/2026-11-21-mobile-stage1a-results.md`).
   **Measured and decided 2026-11-20:** Skip as built failed the condition on
   a Pixel 11 Pro XL (87 to 91% late frames); a hybrid passed (under 0.2%).
@@ -312,7 +314,7 @@ pattern was a real fault: a touch cancelled by the system left the
 transmitter keyed with no finger down. **Not verified on the Mac.** Check
 first, then fix only what is real.
 
-The Mac's on-screen button (`pttButton`, `apps/macos/Sources/MenuPopover.swift`,
+The Mac's on-screen button (`pttButton`, `AstarUI/Main/MainPanel+CallPane.swift`,
 about line 1981) keys in a `DragGesture`'s `onChanged` and unkeys in its
 `onEnded`. SwiftUI does not call `onEnded` when a gesture is cancelled. So
 the unkey depends on nothing else cancelling the press. Cases to try by
@@ -437,7 +439,7 @@ Reported by Rob against 0.1.3beta: on a MacBook Air using the built-in mic, the
 TX meter and TX trace stay at the floor when keyed. The same build with a UCI150
 on a Mac mini is fine, so it is device- or path-specific, not a general break.
 
-Both TX renderers gate on the same flag — `MenuPopover.swift` `VUMetersPane`
+Both TX renderers gate on the same flag — `MainPanelParts.swift` `VUMetersPane`
 (`db: session.ptt ? meters.txDBHeld : -60`) and `LevelGraphView.swift`
 (`tx: session.ptt ? session.meters.rawTxDB : -60`) — and `session.ptt` is
 assigned only from the engine snapshot (`CallSession.swift`, `if ptt != snap.ptt`).
@@ -484,7 +486,7 @@ Fix: re-run the search when the reflector index changes, the same way the AllSta
 ### astar-serialview — SerialView is unused; delete it or wire it up
 *P3 low · chore · labels: macos, serial, cx:1*
 
-`apps/macos/Sources/SerialView.swift` is not referenced anywhere in the app. Its doc comment says it "mirrors `DevicesView`", a view that no longer exists. Found 2026-11-21 in mobile stage 1a, Task 6: it is the only view that shows `SerialController`'s status, so the picture check's `serial-status-changes` change check draws it directly (`ShotCatalog.swift`), but no user can ever see it. The live readers of serial state are the config card's self-test row and `PollPolicy`.
+`apps/macos/Packages/AstarUI/Sources/AstarUI/SerialView.swift` is not referenced anywhere in the app. Its doc comment says it "mirrors `DevicesView`", a view that no longer exists. Found 2026-11-21 in mobile stage 1a, Task 6: it is the only view that shows `SerialController`'s status, so the picture check's `serial-status-changes` change check draws it directly (`ShotCatalog.swift`), but no user can ever see it. The live readers of serial state are the config card's self-test row and `PollPolicy`.
 
 Decide one way: either delete the view and move `serial-status-changes` onto a view a user does see (the config card's self-test row, given a status the render mode can reach without opening a port), or put it back into Settings where the serial status belongs, under the progressive disclosure the hardware notes ask for. Either way, fix or drop the `DevicesView` reference.
 
@@ -771,7 +773,7 @@ Fix (astar-only; do NOT touch vendored Packages/AstarStation sources — they ar
   - Any other StationError: use its `description` (carries "astarstation error <code>: <text>") — never localizedDescription.
   - CallSession.ConnectError and unknown errors: keep existing localizedDescription behavior (ConnectError already has good errorDescription).
   - The IAX_ERR_* constants come from the vendored C header via the AstarStation module; confirm they're visible from AstarCore (Station.swift uses them). If not importable, match on the raw code values with a comment naming the constants.
-- MenuPopover.swift connect catch (~line 798): errorText = connectFailureMessage(for:node:) instead of "Couldn't connect: \(error.localizedDescription)".
+- MainPanel.swift connect catch (~line 798): errorText = connectFailureMessage(for:node:) instead of "Couldn't connect: \(error.localizedDescription)".
 - Tests (AstarCore): resolve-code error maps to the offline wording containing the node number; portal-code maps to account wording; unknown StationError falls back to description; ConnectError.needsAccount unchanged.
 
 Verify the exact current bad text once by constructing StationError(code:-6,...) and printing localizedDescription in a test, so the nugget log records the before/after.
@@ -972,7 +974,7 @@ so the replacement client needs views over them and no new logic.
 ### astar-wizard-ios — the setup wizard's iPhone views
 
 The wizard's logic is in AstarCore and is shared with iOS. What is missing is
-the iPhone views: the macOS ones in `apps/macos/Sources/SetupWizard/` rely on
+the iPhone views: the macOS ones in `apps/macos/Packages/AstarUI/Sources/AstarUI/SetupWizard/` rely on
 the menu-bar window, the UCI150 and Bluetooth button steps, and the dongle
 page, none of which an iPhone has. The iPhone version drops those steps, keeps
 callsign, sound, networks and the per-network pages, and shares the same
@@ -985,3 +987,36 @@ The RadioID database now downloads (Settings → RadioID database), but nothing 
 ### astar-radioid-ownid — find your own radio ID from your callsign
 
 In Settings → DMR and NXDN, look up your own ID in the downloaded database from your callsign. When the callsign holds several IDs, offer a picker.
+
+### astar-phone-dstar — D-Star on the iPhone needs a path that avoids `ambe-hw`
+*stage 2*
+
+Stage 1b's iPhone engine leaves out D-Star, YSF, NXDN and DMR. Each pulls astar-codec's `ambe-hw` (the ThumbDV driver), which pulls the `serialport` crate, whose port enumeration calls IOKit; iOS has none, so the app fails to link on `_IOIteratorNext` and nine more symbols. `dstar-soft-ambe` goes with them because it turns `ambe-hw` on. The design wants D-Star on the iPhone. Separate the software D-Star path (Bruce Perens' vocoder) from `ambe-hw`/IOKit, so a phone slice can carry `dstar` with the software vocoder alone. YSF, NXDN and DMR stay out on the phone (AMBE+2 is hardware-only). See `bindings/astar-station/build-xcframework.sh`, the comment above `phone=0`.
+
+### astar-phone-words — Mac-only wording shows on the iPhone
+
+Text written for the Mac appears in the shared views on the iPhone: "This Mac's microphone", "Show in Finder", "Space bar", "Hold to Talk (Space)", "asks macOS for Bluetooth". Give each a phone wording (or hide it) behind the platform seam. Stage 2.
+
+### astar-phone-wizard-steps — the phone wizard still offers the UCI150
+
+The setup wizard's Sound and PTT steps on the iPhone still offer the UCI150, a USB radio interface the phone cannot drive. Drop it there. Stage 2; see also astar-wizard-ios.
+
+### astar-phone-launch — `phone()` skips some of the Mac's launch work
+
+The iPhone's `AppObjects.phone()` leaves out: the directory syncs and their index watches, EchoLink auto-login, the power observer, the VoiceOver announcer, the RadioID checks, the remoteKeys attach to `bluetooth.spec`, and pausing and resuming on `scenePhase`. The phone's spoken prompts are also a silent stub (`SpokenPrompt.swift`, under `#if !os(macOS)`): give it a real speaker. Decide for each whether the phone needs it, and add it. Stage 2.
+
+### astar-phone-micdenied — a denied microphone permission dials, then fails unclearly
+
+On the iPhone, when microphone permission is denied the call still dials and later fails with an unclear error. Ask first, and show a clear message with a way to Settings when it is denied. Stage 2. Related: the dead-mic note in astar-2b71's neighbours (denied permission is one of three causes of one symptom).
+
+### astar-phone-files — file buttons are off on the iPhone until stage 4
+
+The views that open or save files (config import and export, recordings, picture saves, "Show in Finder") are switched off on the iPhone. Stage 4 gives them the document picker and share sheet.
+
+### astar-phone-skipbuild — AstarUI under Skip
+
+Stage 3: build AstarUI with Skip for Android, and keep the meters, level graph and spectrum drawn directly in Compose (see the stage 1 item).
+
+### astar-phone-callshot — `phone-call.sh` hangs on its screenshot
+
+In `apps/macos/Tools/phone-call.sh`, the in-script `xcrun simctl io "$UDID" screenshot` hangs (the script gives up after 30 s). It may be reading stdin; try `</dev/null` on that command.

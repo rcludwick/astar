@@ -309,6 +309,11 @@ generate:
 app *args:
     apps/macos/Tools/build.sh {{args}}
 
+# Build the iPhone app for the simulator, unsigned. Fails on any compile or
+# link error. Run `just xcframework` first (it needs the iOS rustup targets).
+ios-build:
+    apps/macos/Tools/ios-build.sh
+
 # Ad-hoc signed, so it works for any developer, but the Keychain asks again
 # after every rebuild. `just run --no-build` relaunches without building.
 # Build and launch the macOS app (ad-hoc; no Developer ID needed).
@@ -354,9 +359,54 @@ app-shots-check:
     "$py" -I apps/macos/Tools/compare-shots.py apps/macos/build/shots/baseline apps/macos/build/shots/current \
         --tolerance-file apps/macos/Tools/shots-tolerance.json
 
-# Run the AstarCore unit tests (plain SwiftPM — no Xcode project needed).
+# Draw every shared screen on the iPhone simulator (the iPhone 17, or the
+# device named by ASTAR_IOS_SIM) and put each beside the Mac's picture:
+# <dir>/mac, <dir>/phone and <dir>/index.html. Opens nothing on screen. See
+# apps/macos/Tools/phone-shots.sh.
+phone-shots dir:
+    apps/macos/Tools/phone-shots.sh {{dir}}
+
+# One listen-only call from the iPhone simulator, to the node in ASTAR_DEV_NODE
+# (no default; agents may pass only the radio-less test node Rob named). Reads
+# the account from this Mac's Keychain, never prints it. See
+# apps/macos/Tools/phone-call.sh.
+phone-call:
+    apps/macos/Tools/phone-call.sh
+
+# Render the iPhone reference pictures phone-shots-check compares against.
+# Not committed; kept in apps/macos/build/phone-shots.
+phone-shots-baseline:
+    apps/macos/Tools/phone-shots.sh --phone-only apps/macos/build/phone-shots/baseline
+
+# Render the iPhone pictures again and fail on any pixel that differs from the
+# baseline: zero tolerance, iPhone pictures only. Differences land in
+# apps/macos/build/phone-shots/current/phone/diff/.
+phone-shots-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [ -d apps/macos/build/phone-shots/baseline/phone ] || { echo "!! no baseline: run just phone-shots-baseline first" >&2; exit 1; }
+    apps/macos/Tools/phone-shots.sh --phone-only apps/macos/build/phone-shots/current
+    py=""
+    for candidate in python3 /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
+        if command -v "$candidate" >/dev/null && "$candidate" -I -c 'import PIL' 2>/dev/null; then
+            py="$candidate"; break
+        fi
+    done
+    [ -n "$py" ] || { echo "!! no python3 with Pillow found (pip install pillow)" >&2; exit 1; }
+    "$py" -I apps/macos/Tools/test_phone_shots_page.py -q
+    "$py" -I apps/macos/Tools/compare-shots.py apps/macos/build/phone-shots/baseline/phone apps/macos/build/phone-shots/current/phone
+
+# Run the AstarCore and AstarUI unit tests on the Mac (plain SwiftPM — no Xcode
+# project needed). AstarUI's tests are the shared views' own: AppObjectsTests,
+# PlatformSeamTests, PhoneViewRulesTests, MainPanelKeysTests and the rest.
 app-test:
     cd apps/macos/Packages/AstarCore && swift test
+    cd apps/macos/Packages/AstarUI && swift test
+
+# Run AstarUI's tests on the iPhone simulator (the iPhone 17, or the device
+# named by ASTAR_IOS_SIM).
+app-test-ios:
+    cd apps/macos/Packages/AstarUI && xcodebuild test -scheme AstarUI -destination "platform=iOS Simulator,name=${ASTAR_IOS_SIM:-iPhone 17}"
 
 # Build a double-clickable Release astar.dmg (→ apps/macos/build/astar.dmg).
 # This is a LOCAL artifact: astar has no published release, tap, or cask.
@@ -393,11 +443,11 @@ icons:
 # Reformat the hand-written Swift sources in place (swift-format, bundled with
 # Xcode; uses .swift-format).
 swift-fmt:
-    swift format --in-place --recursive apps/macos/Sources apps/macos/Packages/AstarCore/Sources apps/macos/Packages/AstarCore/Tests
+    swift format --in-place --recursive apps/macos/Sources apps/macos/Packages/AstarCore/Sources apps/macos/Packages/AstarCore/Tests apps/macos/Packages/AstarUI/Sources apps/macos/Packages/AstarUI/Tests
 
 # Report swift-format issues without modifying. `--strict` fails on any finding.
 swift-fmt-check:
-    swift format lint --strict --recursive apps/macos/Sources apps/macos/Packages/AstarCore/Sources apps/macos/Packages/AstarCore/Tests
+    swift format lint --strict --recursive apps/macos/Sources apps/macos/Packages/AstarCore/Sources apps/macos/Packages/AstarCore/Tests apps/macos/Packages/AstarUI/Sources apps/macos/Packages/AstarUI/Tests
 
 # ── apps/gui (the Iced Windows/Linux client) ────────────────────────────────
 
@@ -637,6 +687,7 @@ ci-guards:
     ./ci/guard-vocals.sh --self-test
     ./ci/guard-vocals.sh
     ./ci/test-vocals-stamp.sh
+    ./ci/test_ios_features.sh
 
 # astar-server's opt-in public-tls (HTTPS, ACME, Porkbun) and stream-mp3 (LAME)
 # features, which a default-features `just clippy`/`just test` never compiles. Unlike discord it
@@ -785,7 +836,7 @@ acme-test-images:
     podman pull ghcr.io/letsencrypt/pebble-challtestsrv:latest
 
 # Everything, including the Swift side (needs a full Xcode).
-ci-full: fmt-check clippy test cbindgen version-check ffi-example python swift-fmt-check app-test
+ci-full: fmt-check clippy test cbindgen version-check ffi-example python swift-fmt-check app-test app-test-ios ios-build
     @echo "✓ ci-full: rust + swift gates passed locally"
 
 # ── Release ─────────────────────────────────────────────────────────────────

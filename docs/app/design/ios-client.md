@@ -66,7 +66,7 @@ assumptions — so the *signalling/dial* path is iOS‑ready. The open question 
 **media** (§3), not signalling.
 
 ### 1.4 The macOS UI that is *logic*, not *AppKit*
-`MenuPopover.swift` is `#if os(macOS)`‑walled, but most of its body is ordinary
+`MainPanel.swift` is `#if os(macOS)`‑walled, but most of its body is ordinary
 SwiftUI driven by `CallSession`: the status row, dial field, TX/RX `LevelMeter`,
 mic‑processing toggles, hold‑to‑talk gesture. That layout/logic ports almost
 verbatim to an iOS screen (§7); only the AppKit bits (NSImage app icon,
@@ -90,10 +90,10 @@ audio**, though — see §3.
 | macOS feature | File / evidence | iOS status |
 |---|---|---|
 | Menu‑bar app (`NSStatusItem`/`AppDelegate`/`StatusItemController`) | `astarApp.swift:18‑59` | **Replace.** iOS is a normal `WindowGroup` app (already the iOS branch, `astarApp.swift:30‑34`). Needs a real windowed UI (§7). |
-| `MenuPopover` whole view | `MenuPopover.swift:1` (`#if os(macOS)`) | **Re‑host** its logic in an iOS `CallView` (§7). |
+| `MainPanel` whole view | `MainPanel.swift:1` (`#if os(macOS)`) | **Re‑host** its logic in an iOS `CallView` (§7). |
 | Status‑item TX/RX tint | `StatusIconState` + status controller | **Drop / re‑imagine.** No menu bar on iOS; surface call state in‑app and optionally via Live Activity / lock‑screen Now Playing later. |
-| Global spacebar PTT (`NSEvent.addLocalMonitorForEvents`) | `MenuPopover.swift:258‑270` | **Drop.** No `NSEvent` on iOS; replace with on‑screen hold‑to‑talk + optional hardware PTT (§4). |
-| `NSApp.terminate` "Quit" | `MenuPopover.swift:297` | **Drop.** iOS apps don't self‑quit. |
+| Global spacebar PTT (`NSEvent.addLocalMonitorForEvents`) | `MainPanel.swift:258‑270` | **Drop.** No `NSEvent` on iOS; replace with on‑screen hold‑to‑talk + optional hardware PTT (§4). |
+| `NSApp.terminate` "Quit" | `MainPanel.swift:297` | **Drop.** iOS apps don't self‑quit. |
 | **Serial PTT (UCI150) via AstarSerial** | `SerialController.swift:1`, `SerialView.swift:1` (both `#if os(macOS)`); `AstarSerial` links IOKit; `project.yml:46‑55` scopes it `platforms: [macOS]` | **IMPOSSIBLE on iOS.** No IOKit, no USB‑serial enumeration, no public serial API even over USB‑C. **There is no UCI150 serial handset on iOS.** Verified: AstarSerial is never linked into the iOS target (the iOS build succeeded without it). |
 
 **Consequence:** the iOS app is a *headset/handheld* client. PTT is on‑screen
@@ -167,7 +167,7 @@ build proves linkage only. M1 must be a device spike that gets the **parrot
 
 - **On‑screen hold‑to‑talk — WORKS.** The macOS `pttButton` is a SwiftUI
   `DragGesture(minimumDistance: 0)` driving `session.setPTT`
-  (`MenuPopover.swift:217‑234`) — fully portable; just enlarge it for touch.
+  (`MainPanel.swift:217‑234`) — fully portable; just enlarge it for touch.
   This is the baseline iOS PTT.
 - **VOX — present but currently BROKEN.** `VoxGate` + `CallSession.poll`
   (`CallSession.swift:112‑118`) are wired, but VOX doesn't key because the
@@ -262,12 +262,12 @@ To keep a node connection alive when the app backgrounds or the screen locks:
 
 Replace the placeholder `ContentView` (`ContentView.swift` — currently a
 star + label) with a real app. The iOS scene already injects the session
-(`astarApp.swift:31‑33`). Adapt `MenuPopover`'s proven layout into screens:
+(`astarApp.swift:31‑33`). Adapt `MainPanel`'s proven layout into screens:
 
 ```
 NavigationStack
 ├─ HomeView (root)
-│   ├─ StatusHeader   ← statusRow: dot + title + RTT  (MenuPopover.swift:122)
+│   ├─ StatusHeader   ← statusRow: dot + title + RTT  (MainPanel.swift:122)
 │   ├─ DialField      ← node TextField + Connect       (…:146)  (.keyboardType(.numberPad))
 │   ├─ when in call:
 │   │   ├─ LevelMeters TX/RX + LevelGraphView          (…:277,281)
@@ -283,7 +283,7 @@ NavigationStack
                             #if os(macOS)). Show PTT‑mode help instead.
 ```
 
-- **Dialing/call/meters/toggles** all come straight from `MenuPopover` logic.
+- **Dialing/call/meters/toggles** all come straight from `MainPanel` logic.
 - **Settings** = Credentials + Audio (gains, **minus** named‑device pickers) +
   Hardware (Headset only). `SerialView`/`SerialController` are excluded by
   `#if os(macOS)`, so the iOS Hardware screen is just the Headset note.
@@ -307,7 +307,7 @@ NavigationStack
 |---|---|---|
 | **M0 — Provisioning** | Set `DEVELOPMENT_TEAM` in `project.yml`; create a bundle id/profile; get a device on the team. | iOS scheme installs to a physical iPhone. |
 | **M1 — AUDIO SPIKE (gate)** | Add an `AVAudioSession` (`.playAndRecord`/`.voiceChat`, activate) in the iOS app layer **before** `Station` connect. Dial the **parrot 55553** guest. Prove mic→parrot→speaker loopback **on a real device**. If RemoteIO won't capture against the session, file the iaxclient‑rs iOS‑audio ticket and spike an engine‑side fix. | **You hear yourself back from the parrot on an iPhone.** Everything below is blocked on this. |
-| **M2 — Dial + call UI** | Build `HomeView`: status, numeric dial field, Connect/Disconnect, TX/RX meters, big hold‑to‑talk. Port `MenuPopover` logic. | Connect to a node, hear RX, key TX with the on‑screen button. |
+| **M2 — Dial + call UI** | Build `HomeView`: status, numeric dial field, Connect/Disconnect, TX/RX meters, big hold‑to‑talk. Port `MainPanel` logic. | Connect to a node, hear RX, key TX with the on‑screen button. |
 | **M3 — Settings + persistence** | `CredentialsView` (reuse), Audio (gains + route, no named devices), Hardware (Headset only). Keychain creds + UserDefaults audio prefs (already portable). | Save account, dial via WT (on‑air); prefs survive relaunch. |
 | **M4 — Background + interruptions** | `audio` background mode; interruption + route‑change handlers with fail‑safe unkey; verify poll loop survives background/lock; verify local‑network behavior for LAN nodes. | Call stays up screen‑locked; phone call interrupts and resumes cleanly; never latches TX on route loss. |
 | **M5 — Hardware PTT accessories** | CoreBluetooth integration for 1–2 chosen BLE PTT buttons; map to `setPTT`. | A BLE puck keys/unkeys the call. |
