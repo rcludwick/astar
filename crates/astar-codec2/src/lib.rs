@@ -19,6 +19,8 @@
 #![forbid(unsafe_code)]
 
 pub mod bitpack;
+mod fft;
+mod harmonics;
 pub mod lpc;
 pub mod quant;
 pub mod synth;

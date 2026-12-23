@@ -10,9 +10,13 @@
 //! `docs/measurements/parameters.md` saying how it was reached.
 
 use std::f32::consts::PI;
+use std::sync::LazyLock;
 
+use crate::fft::{FFT_SIZE, real_fft};
+use crate::harmonics::{fill_turns, harmonic_count, harmonic_sum};
 use crate::lpc::{
-    LPC_ORDER, analyze_lpc_with_residual, default_lsps, lpc_to_lsp, lsp_to_lpc, stabilize_lsps,
+    LPC_ORDER, default_lsps, fill_lpc_window, lpc_from_windowed, lpc_response, lpc_to_lsp,
+    lsp_to_lpc, stabilize_lsps,
 };
 use crate::quant::{SAMPLE_RATE, WO_LEVELS, WO_MAX, WO_MIN, decode_wo};
 
@@ -39,9 +43,12 @@ const PITCH_WINDOW: usize = 320;
 /// 280-sample (35 ms) Hann analysis window for 10th-order LPC / LSP / residual energy.
 const LPC_WINDOW: usize = 280;
 
-/// Radix-2 FFT size for high-resolution MBE spectral pitch and voicing analysis
-/// (`8000 / 2048 = 3.90625 Hz/bin`).
-const FFT_SIZE: usize = 2048;
+/// Bins of the [`FFT_SIZE`]-point spectrum from 0 to 4 kHz.
+const HALF_BINS: usize = FFT_SIZE / 2;
+
+/// Bins of the [`FFT_SIZE`]-point spectrum from 0 to 2 kHz, which the coarse
+/// pitch search uses.
+const LOW_BINS: usize = 512;
 
 /// Scale factor converting 16-bit PCM (`i16`) to the Codec 2 `MODE_3200`
 /// LPC excitation energy scale (`1 / sqrt(512)` = `-27.09 dB`, matching the
@@ -141,6 +148,44 @@ const ENVELOPE_GRID: usize = 512;
 /// Decoded excitation RMS at or below which a subframe is a floor-energy
 /// subframe (energy index 0 decodes to 0.316; index 1 to 0.376).
 const FLOOR_ENERGY: f32 = 0.32;
+
+/// Coefficient of the mild 1-pole high-frequency de-emphasis on the harmonic
+/// amplitudes (see [`tilt`]).
+const TILT_B: f32 = 0.16;
+
+/// `|A|²` at or below which [`post_filter`] works a harmonic's phase out
+/// afresh instead of from its stepped cosines and sines. There the
+/// polynomial's terms cancel almost completely, and what is left is so small
+/// that the stepping's rounding error can turn the phase right round. Only
+/// near-singular frames, such as random ones, get there. See
+/// `docs/measurements/speed.md`.
+const STEPPED_PHASE_MIN: f32 = 1e-4;
+
+/// The 160-sample Hann window each 10 ms step is faded in and out with.
+/// Steps start 80 samples apart, where two such windows add up to 1.
+static STEP_WINDOW: LazyLock<[f32; FRAME_SAMPLES]> = LazyLock::new(hann);
+
+/// The Hann window of the encoder's pitch and voicing spectra.
+static PITCH_HANN: LazyLock<[f32; PITCH_WINDOW]> = LazyLock::new(hann);
+
+/// The Hann window of the encoder's spectrum of the squared signal.
+static NLP_HANN: LazyLock<[f32; ANALYSIS_WINDOW]> = LazyLock::new(hann);
+
+/// The Hann window of the encoder's LPC analysis, and its energy.
+static LPC_HANN: LazyLock<([f64; LPC_WINDOW], f64)> = LazyLock::new(|| {
+    let mut window = [0.0; LPC_WINDOW];
+    let energy = fill_lpc_window(&mut window);
+    (window, energy)
+});
+
+/// A Hann window of `N` samples that starts at 0 and would repeat every `N`.
+fn hann<const N: usize>() -> [f32; N] {
+    std::array::from_fn(|i| 0.5 * (1.0 - (2.0 * PI * (i as f32) / (N as f32)).cos()))
+}
+
+/// [`tilt`] at the harmonics of [`WO_MIN`], the pitch of every unvoiced step.
+static UNVOICED_TILT: LazyLock<[f32; 80]> =
+    LazyLock::new(|| std::array::from_fn(|i| tilt(((i + 1) as f32 * WO_MIN).cos())));
 
 /// Unquantized/dequantized sinusoidal model parameters for one 20 ms frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -248,13 +293,20 @@ impl AnalyzerState {
         // Estimate fundamental pitch `Wo` and causal 400-sample NLP prominence
         // for subframe 1 (+0 samples), plus spectral/temporal voicing features
         // for subframe 0 (-80 samples) and subframe 1 (+0 samples).
+        let mut scratch = Spectrum {
+            re: [0.0; HALF_BINS + 1],
+            im: [0.0; HALF_BINS + 1],
+        };
+        let (window0, _) = self.history.split_first_chunk().expect("400 samples");
+        let (_, window1) = self.history.split_last_chunk().expect("400 samples");
         let (wo1, nlp_prom, vf1) = estimate_pitch_and_sub1(
-            &self.history[SUBFRAME_SAMPLES..SUBFRAME_SAMPLES + PITCH_WINDOW],
+            window1,
             &self.history,
             self.prev_wo,
             self.prev_v1,
+            &mut scratch,
         );
-        let vf0 = extract_voicing_features(&self.history[0..PITCH_WINDOW], nlp_prom);
+        let vf0 = extract_voicing_features(window0, nlp_prom, &mut scratch);
 
         let v0 = classify_voicing(&vf0, self.prev_v1, vf1.lh2k);
         let v1 = classify_voicing(&vf1, v0, vf0.lh2k);
@@ -263,7 +315,9 @@ impl AnalyzerState {
         self.prev_wo = wo;
         self.prev_v1 = v1;
 
-        let (lpc, energy) = analyze_lpc_with_residual(lpc_slice);
+        let windowed: [f64; LPC_WINDOW] =
+            std::array::from_fn(|i| f64::from(lpc_slice[i]) * LPC_HANN.0[i]);
+        let (lpc, energy) = lpc_from_windowed(&windowed, LPC_HANN.1);
         let lsps = lpc_to_lsp(&lpc);
 
         FrameParams {
@@ -407,7 +461,6 @@ impl SynthesizerState {
     ) {
         // Gain calibration factor aligning synthesized RMS with MODE_3200 wire level.
         const SYNTH_GAIN: f32 = 1.135;
-        const TILT_B: f32 = 0.16;
         let inv_scale = SYNTH_GAIN / PCM_TO_INTERNAL;
 
         // For unvoiced subframes (or minimum-energy floor frames), use dense
@@ -418,12 +471,7 @@ impl SynthesizerState {
         let synth_voiced = voiced && !floor;
         let synth_wo = if synth_voiced { wo } else { WO_MIN };
 
-        // Number of harmonics strictly below Nyquist (pi rad/sample).
-        // (At the longest period, 160 samples, that is 79 harmonics, as the
-        // reference's pitch sweep measured; `floor` gave 80, the last at π.)
-        let num_harmonics = ((PI / synth_wo).ceil() as usize)
-            .saturating_sub(1)
-            .clamp(1, 80);
+        let num_harmonics = harmonic_count(synth_wo);
 
         // Each harmonic's amplitude is the square root of the envelope's
         // power `|1 / A|²` summed over the harmonic's band and divided by the
@@ -439,7 +487,6 @@ impl SynthesizerState {
         // minimum phase at the harmonic's frequency. Where each value comes
         // from: `docs/measurements/parameters.md`.
         let mut amps = [0.0_f32; 80];
-        let mut phases = [0.0_f32; 80];
         let floor_scale = if floor { 0.5 } else { 1.0 };
         let exc_scale = target_exc_rms * floor_scale * (2.0 / (num_harmonics as f32)).sqrt();
         let band_power = band_powers(lpc, synth_wo, num_harmonics);
@@ -448,28 +495,42 @@ impl SynthesizerState {
         } else {
             UNVOICED_GAIN
         };
-        let mut post = [1.0_f32; 80];
-        let mut min_phases = [0.0_f32; 80];
-        post_filter(
-            lpc,
-            synth_wo,
-            &mut post[..num_harmonics],
-            &mut min_phases[..num_harmonics],
-        );
+        // Cosine and sine of each harmonic's frequency.
+        let mut turn_cos = [0.0_f32; 80];
+        let mut turn_sin = [0.0_f32; 80];
+        let turn_cos = &mut turn_cos[..num_harmonics];
+        let turn_sin = &mut turn_sin[..num_harmonics];
+        fill_turns(synth_wo, synth_wo, turn_cos, turn_sin);
         for idx in 0..num_harmonics {
             let w = ((idx + 1) as f32) * synth_wo;
-            let min_phase = min_phases[idx];
-            let tilt = (1.0 - TILT_B) / (1.0 + TILT_B * TILT_B - 2.0 * TILT_B * w.cos()).sqrt();
+            let tilt = if synth_voiced {
+                tilt(turn_cos[idx])
+            } else {
+                UNVOICED_TILT[idx]
+            };
             let mut low_gain = if w < BASS_EDGE { BASS_GAIN } else { 1.0 };
             if idx == 0 && w < H1_EDGE {
                 low_gain *= H1_GAIN;
             }
             amps[idx] = exc_scale * band_power[idx].sqrt() * tilt * low_gain * shape_gain;
-            phases[idx] = if synth_voiced {
-                min_phase
-            } else {
-                self.next_phase()
-            };
+        }
+        let mut post = [1.0_f32; 80];
+        let mut cos_phases = [0.0_f32; 80];
+        let mut sin_phases = [0.0_f32; 80];
+        if !floor {
+            post_filter(
+                lpc,
+                synth_wo,
+                (turn_cos, turn_sin),
+                &mut post[..num_harmonics],
+                &mut cos_phases[..num_harmonics],
+                &mut sin_phases[..num_harmonics],
+            );
+        }
+        if !synth_voiced {
+            for idx in 0..num_harmonics {
+                (sin_phases[idx], cos_phases[idx]) = self.next_phase().sin_cos();
+            }
         }
         if !floor {
             // The post filter reshapes the harmonics but keeps their total
@@ -507,18 +568,17 @@ impl SynthesizerState {
 
         // Synthesize a 160-sample Hann-windowed subframe (50% COLA overlap):
         // first 80 samples add to `ola_tail` and emit; second 80 become the new `ola_tail`.
-        let mut synth = [0.0_f32; FRAME_SAMPLES];
         let base_phase = self.phase;
-        for (n, sample) in synth.iter_mut().enumerate() {
-            let ph = base_phase + synth_wo * (n as f32);
-            let mut acc = 0.0_f32;
-            for idx in 0..num_harmonics {
-                let harmonic = (idx + 1) as f32;
-                let angle = harmonic * ph + phases[idx];
-                acc += amps[idx] * angle.cos();
-            }
-            let win = 0.5 * (1.0 - (2.0 * PI * (n as f32) / (FRAME_SAMPLES as f32)).cos());
-            *sample = acc * win;
+        let mut synth = harmonic_sum(
+            &amps[..num_harmonics],
+            &cos_phases[..num_harmonics],
+            &sin_phases[..num_harmonics],
+            base_phase,
+            synth_wo,
+            synth_voiced,
+        );
+        for (sample, window) in synth.iter_mut().zip(STEP_WINDOW.iter()) {
+            *sample *= window;
         }
 
         // Advance phase by exactly one 80-sample hop so voiced harmonics stay phase-coherent.
@@ -623,6 +683,12 @@ impl Default for SynthesizerState {
     }
 }
 
+/// Gain of a 1-pole de-emphasis with coefficient [`TILT_B`], at the frequency
+/// whose cosine is `cos_w`; 1 at 0 Hz.
+fn tilt(cos_w: f32) -> f32 {
+    (1.0 - TILT_B) / (1.0 + TILT_B * TILT_B - 2.0 * TILT_B * cos_w).sqrt()
+}
+
 /// The envelope's power `|1 / A(e^{jω})|²` over each harmonic's band, for
 /// harmonics `m = 1..=count`, as a band sum on the [`ENVELOPE_GRID`]-point
 /// grid divided by the band's nominal width in grid points (`Wo` in points).
@@ -640,11 +706,10 @@ impl Default for SynthesizerState {
 /// band the LSD marks score. This is how the code behaves, not a measured
 /// property of the reference; see `docs/measurements/decoder-tuning.md`.
 fn band_powers(lpc: &[f32; LPC_ORDER + 1], wo: f32, count: usize) -> [f32; 80] {
-    let mut re = [0.0_f32; ENVELOPE_GRID];
-    let mut im = [0.0_f32; ENVELOPE_GRID];
-    re[..=LPC_ORDER].copy_from_slice(lpc);
-    fft_radix2(&mut re, &mut im);
     let half = ENVELOPE_GRID / 2;
+    let mut re = [0.0_f32; ENVELOPE_GRID / 2 + 1];
+    let mut im = [0.0_f32; ENVELOPE_GRID / 2 + 1];
+    real_fft(lpc, &mut re, &mut im);
     let points_per_rad = ENVELOPE_GRID as f32 / (2.0 * PI);
     let width = wo * points_per_rad;
     let mut out = [0.0_f32; 80];
@@ -660,91 +725,65 @@ fn band_powers(lpc: &[f32; LPC_ORDER + 1], wo: f32, count: usize) -> [f32; 80] {
     out
 }
 
-/// For each harmonic `m = 1..` of `wo` (as many as `post` holds): the post
-/// filter's gain `|A(e^{jω}/β)| / |A(e^{jω}/γ)|` (`β` = [`POST_ZERO`], `γ` =
-/// [`POST_POLE`]) in `post`, and the envelope's minimum phase
-/// `arg 1/A(e^{jω})` in `phase`.
+/// For each harmonic frequency `ω`, given as its cosine and sine in `turns`:
+/// the post filter's gain `|A(e^{jω}/β)| / |A(e^{jω}/γ)|` (`β` =
+/// [`POST_ZERO`], `γ` = [`POST_POLE`]) in `post`, and the cosine and sine of
+/// the envelope's minimum phase `arg 1/A(e^{jω})` in
+/// `cos_phases` and `sin_phases`. The frequencies are `wo`'s harmonics.
 ///
 /// This is the pole-zero form of the classic LPC post filter (Chen and
 /// Gersho, 1995). With `β < γ < 1` it raises the envelope's peaks against its
 /// valleys: on steady frames `c2dec`'s harmonics more than 10 dB below the
 /// frame's mean power come out 1 to 6 dB further down than the plain
 /// envelope gives, and its strongest a little higher. The three polynomials
-/// share each harmonic's `cos`/`sin` terms.
-fn post_filter(lpc: &[f32; LPC_ORDER + 1], wo: f32, post: &mut [f32], phase: &mut [f32]) {
-    let mut zero = [0.0_f32; LPC_ORDER + 1];
-    let mut pole = [0.0_f32; LPC_ORDER + 1];
+/// share each harmonic's `cos kω` and `sin kω`, which are stepped from one
+/// `k` to the next by turning them by `ω`, for all the harmonics at once.
+fn post_filter(
+    lpc: &[f32; LPC_ORDER + 1],
+    wo: f32,
+    turns: (&[f32], &[f32]),
+    post: &mut [f32],
+    cos_phases: &mut [f32],
+    sin_phases: &mut [f32],
+) {
+    let count = post.len();
+    let (turn_cos, turn_sin) = (&turns.0[..count], &turns.1[..count]);
+    let (mut cos, mut sin) = ([0.0_f32; 80], [0.0_f32; 80]);
+    cos[..count].copy_from_slice(turn_cos);
+    sin[..count].copy_from_slice(turn_sin);
+    let (cos, sin) = (&mut cos[..count], &mut sin[..count]);
+    // Real and imaginary parts of A(e^{jω}), A(e^{jω}/β) and A(e^{jω}/γ),
+    // starting from their constant term.
+    let mut re = [[lpc[0]; 80]; 3];
+    let mut im = [[0.0_f32; 80]; 3];
     let (mut gz, mut gp) = (1.0_f32, 1.0_f32);
-    for k in 0..=LPC_ORDER {
-        zero[k] = lpc[k] * gz;
-        pole[k] = lpc[k] * gp;
+    for &a in &lpc[1..] {
         gz *= POST_ZERO;
         gp *= POST_POLE;
-    }
-    for (m, (p, ph)) in post.iter_mut().zip(phase.iter_mut()).enumerate() {
-        let w = (m + 1) as f32 * wo;
-        let (mut ar, mut ai) = (lpc[0], 0.0_f32);
-        let (mut zr, mut zi) = (zero[0], 0.0_f32);
-        let (mut pr, mut pi) = (pole[0], 0.0_f32);
-        for k in 1..=LPC_ORDER {
-            let (sn, cs) = ((k as f32) * w).sin_cos();
-            ar += lpc[k] * cs;
-            ai -= lpc[k] * sn;
-            zr += zero[k] * cs;
-            zi -= zero[k] * sn;
-            pr += pole[k] * cs;
-            pi -= pole[k] * sn;
-        }
-        *ph = -ai.atan2(ar);
-        *p = ((zr * zr + zi * zi) / (pr * pr + pi * pi).max(1e-12)).sqrt();
-    }
-}
-
-/// In-place radix-2 Cooley-Tukey FFT; the length (a power of two) is
-/// `re.len()`, which `im` must match.
-fn fft_radix2(re: &mut [f32], im: &mut [f32]) {
-    let n = re.len();
-    debug_assert!(n.is_power_of_two() && im.len() == n);
-    // Bit-reversal permutation.
-    let mut j = 0usize;
-    for i in 1..n {
-        let mut bit = n >> 1;
-        while j & bit != 0 {
-            j ^= bit;
-            bit >>= 1;
-        }
-        j ^= bit;
-        if i < j {
-            re.swap(i, j);
-            im.swap(i, j);
-        }
-    }
-
-    let mut len = 2usize;
-    while len <= n {
-        let half = len / 2;
-        let ang_step = -2.0 * PI / (len as f32);
-        let (w_sin, w_cos) = ang_step.sin_cos();
-        let mut i = 0usize;
-        while i < n {
-            let mut wr = 1.0_f32;
-            let mut wi = 0.0_f32;
-            for k in 0..half {
-                let u_r = re[i + k];
-                let u_i = im[i + k];
-                let v_r = re[i + k + half] * wr - im[i + k + half] * wi;
-                let v_i = re[i + k + half] * wi + im[i + k + half] * wr;
-                re[i + k] = u_r + v_r;
-                im[i + k] = u_i + v_i;
-                re[i + k + half] = u_r - v_r;
-                im[i + k + half] = u_i - v_i;
-                let next_wr = wr * w_cos - wi * w_sin;
-                wi = wr * w_sin + wi * w_cos;
-                wr = next_wr;
+        for ((re, im), coeff) in re.iter_mut().zip(&mut im).zip([a, a * gz, a * gp]) {
+            for (((re, im), c), s) in re.iter_mut().zip(im).zip(&*cos).zip(&*sin) {
+                *re += coeff * c;
+                *im -= coeff * s;
             }
-            i += len;
         }
-        len <<= 1;
+        for m in 0..count {
+            let (c, s) = (cos[m], sin[m]);
+            cos[m] = c * turn_cos[m] - s * turn_sin[m];
+            sin[m] = c * turn_sin[m] + s * turn_cos[m];
+        }
+    }
+    let power = |i: usize, m: usize| re[i][m] * re[i][m] + im[i][m] * im[i][m];
+    for m in 0..count {
+        post[m] = (power(1, m) / power(2, m).max(1e-12)).sqrt();
+        // 1/A has the opposite angle to A.
+        let power = power(0, m);
+        (cos_phases[m], sin_phases[m]) = if power > STEPPED_PHASE_MIN {
+            let size = power.sqrt();
+            (re[0][m] / size, -im[0][m] / size)
+        } else {
+            let (_, phase) = lpc_response(lpc, (m + 1) as f32 * wo);
+            (phase.cos(), phase.sin())
+        };
     }
 }
 
@@ -778,32 +817,39 @@ fn classify_voicing(vf: &VoicingFeatures, prev_voiced: bool, other_lh2k: f32) ->
     score > 8.0
 }
 
-/// Computes `VoicingFeatures` for a 320-sample subframe window.
-fn extract_voicing_features(buf: &[f32], nlp_prom: f32) -> VoicingFeatures {
-    let n = buf.len().min(FFT_SIZE);
-    let mut re = [0.0_f32; FFT_SIZE];
-    let mut im = [0.0_f32; FFT_SIZE];
-    let (mut sum_s2, mut r1, mut prev, mut zc) = (0.0_f32, 0.0_f32, 0.0_f32, 0usize);
-    for (i, &v) in buf.iter().take(n).enumerate() {
-        sum_s2 += v * v;
-        if i > 0 {
-            r1 += v * prev;
-            if (v >= 0.0) != (prev >= 0.0) {
-                zc += 1;
-            }
-        }
-        prev = v;
-        let w = 0.5 * (1.0 - (2.0 * PI * (i as f32) / (n as f32)).cos());
-        re[i] = v * w;
-    }
-    let rms = (sum_s2 / (n.max(1) as f32)).sqrt();
-    let r1_r0 = if sum_s2 > 1e-9 { r1 / sum_s2 } else { 0.0 };
-    let zcr = zc as f32 / (n.saturating_sub(1).max(1) as f32);
-    fft_radix2(&mut re, &mut im);
+/// The voicing features that come from a window's samples alone.
+struct WaveFeatures {
+    rms: f32,
+    zcr: f32,
+    r1_r0: f32,
+}
 
+/// Computes the [`WaveFeatures`] of a pitch window.
+fn wave_features(buf: &[f32; PITCH_WINDOW]) -> WaveFeatures {
+    let mut sum_sq = buf[0] * buf[0];
+    let (mut r1, mut crossings) = (0.0_f32, 0_u32);
+    for (&prev, &v) in buf.iter().zip(&buf[1..]) {
+        sum_sq += v * v;
+        r1 += v * prev;
+        crossings += u32::from((v >= 0.0) != (prev >= 0.0));
+    }
+    WaveFeatures {
+        rms: (sum_sq / (PITCH_WINDOW as f32)).sqrt(),
+        zcr: crossings as f32 / ((PITCH_WINDOW - 1) as f32),
+        r1_r0: if sum_sq > 1e-9 { r1 / sum_sq } else { 0.0 },
+    }
+}
+
+/// Joins a window's [`WaveFeatures`] with the features that come from its
+/// spectrum: `powers` are the 256 bins from 15.625 Hz to 4 kHz, 15.625 Hz
+/// apart.
+fn voicing_features(
+    wave: &WaveFeatures,
+    powers: impl Iterator<Item = f32>,
+    nlp_prom: f32,
+) -> VoicingFeatures {
     let (mut e1, mut e2, mut e4, mut max_p) = (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
-    for k in 1..=256 {
-        let p = re[k * 4] * re[k * 4] + im[k * 4] * im[k * 4];
+    for (k, p) in (1..=256).zip(powers) {
         if k <= 64 {
             e1 += p;
             if p > max_p {
@@ -816,43 +862,95 @@ fn extract_voicing_features(buf: &[f32], nlp_prom: f32) -> VoicingFeatures {
             e4 += p;
         }
     }
-    let lh2k = 10.0 * (e2 / e4.max(1e-9)).log10();
-    let lh1k = 10.0 * (e1 / ((e2 - e1) + e4).max(1e-9)).log10();
-    let log_rms = (rms + 1e-4).log10();
-    let peak_ratio = if e1 > 1e-9 {
-        (max_p / (e1 / 64.0)).log10()
-    } else {
-        0.0
-    };
     VoicingFeatures {
-        rms,
-        lh2k,
-        lh1k,
-        zcr,
-        r1_r0,
-        log_rms,
-        peak_ratio,
+        rms: wave.rms,
+        lh2k: 10.0 * (e2 / e4.max(1e-9)).log10(),
+        lh1k: 10.0 * (e1 / ((e2 - e1) + e4).max(1e-9)).log10(),
+        zcr: wave.zcr,
+        r1_r0: wave.r1_r0,
+        log_rms: (wave.rms + 1e-4).log10(),
+        peak_ratio: if e1 > 1e-9 {
+            (max_p / (e1 / 64.0)).log10()
+        } else {
+            0.0
+        },
         nlp_prom,
     }
 }
 
+/// Computes `VoicingFeatures` for subframe 0's window.
+///
+/// They read every fourth bin of the 2,048-point spectrum. Those bins are
+/// exactly the spectrum at a quarter of the length, 512 points, which still
+/// holds the whole window.
+fn extract_voicing_features(
+    buf: &[f32; PITCH_WINDOW],
+    nlp_prom: f32,
+    scratch: &mut Spectrum,
+) -> VoicingFeatures {
+    let windowed: [f32; PITCH_WINDOW] = std::array::from_fn(|i| buf[i] * PITCH_HANN[i]);
+    let (re, im) = (&mut scratch.re[..=256], &mut scratch.im[..=256]);
+    real_fft(&windowed, re, im);
+    let powers = re[1..].iter().zip(&im[1..]).map(|(r, i)| r * r + i * i);
+    voicing_features(&wave_features(buf), powers, nlp_prom)
+}
+
+/// Working space for a transform's bins from 0 to 4 kHz. The encoder's three
+/// transforms share one, since it is by far the largest thing on its stack.
+struct Spectrum {
+    re: [f32; HALF_BINS + 1],
+    im: [f32; HALF_BINS + 1],
+}
+
 /// Computes normalized time-domain autocorrelation for pitch lags `18..=162`.
-fn compute_lag_autocorr(buf: &[f32]) -> [f32; 165] {
-    let n = buf.len();
+///
+/// Each lag needs the products of samples that far apart, and the energies
+/// of the two stretches they come from. The energies are running sums over
+/// the window, from its start and from its end, so they are added up once
+/// for all lags.
+fn compute_lag_autocorr(buf: &[f32; PITCH_WINDOW]) -> [f32; 165] {
+    /// Products added up side by side.
+    const LANES: usize = 16;
+    const MIN_LAG: usize = 18;
+    const MAX_LAG: usize = 162;
+
+    // `head[t]` and `tail[t]`: the energy of all but the last, and all but
+    // the first, `t` samples.
+    let mut head = [0.0_f32; MAX_LAG + 1];
+    let mut tail = [0.0_f32; MAX_LAG + 1];
+    let (mut from_start, mut from_end) = (0.0_f32, 0.0_f32);
+    for i in 0..PITCH_WINDOW - MIN_LAG {
+        let left_out = PITCH_WINDOW - 1 - i;
+        from_start += buf[i] * buf[i];
+        from_end += buf[left_out] * buf[left_out];
+        if left_out <= MAX_LAG {
+            head[left_out] = from_start;
+            tail[left_out] = from_end;
+        }
+    }
+
+    // Zeros after the window, so that every lag takes whole groups of lanes.
+    let mut padded = [0.0_f32; PITCH_WINDOW + LANES];
+    padded[..PITCH_WINDOW].copy_from_slice(buf);
     let mut ac = [0.0_f32; 165];
-    for (tau, slot) in ac.iter_mut().enumerate().take(163).skip(18) {
-        if tau >= n {
-            break;
+    for lag in MIN_LAG..=MAX_LAG {
+        let groups = (PITCH_WINDOW - lag).div_ceil(LANES);
+        let (early, _) = padded.as_chunks::<LANES>();
+        let (late, _) = padded[lag..].as_chunks::<LANES>();
+        let mut sums = [0.0_f32; LANES];
+        for (a, b) in early[..groups].iter().zip(&late[..groups]) {
+            for ((sum, a), b) in sums.iter_mut().zip(a).zip(b) {
+                *sum += a * b;
+            }
         }
-        let (mut num, mut d1, mut d2) = (0.0_f32, 0.0_f32, 0.0_f32);
-        for i in 0..(n - tau) {
-            let a = buf[i];
-            let b = buf[i + tau];
-            num += a * b;
-            d1 += a * a;
-            d2 += b * b;
+        // The lanes are added in pairs, then the pairs, and so on.
+        for width in [8, 4, 2, 1] {
+            let (near, far) = sums.split_at_mut(width);
+            for (a, b) in near.iter_mut().zip(far) {
+                *a += *b;
+            }
         }
-        *slot = num / (d1 * d2).sqrt().max(1e-9);
+        ac[lag] = sums[0] / (head[lag] * tail[lag]).sqrt().max(1e-9);
     }
     ac
 }
@@ -864,7 +962,7 @@ fn compute_lag_autocorr(buf: &[f32]) -> [f32; 165] {
 /// weights are inherited from the first session, not re-derived; see
 /// `docs/measurements/parameters.md`.
 fn coarse_nlp_shs_ac_wo(
-    mag2: &[f32; FFT_SIZE / 2 + 1],
+    shs_sums: &[f32; WO_LEVELS],
     low_e: f32,
     nlp_mag: &[f32; 110],
     max_nlp: f32,
@@ -872,8 +970,6 @@ fn coarse_nlp_shs_ac_wo(
     prev_wo: f32,
     prev_voiced: bool,
 ) -> usize {
-    const LOW_BINS: usize = 512;
-    const SHS_DECAY: f32 = 0.93;
     const CONT_SIGMA: f32 = 0.045;
     let inv_2sig2 = 0.5 / (CONT_SIGMA * CONT_SIGMA);
     let cont_amp = if prev_voiced { 0.055_f32 } else { 0.016_f32 };
@@ -885,37 +981,19 @@ fn coarse_nlp_shs_ac_wo(
             0.0
         }
     };
-
     let mut coarse_idx = 0usize;
     let mut best_score = -1e9_f32;
-    for idx in 0..WO_LEVELS {
+    for (idx, &shs_sum) in shs_sums.iter().enumerate() {
         let wo = decode_wo(idx as u8);
         let f0_bin = wo * (FFT_SIZE as f32) / (2.0 * PI);
-        let b0 = f0_bin.round() as usize;
-        let b2 = (f0_bin * 2.0).round() as usize;
-        let b3 = (f0_bin * 3.0).round() as usize;
+        let b0 = nearest_bin(f0_bin);
+        let b2 = nearest_bin(f0_bin * 2.0);
+        let b3 = nearest_bin(f0_bin * 3.0);
         let nlp_val = nlp_at(b0) + 0.30 * nlp_at(b2) + 0.13 * nlp_at(b3);
-
-        let max_m = ((LOW_BINS as f32 / f0_bin).floor() as usize).min(24);
-        let mut hm = 1.0_f32;
-        let mut shs_sum = 0.0_f32;
-        for m in 1..=max_m {
-            let b = ((m as f32) * f0_bin).round() as usize;
-            if b >= 2 && b + 2 <= LOW_BINS {
-                let pk = mag2[b - 2] + mag2[b - 1] + mag2[b] + mag2[b + 1] + mag2[b + 2];
-                shs_sum += hm * pk;
-            }
-            let bt = (((m as f32) + 0.5) * f0_bin).round() as usize;
-            if (1..LOW_BINS).contains(&bt) {
-                let tr = mag2[bt - 1] + mag2[bt] + mag2[bt + 1];
-                shs_sum -= 0.35 * hm * tr;
-            }
-            hm *= SHS_DECAY;
-        }
         let shs = shs_sum / low_e.max(1e-9);
 
         let tau_f = 2.0 * PI / wo;
-        let t0 = (tau_f.floor() as usize).clamp(18, 161);
+        let t0 = (tau_f as usize).clamp(18, 161);
         let frac_t = (tau_f - t0 as f32).clamp(0.0, 1.0);
         let ac_val = (ac_lag[t0] * (1.0 - frac_t) + ac_lag[t0 + 1] * frac_t).max(0.0);
 
@@ -930,26 +1008,67 @@ fn coarse_nlp_shs_ac_wo(
     coarse_idx
 }
 
+/// The bin nearest to `x`, a position on the bin axis (never negative).
+fn nearest_bin(x: f32) -> usize {
+    (x + 0.5) as usize
+}
+
+/// The subharmonic sum of each pitch level: the power at its harmonics below
+/// 2 kHz, minus some of the power halfway between them, with weights that
+/// decay from harmonic to harmonic.
+///
+/// The power at a bin is a sum over 5 bins, and between harmonics over 3.
+/// Different levels read the same bins, so these sums are worked out once and
+/// kept in `work`, whose contents don't matter. A sum that would reach past
+/// 2 kHz is 0.
+fn subharmonic_sums(
+    mag2: &[f32; HALF_BINS + 1],
+    work: &mut [f32; HALF_BINS + 1],
+) -> [f32; WO_LEVELS] {
+    const SHS_DECAY: f32 = 0.93;
+    work.fill(0.0);
+    let (peaks, troughs) = work.split_at_mut(LOW_BINS);
+    for (slot, bins) in peaks[2..LOW_BINS - 1].iter_mut().zip(mag2.windows(5)) {
+        *slot = bins[0] + bins[1] + bins[2] + bins[3] + bins[4];
+    }
+    for (slot, bins) in troughs[1..LOW_BINS].iter_mut().zip(mag2.windows(3)) {
+        *slot = bins[0] + bins[1] + bins[2];
+    }
+
+    let f0_bins: [f32; WO_LEVELS] =
+        std::array::from_fn(|idx| decode_wo(idx as u8) * (FFT_SIZE as f32) / (2.0 * PI));
+    let mut sums = [0.0_f32; WO_LEVELS];
+    let mut hm = 1.0_f32;
+    for m in 1..=24 {
+        for (sum, &f0_bin) in sums.iter_mut().zip(&f0_bins) {
+            let harmonic = (m as f32) * f0_bin;
+            if harmonic > LOW_BINS as f32 {
+                break; // the levels rise, so the rest are past 2 kHz too
+            }
+            let b = nearest_bin(harmonic).min(LOW_BINS - 1);
+            let bt = nearest_bin(((m as f32) + 0.5) * f0_bin).min(LOW_BINS);
+            *sum += hm * peaks[b];
+            *sum -= 0.35 * hm * troughs[bt];
+        }
+        hm *= SHS_DECAY;
+    }
+    sums
+}
+
 /// Computes the causal Non-Linear Pitch (NLP) squared-waveform envelope
 /// magnitude spectrum in 50..400 Hz (bins `12..=106`), its maximum, and its
 /// peak-to-mean prominence ratio.
-fn compute_nlp_spectrum(nlp_buf: &[f32]) -> ([f32; 110], f32, f32) {
-    let nlp_len = nlp_buf.len().min(ANALYSIS_WINDOW);
-    let mut sq = [0.0_f32; ANALYSIS_WINDOW];
-    let mut nlp_sum_sq = 0.0_f32;
-    for i in 0..nlp_len {
-        let s2 = nlp_buf[i] * nlp_buf[i];
-        sq[i] = s2;
-        nlp_sum_sq += s2;
+fn compute_nlp_spectrum(
+    history: &[f32; ANALYSIS_WINDOW],
+    scratch: &mut Spectrum,
+) -> ([f32; 110], f32, f32) {
+    let mut sq = history.map(|x| x * x);
+    let mean_sq = sq.iter().sum::<f32>() / (ANALYSIS_WINDOW as f32);
+    for (x, w) in sq.iter_mut().zip(NLP_HANN.iter()) {
+        *x = (*x - mean_sq) * w;
     }
-    let mean_sq = nlp_sum_sq / (nlp_len.max(1) as f32);
-    let mut re = [0.0_f32; FFT_SIZE];
-    let mut im = [0.0_f32; FFT_SIZE];
-    for i in 0..nlp_len {
-        let w = 0.5 * (1.0 - (2.0 * PI * (i as f32) / (nlp_len as f32)).cos());
-        re[i] = (sq[i] - mean_sq) * w;
-    }
-    fft_radix2(&mut re, &mut im);
+    let Spectrum { re, im } = scratch;
+    real_fft(&sq, re, im);
     let mut nlp_mag = [0.0_f32; 110];
     let mut max_nlp = 1e-9_f32;
     let mut sum_nlp = 0.0_f32;
@@ -967,8 +1086,7 @@ fn compute_nlp_spectrum(nlp_buf: &[f32]) -> ([f32; 110], f32, f32) {
 
 /// Stage 2 fine pitch refinement: full-band (`0..4 kHz`) 2048-point linearly
 /// interpolated harmonic power comb within `±3` indices of `coarse_idx`.
-fn fine_comb_wo(mag2: &[f32; FFT_SIZE / 2 + 1], coarse_idx: usize) -> usize {
-    const HALF_BINS: usize = FFT_SIZE / 2;
+fn fine_comb_wo(mag2: &[f32; HALF_BINS + 1], coarse_idx: usize) -> usize {
     const FINE_RADIUS: usize = 3;
     let lo = coarse_idx.saturating_sub(FINE_RADIUS);
     let hi = (coarse_idx + FINE_RADIUS).min(WO_LEVELS - 1);
@@ -977,11 +1095,11 @@ fn fine_comb_wo(mag2: &[f32; FFT_SIZE / 2 + 1], coarse_idx: usize) -> usize {
     for idx in lo..=hi {
         let wo = decode_wo(idx as u8);
         let f0 = wo * (FFT_SIZE as f32) / (2.0 * PI);
-        let max_m = ((HALF_BINS as f32 / f0).floor() as usize).clamp(1, 80);
+        let max_m = ((HALF_BINS as f32 / f0) as usize).clamp(1, 80);
         let mut energy = 0.0_f32;
         for m in 1..=max_m {
             let c = (m as f32) * f0;
-            let b0 = c.floor() as usize;
+            let b0 = c as usize;
             let frac = c - (b0 as f32);
             if b0 < HALF_BINS {
                 energy += mag2[b0] * (1.0 - frac) + mag2[b0 + 1] * frac;
@@ -1002,40 +1120,20 @@ fn fine_comb_wo(mag2: &[f32; FFT_SIZE / 2 + 1], coarse_idx: usize) -> usize {
 /// 2. Fine refinement: full-band (`0..4 kHz`) 2048-point linearly interpolated
 ///    harmonic power comb within `±3` indices around the coarse candidate.
 fn estimate_pitch_and_sub1(
-    buf: &[f32],
-    nlp_buf: &[f32],
+    buf: &[f32; PITCH_WINDOW],
+    history: &[f32; ANALYSIS_WINDOW],
     prev_wo: f32,
     prev_voiced: bool,
+    scratch: &mut Spectrum,
 ) -> (f32, f32, VoicingFeatures) {
-    const LOW_BINS: usize = 512; // up to 2000 Hz (3.90625 Hz/bin)
-    const HALF_BINS: usize = FFT_SIZE / 2;
-
-    let n = buf.len().min(FFT_SIZE);
-    let mut re = [0.0_f32; FFT_SIZE];
-    let mut im = [0.0_f32; FFT_SIZE];
-    let (mut sum_sq, mut r1, mut prev, mut zc) = (0.0_f32, 0.0_f32, 0.0_f32, 0usize);
-    for (i, &s) in buf.iter().take(n).enumerate() {
-        sum_sq += s * s;
-        if i > 0 {
-            r1 += s * prev;
-            if (s >= 0.0) != (prev >= 0.0) {
-                zc += 1;
-            }
-        }
-        prev = s;
-        let w = 0.5 * (1.0 - (2.0 * PI * (i as f32) / (n as f32)).cos());
-        re[i] = s * w;
-    }
-    let rms = (sum_sq / (n.max(1) as f32)).sqrt();
-    let r1_r0 = if sum_sq > 1e-9 { r1 / sum_sq } else { 0.0 };
-    let zcr = zc as f32 / (n.saturating_sub(1).max(1) as f32);
-    if rms < 1e-4 {
+    let wave = wave_features(buf);
+    if wave.rms < 1e-4 {
         let vf = VoicingFeatures {
             rms: 0.0,
             lh2k: -20.0,
             lh1k: -20.0,
-            zcr,
-            r1_r0,
+            zcr: wave.zcr,
+            r1_r0: wave.r1_r0,
             log_rms: -4.0,
             peak_ratio: 0.0,
             nlp_prom: 0.0,
@@ -1043,55 +1141,30 @@ fn estimate_pitch_and_sub1(
         return (decode_wo(3), 0.0, vf);
     }
 
-    // 1. Speech power spectrum via 2048-pt FFT.
-    fft_radix2(&mut re, &mut im);
-    let mut mag2 = [0.0_f32; HALF_BINS + 1];
-    let mut low_e = 0.0_f32;
-    for k in 1..=HALF_BINS {
-        let p = re[k] * re[k] + im[k] * im[k];
-        mag2[k] = p;
-        if k <= LOW_BINS {
-            low_e += p;
-        }
+    let (nlp_mag, max_nlp, nlp_prom) = compute_nlp_spectrum(history, scratch);
+
+    // 1. Speech power spectrum via 2048-pt FFT, left in the space that held
+    // the transform's real parts.
+    let windowed: [f32; PITCH_WINDOW] = std::array::from_fn(|i| buf[i] * PITCH_HANN[i]);
+    let Spectrum { re: mag2, im } = scratch;
+    real_fft(&windowed, mag2, im);
+    for (re, im) in mag2.iter_mut().zip(im.iter()) {
+        *re = *re * *re + im * im;
     }
-    let (mut e1, mut e2, mut e4, mut max_p) = (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
-    for k in 1..=256 {
-        let p = mag2[k * 4];
-        if k <= 64 {
-            e1 += p;
-            if p > max_p {
-                max_p = p;
-            }
-        }
-        if k <= 128 {
-            e2 += p;
-        } else {
-            e4 += p;
-        }
-    }
-    let (nlp_mag, max_nlp, nlp_prom) = compute_nlp_spectrum(nlp_buf);
-    let vf = VoicingFeatures {
-        rms,
-        lh2k: 10.0 * (e2 / e4.max(1e-9)).log10(),
-        lh1k: 10.0 * (e1 / ((e2 - e1) + e4).max(1e-9)).log10(),
-        zcr,
-        r1_r0,
-        log_rms: (rms + 1e-4).log10(),
-        peak_ratio: if e1 > 1e-9 {
-            (max_p / (e1 / 64.0)).log10()
-        } else {
-            0.0
-        },
-        nlp_prom,
-    };
+    // The search leaves out the constant part of the signal.
+    mag2[0] = 0.0;
+    let low_e: f32 = mag2[1..=LOW_BINS].iter().sum();
+    let vf = voicing_features(&wave, mag2[4..].iter().step_by(4).copied(), nlp_prom);
     if low_e < 1e-6 {
         return (decode_wo(3), nlp_prom, vf);
     }
 
     // 2. Stage 1 (Coarse): Joint NLP + decaying SHS + lag autocorrelation.
-    let ac_lag = compute_lag_autocorr(&buf[..n]);
+    let ac_lag = compute_lag_autocorr(buf);
+    // The transform's imaginary parts are done with, so the sums use their space.
+    let shs_sums = subharmonic_sums(mag2, im);
     let coarse_idx = coarse_nlp_shs_ac_wo(
-        &mag2,
+        &shs_sums,
         low_e,
         &nlp_mag,
         max_nlp,
@@ -1101,10 +1174,225 @@ fn estimate_pitch_and_sub1(
     );
 
     // 3. Stage 2 (Fine): full-band 2048-pt interpolated harmonic power comb.
-    let best_idx = fine_comb_wo(&mag2, coarse_idx);
+    let best_idx = fine_comb_wo(mag2, coarse_idx);
     (
         decode_wo(best_idx as u8).clamp(WO_MIN, WO_MAX),
         nlp_prom,
         vf,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f64::consts::PI as PI64;
+
+    /// Each table worked out once matches the formula it replaces.
+    #[test]
+    fn tables_match_their_formulas() {
+        for (n, &w) in STEP_WINDOW.iter().enumerate() {
+            let want = 0.5 * (1.0 - (2.0 * PI64 * n as f64 / 160.0).cos());
+            assert!((f64::from(w) - want).abs() < 1e-6, "window[{n}] = {w}");
+        }
+        for (n, &w) in PITCH_HANN.iter().enumerate() {
+            let want = 0.5 * (1.0 - (2.0 * PI64 * n as f64 / 320.0).cos());
+            assert!(
+                (f64::from(w) - want).abs() < 1e-6,
+                "pitch window[{n}] = {w}"
+            );
+        }
+        for (n, &w) in NLP_HANN.iter().enumerate() {
+            let want = 0.5 * (1.0 - (2.0 * PI64 * n as f64 / 400.0).cos());
+            assert!((f64::from(w) - want).abs() < 1e-6, "NLP window[{n}] = {w}");
+        }
+        let (window, energy) = &*LPC_HANN;
+        for (n, &w) in window.iter().enumerate() {
+            let want = 0.5 * (1.0 - (2.0 * PI64 * n as f64 / 280.0).cos());
+            assert!((w - want).abs() < 1e-12, "LPC window[{n}] = {w}");
+        }
+        // The squares of a Hann window of length N add up to 3N/8.
+        assert!((energy - 105.0).abs() < 1e-9, "LPC window energy {energy}");
+        for (i, &t) in UNVOICED_TILT.iter().enumerate() {
+            let w = (i + 1) as f64 * 2.0 * PI64 * 50.0 / 8000.0;
+            let want = 0.84 / (1.0 + 0.16 * 0.16 - 0.32 * w.cos()).sqrt();
+            assert!((f64::from(t) - want).abs() < 1e-6, "tilt[{i}] = {t}");
+        }
+    }
+
+    /// A made-up voiced window: a few harmonics of `hz` and some noise.
+    fn test_window(hz: f32) -> [f32; PITCH_WINDOW] {
+        let mut noise = 0x1234_5678_u32;
+        std::array::from_fn(|i| {
+            let t = 2.0 * PI * hz * (i as f32) / SAMPLE_RATE;
+            noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let hiss = (noise >> 16) as f32 / 65_536.0 - 0.5;
+            100.0 * t.sin() + 60.0 * (2.0 * t + 1.0).sin() + 30.0 * (5.0 * t).cos() + 20.0 * hiss
+        })
+    }
+
+    /// The lag autocorrelation's shared sums give the same values as direct
+    /// sums in `f64` for each lag.
+    #[test]
+    fn lag_autocorrelation_matches_direct_sums() {
+        for hz in [55.0, 123.0, 390.0] {
+            let buf = test_window(hz);
+            let ac = compute_lag_autocorr(&buf);
+            for (lag, &got) in ac.iter().enumerate() {
+                let (mut num, mut d1, mut d2) = (0.0_f64, 0.0_f64, 0.0_f64);
+                for (&a, &b) in buf.iter().zip(&buf[lag..]) {
+                    num += f64::from(a) * f64::from(b);
+                    d1 += f64::from(a).powi(2);
+                    d2 += f64::from(b).powi(2);
+                }
+                let want = if (18..=162).contains(&lag) {
+                    num / (d1 * d2).sqrt()
+                } else {
+                    0.0
+                };
+                assert!(
+                    (f64::from(got) - want).abs() < 1e-5,
+                    "{hz} Hz, lag {lag}: {got} against {want}"
+                );
+            }
+        }
+    }
+
+    /// The subharmonic sums from shared bin sums match sums done afresh for
+    /// each pitch level.
+    #[test]
+    fn subharmonic_sums_match_direct_sums() {
+        let mag2: [f32; HALF_BINS + 1] = std::array::from_fn(|k| {
+            if k == 0 {
+                0.0
+            } else {
+                ((k * k) as f32).sin() + 1.5
+            }
+        });
+        let mut work = [f32::NAN; HALF_BINS + 1];
+        let sums = subharmonic_sums(&mag2, &mut work);
+        let total = |bins: std::ops::RangeInclusive<usize>| -> f64 {
+            mag2[bins].iter().map(|&p| f64::from(p)).sum()
+        };
+        for (idx, &got) in sums.iter().enumerate() {
+            // Some harmonics lie exactly between two bins, so the positions
+            // are in `f32` here too, with the library's `round`.
+            let f0 = decode_wo(idx as u8) * 2048.0 / (2.0 * PI);
+            let mut want = 0.0_f64;
+            for m in 1..=((512.0 / f0).floor() as i32).min(24) {
+                let weight = 0.93_f64.powi(m - 1);
+                let b = (m as f32 * f0).round() as usize;
+                if b <= 510 {
+                    want += weight * total(b - 2..=b + 2);
+                }
+                let bt = ((m as f32 + 0.5) * f0).round() as usize;
+                if bt <= 511 {
+                    want -= 0.35 * weight * total(bt - 1..=bt + 1);
+                }
+            }
+            assert!(
+                (f64::from(got) - want).abs() < 1e-4 * want.abs().max(1.0),
+                "level {idx}: {got} against {want}"
+            );
+        }
+    }
+
+    /// Subframe 0's voicing features, from a 512-point spectrum, match the
+    /// ones from every fourth bin of a 2,048-point spectrum.
+    #[test]
+    fn short_spectrum_gives_the_same_voicing_features() {
+        let buf = test_window(140.0);
+        let mut scratch = Spectrum {
+            re: [f32::NAN; HALF_BINS + 1],
+            im: [f32::NAN; HALF_BINS + 1],
+        };
+        let got = extract_voicing_features(&buf, 3.0, &mut scratch);
+        let windowed: Vec<f32> = buf
+            .iter()
+            .zip(PITCH_HANN.iter())
+            .map(|(x, w)| x * w)
+            .collect();
+        let Spectrum { re, im } = &mut scratch;
+        real_fft(&windowed, re, im);
+        let powers = (1..=256).map(|k| re[4 * k] * re[4 * k] + im[4 * k] * im[4 * k]);
+        let want = voicing_features(&wave_features(&buf), powers, 3.0);
+        for (name, got, want) in [
+            ("lh2k", got.lh2k, want.lh2k),
+            ("lh1k", got.lh1k, want.lh1k),
+            ("peak_ratio", got.peak_ratio, want.peak_ratio),
+        ] {
+            assert!((got - want).abs() < 1e-4, "{name}: {got} against {want}");
+        }
+    }
+
+    /// The post filter's stepped cosines and sines give the same gains and
+    /// phases as evaluating the polynomials directly in `f64`.
+    #[test]
+    fn post_filter_matches_direct_polynomials() {
+        let lsps = [0.2, 0.35, 0.6, 0.9, 1.2, 1.5, 1.8, 2.1, 2.5, 2.8];
+        let lpc = lsp_to_lpc(&lsps);
+        for hz in [50.0_f32, 101.0, 399.0] {
+            let wo = 2.0 * PI * hz / SAMPLE_RATE;
+            let count = harmonic_count(wo);
+            let (mut turn_cos, mut turn_sin) = (vec![0.0; count], vec![0.0; count]);
+            fill_turns(wo, wo, &mut turn_cos, &mut turn_sin);
+            let mut post = vec![0.0; count];
+            let (mut cos, mut sin) = (vec![0.0; count], vec![0.0; count]);
+            post_filter(
+                &lpc,
+                wo,
+                (&turn_cos, &turn_sin),
+                &mut post,
+                &mut cos,
+                &mut sin,
+            );
+            for m in 0..count {
+                let w = (m + 1) as f64 * f64::from(wo);
+                // (size, angle) of A at radius `r`.
+                let polar = |r: f64| {
+                    let (mut re, mut im) = (0.0_f64, 0.0_f64);
+                    for (k, &a) in lpc.iter().enumerate() {
+                        let a = f64::from(a) * r.powf(k as f64);
+                        re += a * (k as f64 * w).cos();
+                        im -= a * (k as f64 * w).sin();
+                    }
+                    (re.hypot(im), im.atan2(re))
+                };
+                let gain = polar(0.90).0 / polar(0.95).0;
+                let angle = -polar(1.0).1;
+                let at = format!("{hz} Hz, harmonic {}", m + 1);
+                assert!((f64::from(post[m]) / gain - 1.0).abs() < 1e-3, "{at}: gain");
+                assert!((f64::from(cos[m]) - angle.cos()).abs() < 1e-3, "{at}: cos");
+                assert!((f64::from(sin[m]) - angle.sin()).abs() < 1e-3, "{at}: sin");
+            }
+        }
+    }
+
+    /// Where `|A|²` is nearly 0, the phase is `lpc_response`'s, not one from
+    /// stepped cosines and sines.
+    #[test]
+    fn nearly_cancelled_harmonics_get_a_fresh_phase() {
+        // Eight LSPs crowded round 1 kHz (π/4), the 20th harmonic of 50 Hz.
+        let lsps = [0.75, 0.76, 0.77, 0.78, 0.79, 0.80, 0.81, 0.82, 1.5, 2.5];
+        let lpc = lsp_to_lpc(&lsps);
+        let count = harmonic_count(WO_MIN);
+        let (mut turn_cos, mut turn_sin) = (vec![0.0; count], vec![0.0; count]);
+        fill_turns(WO_MIN, WO_MIN, &mut turn_cos, &mut turn_sin);
+        let mut post = vec![0.0; count];
+        let (mut cos, mut sin) = (vec![0.0; count], vec![0.0; count]);
+        post_filter(
+            &lpc,
+            WO_MIN,
+            (&turn_cos, &turn_sin),
+            &mut post,
+            &mut cos,
+            &mut sin,
+        );
+        let (gain, phase) = lpc_response(&lpc, 20.0 * WO_MIN);
+        assert!(
+            gain >= 100.0,
+            "|1/A| is only {gain}, not a near-cancelling harmonic"
+        );
+        assert!((cos[19] - phase.cos()).abs() < 1e-6, "cos {}", cos[19]);
+        assert!((sin[19] - phase.sin()).abs() < 1e-6, "sin {}", sin[19]);
+    }
 }

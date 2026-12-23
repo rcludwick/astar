@@ -42,3 +42,16 @@ Nothing in `src/` or `tests/` changed. The copy is now astar's: edit it here.
   holds the level while the spectrum stays steady (at least 5 of the 10 LSPs
   within 0.03 rad of the previous frame); garbage still fades. The crate's
   interface is unchanged.
+- 2026-12-21: `src/` (with the new `src/fft.rs` and `src/harmonics.rs`),
+  `tests/parameters_documented.rs`, `tests/speed.rs`, `README.md` and
+  `docs/measurements/parameters.md` re-copied from `astar-m17` `main` at
+  `548f7a2` ("Merge the faster vocoder and the small decoder"). Decoding is
+  about 19 times faster and encoding about 7 times. Speech encodes to the same
+  bits, and the decoded output stays within rounding of the old. The
+  interface, the zero dependencies and the ban on `unsafe` are unchanged.
+  Tables are filled on first use, so the first frame needs about 34.7 KB of
+  stack and later frames about 21.5 KB (it was 40.6 KB). The write-ups that
+  the code's comments point to (`speed.md`, `decoder-tuning.md`,
+  `field-sweeps.md`) came with it. astar-m17's new `micro/` (a whole-number
+  decoder for small radios) was left behind: it is not part of the crate, and
+  `tests/parameters_documented.rs` skips its constants when it is missing.

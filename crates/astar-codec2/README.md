@@ -39,6 +39,14 @@ The code is split into four public modules:
 - `synth`: the analyzer (audio to `FrameParams`) and the synthesizer
   (`FrameParams` to audio).
 
+### A small decoder for handheld radios
+
+[`micro/`](micro/) is a separate package: a decoder for the same 3200 bit/s
+frames that uses only whole numbers. It is for handheld radios with a small
+Cortex-M0+ chip, which has no floating-point unit and little memory. So far it
+only decodes, and no radio has run it yet; it has been tested on a Mac and on
+an emulated chip.
+
 ### 1600 bit/s mode
 
 `MODE_1600` (40 ms frames, 320 samples, still 8 bytes) is also present,

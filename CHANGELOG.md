@@ -13,6 +13,20 @@ pre-release to the patch number, which sorts wrongly: `0.1.10beta` is newer
 than `0.1.9beta` and a string comparison says the opposite. Shipped versions
 are left as they were spelled.
 
+## 0.1.35-beta — 2026-12-22
+
+A small release that makes M17 voice lighter on your Mac.
+
+### Changed
+
+- **The M17 voice codec does far less work.** astar's own Codec 2 now decodes
+  speech about 19 times faster and encodes it about 7 times faster, so an M17
+  call uses less of the processor. It should sound the same as before: speech
+  you send is encoded to exactly the same bits, and what you hear differs only
+  by rounding. The Codec 2 reference library is still there to compare with, in
+  Settings → Vocoders. See
+  [Vocoders](https://rcludwick.github.io/astar/macos/vocoders/).
+
 ## 0.1.34-beta — 2026-12-20
 
 A small release that helps track down a setup wizard problem.
