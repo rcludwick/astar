@@ -1685,10 +1685,20 @@ impl Manager {
     /// from the app's pump loop. (The `tick` reconnect supervisor already reaps
     /// PERMANENT-linked legs; this covers plain inbound-adopted / dialed calls.)
     pub fn reap_hungup(&mut self) -> Vec<CallId> {
+        self.reap_hungup_except(None)
+    }
+
+    /// [`Manager::reap_hungup`], leaving `keep` in the pool whatever its state.
+    /// A call is marked `Hungup` a moment before its hangup event is sent, so
+    /// a caller that acts on that event, and needs the call's microphone and
+    /// speaker then, keeps the call here and removes it itself.
+    pub fn reap_hungup_except(&mut self, keep: Option<CallId>) -> Vec<CallId> {
         let dead: Vec<CallId> = self
             .calls
             .iter()
-            .filter(|(_, c)| matches!(c.call.snapshot().state, CallSnapshotState::Hungup))
+            .filter(|(id, c)| {
+                Some(**id) != keep && matches!(c.call.snapshot().state, CallSnapshotState::Hungup)
+            })
             .map(|(id, _)| *id)
             .collect();
         for id in &dead {

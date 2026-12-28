@@ -1468,10 +1468,10 @@ public final class CallSession {
     /// The app-global spectrum peak-hold decay (dB/s) last pushed to the engine,
     /// so `poll()` can re-assert it on the edge into `.answered` (when the call's
     /// TX/RX analyzers come up at the engine's default and need the configured
-    /// value re-applied). Defaults to the engine default (100). Updated by
+    /// value re-applied). Starts at the engine's own default. Updated by
     /// `setSpectrumDecay(_:)`. `internal` so the `CallSession+Devices` passthrough
     /// (a separate file) can record the value.
-    @ObservationIgnored var spectrumDecayDbPerSec: Float = 100
+    @ObservationIgnored var spectrumDecayDbPerSec: Float = 800
     /// Tracks the previous poll's status so we can fire one-shot work on the
     /// edge into `.answered` (re-asserting the spectrum decay onto the freshly
     /// created TX/RX analyzers).
@@ -2151,7 +2151,7 @@ public final class CallSession {
             // Re-assert the configured spectrum decay on the edge into `.answered`
             // (astar-68a6). The engine's `setSpectrumDecay` only touches analyzers
             // that exist when it's called; the call's TX/RX analyzers come up here,
-            // at the engine's 100 dB/s default — so push the app-global value again
+            // at the engine's 800 dB/s default — so push the app-global value again
             // now that they're live. Edge-only (one push per connect) to stay cheap.
             if snap.status == .answered, lastPolledStatus != .answered {
                 try? station.setSpectrumDecay(dbPerSecond: spectrumDecayDbPerSec)
@@ -2249,6 +2249,7 @@ public final class CallSession {
             advanceRecording(status: snap.status)
             advanceSstv(status: snap.status)
             lastPolledStatus = snap.status
+            openWaitingMicMonitor()
             // "Receiving" = far end keyed (when the node reports it) OR live rx
             // audio activity (the reliable signal for most AllStar nodes). The
             // gate runs every tick so its hangover advances.
@@ -4555,9 +4556,16 @@ public final class CallSession {
             try station.monitorStart(input: input)
             monitorInput = input
         } catch {
-            monitorInput = nil
+            forgetMicMonitor()
+            NSLog("[astar] microphone monitor failed: %@", String(describing: error))
+            micMonitorError = "Couldn’t open the microphone. Is it busy or unplugged?"
             throw error
         }
+        if micMonitorError != nil { micMonitorError = nil }
+        // While a call has the microphone, the engine opens nothing and says
+        // so only in having no spectrum.
+        let pending = (try? station.micSpectrumFramesPerSecond()) == nil
+        if micMonitorPending != pending { micMonitorPending = pending }
         // The mic analyzer comes up at the engine's default decay; re-assert the
         // app-global value onto it now that it's live (astar-68a6). Best-effort.
         try? station.setSpectrumDecay(dbPerSecond: spectrumDecayDbPerSec)
@@ -4570,7 +4578,7 @@ public final class CallSession {
     /// lane. No app caller does that today; holders pair `monitorRetain` with
     /// `monitorRelease`.
     public func monitorStop() throws {
-        monitorInput = nil
+        forgetMicMonitor()
         try station.monitorStop()
     }
 
@@ -4584,6 +4592,33 @@ public final class CallSession {
     /// one is recognised as a device CHANGE rather than a duplicate hold.
     /// `nil` while nothing is held.
     @ObservationIgnored private var monitorInput: String?
+
+    /// Whether someone wants the monitor open and the engine did not open it:
+    /// a call has the microphone.
+    private(set) var micMonitorPending = false
+
+    /// Whether whoever listens to the microphone has to wait for the call to
+    /// end. It then opens by itself, in `poll()`.
+    public var micMonitorWaitsForCall: Bool {
+        micMonitorPending && (status == .dialing || status == .answered)
+    }
+
+    /// Why the microphone last asked for did not open, or `nil`.
+    public private(set) var micMonitorError: String?
+
+    /// No microphone is open, waited for or complained about.
+    private func forgetMicMonitor() {
+        monitorInput = nil
+        if micMonitorPending { micMonitorPending = false }
+        if micMonitorError != nil { micMonitorError = nil }
+    }
+
+    /// The call that had the microphone is over, so open it for whoever still
+    /// waits. One that does not open is not tried again on every poll.
+    private func openWaitingMicMonitor() {
+        guard micMonitorPending, !micMonitorWaitsForCall, monitorRetainCount > 0 else { return }
+        try? monitorStart(input: monitorInput)
+    }
 
     /// Reference-counted `monitorStart`: open the mic lane if it isn't already,
     /// and move it if this holder wants a different device. Pair every call with
@@ -4610,22 +4645,58 @@ public final class CallSession {
         guard monitorRetainCount > 0 else { return }
         monitorRetainCount -= 1
         if monitorRetainCount == 0 {
-            monitorInput = nil
+            forgetMicMonitor()
             try station.monitorStop()
         }
     }
 
-    /// The live peak-held voice-band spectrum (dBFS bins). Poll ~20 Hz while a
-    /// spectrum view is visible.
+    /// The live peak-held voice-band spectrum (dBFS bins). Poll only while a
+    /// spectrum view is visible (at a `SpectrumPace`).
     public func micSpectrum() throws -> [Float] { try station.micSpectrum() }
 
+    /// The top of the band `micSpectrum()`'s bins cover, in Hz.
+    public func micSpectrumTopHz() throws -> Double? { try station.micSpectrumTopHz() }
+
     /// The live peak-held TX (transmit) voice-band spectrum (dBFS bins), for the
-    /// in-call overlaid FFT. Poll ~20 Hz only while the spectrum view is open.
+    /// in-call spectrum. Poll only while that is open (at a `SpectrumPace`).
     public func txSpectrum() throws -> [Float] { try station.txSpectrum() }
 
     /// The live peak-held RX (receive) voice-band spectrum (dBFS bins), for the
-    /// in-call overlaid FFT. Poll ~20 Hz only while the spectrum view is open.
+    /// in-call spectrum. Poll only while that is open (at a `SpectrumPace`).
     public func rxSpectrum() throws -> [Float] { try station.rxSpectrum() }
+
+    /// The top of the band `txSpectrum()`'s and `rxSpectrum()`'s bins cover, in
+    /// Hz; `nil` with no call.
+    public func callSpectrumTopHz() throws -> Double? { try station.callSpectrumTopHz() }
+
+    /// Every frame of the microphone's spectrum since the cursor `after`, and
+    /// the next cursor (see `StationDriving`). Poll only while a spectrum graph
+    /// is open. That is in 2D as well: its history is kept for a switch to 3D.
+    public func micSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        try station.micSpectrumFrames(after: after)
+    }
+
+    /// The same for what the call sends.
+    public func txSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        try station.txSpectrumFrames(after: after)
+    }
+
+    /// The same for what the call receives.
+    public func rxSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        try station.rxSpectrumFrames(after: after)
+    }
+
+    /// How many frames a second `micSpectrumFrames` gets; `nil` while not
+    /// monitoring.
+    public func micSpectrumFramesPerSecond() throws -> Double? {
+        try station.micSpectrumFramesPerSecond()
+    }
+
+    /// How many `txSpectrumFrames` and `rxSpectrumFrames` each get; `nil` with
+    /// no call.
+    public func callSpectrumFramesPerSecond() throws -> Double? {
+        try station.callSpectrumFramesPerSecond()
+    }
 
     /// Characterize the monitored mic from buffered silence; returns opaque
     /// `MicProfile` JSON (`""` when not enough silence has been captured).

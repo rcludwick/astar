@@ -75,9 +75,9 @@ pub use session::nxdn_available;
 #[cfg(feature = "ysf")]
 pub use session::ysf_available;
 pub use session::{
-    AnswerPolicy, ConsoleConfig, ConsoleError, ConsoleSession, LinkConnectSpec, LinkKeyResolver,
-    PictureTarget, RecordTaps, RegisterOutcome, list_devices, m17_available, p25_available,
-    resolve_device,
+    AnswerPolicy, ConsoleConfig, ConsoleError, ConsoleSession, EndedCall, LinkConnectSpec,
+    LinkKeyResolver, PictureTarget, RecordTaps, RegisterOutcome, list_devices, m17_available,
+    p25_available, resolve_device,
 };
 #[cfg(feature = "dstar")]
 pub use session::{dstar_available, dstar_available_with};

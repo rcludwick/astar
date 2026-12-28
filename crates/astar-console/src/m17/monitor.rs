@@ -490,6 +490,12 @@ impl AudioPath {
     /// `false` means the conference end of the sink is gone. `now` is a
     /// parameter so a test can drive the gate without depending on timing.
     fn play(&mut self, pkt: &StreamPacket, now: Instant, shared: &MonitorShared) -> bool {
+        // Before the gate, so a stream that can't be played never holds the
+        // gate's one open slot against a voice stream.
+        if !pkt.lsf.is_playable_voice() {
+            self.track.on_unplayable(pkt, &shared.talkers);
+            return true;
+        }
         if !self.gate.admit(pkt, now) {
             shared.dropped.fetch_add(1, Ordering::Relaxed);
             return true;
@@ -956,6 +962,43 @@ mod tests {
         assert_eq!(rx.try_iter().count(), 12);
         assert_eq!(shared.dropped.load(Ordering::Relaxed), 94);
         assert!(shared.receiving.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn play_keeps_a_stream_it_cannot_decode_out_of_the_conference() {
+        let Some((codec, _backend)) = open_codec2_with(M17Vocoder::Native, &[]) else {
+            panic!("astar's own Codec 2 is compiled into every build and always opens");
+        };
+        let (to_conference, rx) = channel();
+        let mut audio = AudioPath {
+            decoder: Decoder(codec),
+            edge: BusEdge::new(8_000).expect("8 kHz passthrough"),
+            gate: StreamGate::new(),
+            track: RxTrack::new(),
+            to_conference,
+        };
+        let shared = MonitorShared::new();
+        let t0 = Instant::now();
+        // Data, Voice+Data, scrambled and AES streams.
+        for (id, type_field) in [(1, 0x0003), (2, 0x0007), (3, 0x000D), (4, 0x0015)] {
+            let mut pkt = voice_packet_for_test(id, 0, "FAR");
+            pkt.lsf.type_field = type_field;
+            assert!(audio.play(&pkt, t0, &shared), "the receiver is still alive");
+        }
+        assert_eq!(rx.try_iter().count(), 0, "nothing may reach the conference");
+        assert!(!shared.receiving.load(Ordering::Relaxed));
+        assert_eq!(shared.talkers.talker().as_deref(), Some("FAR"));
+
+        // Those streams never ended, and still must not hold up a voice one.
+        assert!(audio.play(&voice_packet_for_test(5, 0, "N0CALL"), t0, &shared));
+        assert_eq!(rx.try_iter().count(), 2);
+        assert!(shared.receiving.load(Ordering::Relaxed));
+
+        // Nor may one name itself as the talker over audible voice.
+        let mut data = voice_packet_for_test(6, 0, "FAR");
+        data.lsf.type_field = 0x0003;
+        assert!(audio.play(&data, t0, &shared));
+        assert_eq!(shared.talkers.talker().as_deref(), Some("N0CALL"));
     }
 
     #[test]

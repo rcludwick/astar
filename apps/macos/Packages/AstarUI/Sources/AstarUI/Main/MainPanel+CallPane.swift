@@ -723,8 +723,8 @@ extension MainPanel {
     }
 
     /// The in-call "Levels & Spectrum" disclosure (astar-8b5b): the TX/RX level
-    /// history graph plus the new overlaid TX(red)/RX(green) FFT canvas, behind a
-    /// native `DisclosureGroup`. Collapsed by default (`ui.spectrumExpanded`).
+    /// history graph plus the call spectrum, in 2D or 3D, behind a native
+    /// `DisclosureGroup`. Collapsed by default (`ui.spectrumExpanded`).
     /// Only shown while connected (it lives inside the `isInCall` card). The FFT
     /// poll is gated on "expanded AND connected" — it starts on expand and stops
     /// on collapse / disconnect / disappear, so it's zero-cost when collapsed.
@@ -733,11 +733,12 @@ extension MainPanel {
             VStack(alignment: .leading, spacing: 8) {
                 LevelGraphView(session: session)
                     .frame(height: 60)
-                OverlaidSpectrumCanvas(tx: callSpectrum.tx, rx: callSpectrum.rx)
-                    .frame(minHeight: 120)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(.quaternary.opacity(0.5)))
+                callSpectrumGraph
+                    .frame(minHeight: spectrum3D ? 200 : 120)
+                    .overlay(alignment: .topTrailing) {
+                        SpectrumViewSwitch(is3D: $spectrum3D, seconds: spectrumPace.seconds)
+                            .darkWhen3D(spectrum3D)
+                    }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 6)
@@ -750,16 +751,37 @@ extension MainPanel {
         .onAppear { callSpectrum.attach(session: session) }
         .onChange(of: spectrumExpanded) { _ in updateSpectrumPolling() }
         .onChange(of: isInCall) { _ in updateSpectrumPolling() }
+        .onChange(of: spectrumPace) { _ in updateSpectrumPolling() }
         .onAppear { updateSpectrumPolling() }
         .onDisappear { callSpectrum.stop() }
     }
 
+    /// The call spectrum in the view the 2D / 3D switch picked.
+    @ViewBuilder
+    private var callSpectrumGraph: some View {
+        if spectrum3D {
+            SpectrumRidges(
+                history: callSpectrum.history, topHz: callSpectrum.topHz,
+                scale: .forCall(floor: spectrum3DFloor), colors: spectrum3DColors)
+        } else {
+            OverlaidSpectrumCanvas(
+                tx: callSpectrum.tx, rx: callSpectrum.rx, topHz: callSpectrum.topHz
+            )
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(.quaternary.opacity(0.5)))
+        }
+    }
+
     /// Start the FFT poll only while the disclosure is open AND connected; stop it
     /// otherwise (collapse, disconnect). Mirrors MicCharacterization's gating.
+    /// The 3D history is cleared between calls only because `isInCall` goes false
+    /// between them: a way to switch calls without that must clear it itself.
+    /// A new pace comes through here too, and starts the graph afresh.
     private func updateSpectrumPolling() {
         if spectrumExpanded && isInCall {
             callSpectrum.attach(session: session)
-            callSpectrum.start()
+            callSpectrum.start(pace: spectrumPace)
         } else {
             callSpectrum.stop()
         }

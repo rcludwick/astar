@@ -886,6 +886,7 @@ release-test:
     ./ci/test_release_sh.sh
     ./ci/test_publish_sh.sh
     ./ci/test_clean_builds_sh.sh
+    ./ci/test_drop_app_products_sh.sh
 
 # The xombe stick hardware tests. Opens ONLY a stick whose USB identity is
 # 2e8a:0009 / x0rro / xombe-stick. Agents may run this (Rob, 2026-12-17);

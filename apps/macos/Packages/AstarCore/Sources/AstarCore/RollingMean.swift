@@ -3,9 +3,9 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 /// A running mean over the last `window` samples — the smoothing behind the mic
-/// analyzer's threshold line. The live spectrum is peak-held and polled at
-/// 20 Hz, so its scan-band median jitters from poll to poll; averaging a
-/// second of it (20 samples) gives a line that holds still long enough to
+/// analyzer's background line. The live spectrum is peak-held and polled 30 or
+/// 60 times a second, so its scan-band median jitters from poll to poll;
+/// averaging a second of it gives a line that holds still long enough to
 /// read against the peaks. Non-finite samples are dropped rather than
 /// poisoning the mean.
 public struct RollingMean {

@@ -25,6 +25,14 @@ struct MicAnalyzerView: View {
     /// (The earlier relative slider's key, `micAnalyzer.peakMarginDb`, is
     /// deliberately abandoned — not migrated, it meant a different thing.)
     @AppStorage("micAnalyzer.thresholdDbfs") private var storedThreshold: Double = -60
+    /// The graph's view is this pane's own; its pace and 3D colours are the
+    /// call spectrum's, from Settings → Spectrum.
+    @AppStorage(MicSpectrum3DPref.key) private var is3D = false
+    @AppStorage(RidgeColors.key) private var colors = RidgeColors.signal
+    @AppStorage(SpectrumPacePref.updatesKey)
+    private var updates = SpectrumPace().updatesPerSecond
+    @AppStorage(SpectrumPacePref.secondsKey) private var seconds = SpectrumPace().seconds
+    private var pace: SpectrumPace { SpectrumPace(updatesPerSecond: updates, seconds: seconds) }
     /// Claimed from `vm.nameFocusPending` — every "+" entry point asks for
     /// focus here, since the field lives in the view and the model can't
     /// reach into it directly.
@@ -50,27 +58,20 @@ struct MicAnalyzerView: View {
                 Spacer(minLength: 0)
             }
 
-            HStack {
-                Text("Profile name").foregroundStyle(.secondary)
-                TextField("e.g. fake icom", text: $vm.profileName)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 220)
-                    .focused($nameFocused)
-                Spacer(minLength: 0)
-            }
+            nameRow
 
-            SpectrumCanvas(
-                bins: vm.spectrum, peaks: vm.detectedPeaks,
-                thresholdDbfs: vm.thresholdDbfs, backgroundDbfs: vm.floorMedianDb
-            )
-            .frame(minHeight: 220)
-            .background(Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+            MicAnalyzerGraph(vm: vm, is3D: is3D, colors: colors)
+                .frame(minHeight: 220)
+                .overlay {
+                    if vm.waitsForCall { callNotice }
+                }
 
             thresholdSlider
 
             controls
 
-            if let err = vm.lastError {
+            // A microphone that did not open is also why Analyze failed.
+            if let err = vm.openError ?? vm.lastError {
                 Text(err).font(.caption).foregroundStyle(.orange)
             }
             Spacer()
@@ -87,13 +88,14 @@ struct MicAnalyzerView: View {
             if let want = vm.selectedInput, !inputs.contains(want) {
                 vm.selectedInput = nil
             }
-            vm.start(input: vm.selectedInput)
+            vm.start(input: vm.selectedInput, pace: pace)
             // Catches a "+" pressed from OUTSIDE the pane: `startNew` sets
             // the flag and then shows the pane in the same call, so the view
             // is born with it already true and never sees an `onChange`.
             claimNameFocus()
         }
         .onDisappear { vm.stop() }
+        .onChange(of: pace) { vm.start(input: vm.selectedInput, pace: $0) }
         // Catches a "+" pressed from INSIDE the pane (the analyzer header's
         // own "+"): the view is already alive, so this is the one that fires.
         .onChange(of: vm.nameFocusPending) { _ in claimNameFocus() }
@@ -104,6 +106,66 @@ struct MicAnalyzerView: View {
     /// turns a claimed request into an actual focus change.
     private func claimNameFocus() {
         if vm.consumeNameFocus() { nameFocused = true }
+    }
+
+    /// Over the empty graph while a call has the microphone.
+    private var callNotice: some View {
+        Text("The microphone is in use by the call. The analyzer starts when the call ends.")
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 300)
+            .padding(16)
+            .darkWhen3D(is3D)
+    }
+
+    /// The profile's name, with the graph's switch at the end of the row. The
+    /// switch is right above the graph's corner, not on it: that is where the
+    /// 2D graph writes the frequencies of high notches. Where that would
+    /// squeeze the name, on a small iPhone or with large text, the switch gets
+    /// a line of its own.
+    private var nameRow: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                nameLabel
+                // The least width the switch may leave the field. The Mac
+                // window at its narrowest still has this much.
+                nameField.frame(minWidth: 110, idealWidth: 110, maxWidth: 220)
+                Spacer(minLength: 0)
+                viewSwitch.padding(.leading, 8)
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    nameLabel
+                    nameField.frame(maxWidth: 220)
+                    Spacer(minLength: 0)
+                }
+                viewSwitch.frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+    }
+
+    private var nameLabel: some View {
+        Text("Profile name").foregroundStyle(.secondary)
+    }
+
+    private var nameField: some View {
+        TextField("e.g. fake icom", text: $vm.profileName)
+            .textFieldStyle(.roundedBorder)
+            .focused($nameFocused)
+    }
+
+    private var viewSwitch: some View {
+        SpectrumViewSwitch(
+            is3D: $is3D, seconds: pace.seconds, backing: is3D ? RidgePalette.panel : nil
+        )
+        .darkWhen3D(is3D)
+        #if os(iOS)
+            // The switch is drawn at the top of a larger area for fingers. Its
+            // drawn part lines up with the row and takes no more height than
+            // that; the rest reaches into the gap above the graph.
+            .padding(.bottom, -14)
+            .alignmentGuide(VerticalAlignment.center) { _ in 15 }
+        #endif
     }
 
     /// The absolute level a bin has to exceed to be notched. Sits directly
@@ -153,6 +215,7 @@ struct MicAnalyzerView: View {
     }
 
     private var slider: some View {
+        // The 3D graph's scale is this same range (`RidgeScale.microphone`).
         Slider(value: $vm.thresholdDbfs, in: -100...(-20), step: 1)
             // Without this the label and value win the row's width and the
             // slider collapses to nothing before the fold ever triggers.
@@ -232,6 +295,7 @@ struct MicAnalyzerView: View {
     @ViewBuilder
     private func actionButtons(shortTitles: Bool) -> some View {
         Button(shortTitles ? "Analyze" : "Analyze (stay silent)") { vm.analyze() }
+            .disabled(vm.waitsForCall)
             .help("Stay silent while the analyzer measures the mic's noise")
         Button(shortTitles ? "Save" : "Save mic profile") { vm.save(now: Date()) }
             .disabled(!vm.canSave)
@@ -248,8 +312,32 @@ struct MicAnalyzerView: View {
     }
 }
 
+/// The microphone's spectrum in the view the switch picked. A view of its own,
+/// because it reads the sound: each reading, 30 or 60 times a second, then
+/// redraws the graph and leaves the rest of the pane alone.
+private struct MicAnalyzerGraph: View {
+    let vm: MicCharacterization
+    let is3D: Bool
+    let colors: RidgeColors
+
+    var body: some View {
+        if is3D {
+            MicSpectrumRidges(
+                history: vm.history, topHz: vm.spectrumTopHz, colors: colors,
+                peaks: vm.detectedPeaks, thresholdDbfs: vm.thresholdDbfs,
+                backgroundDbfs: vm.floorMedianDb)
+        } else {
+            SpectrumCanvas(
+                bins: vm.spectrum, topHz: vm.spectrumTopHz, peaks: vm.detectedPeaks,
+                thresholdDbfs: vm.thresholdDbfs, backgroundDbfs: vm.floorMedianDb
+            )
+            .background(Color.black.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+}
+
 /// Draws peak-held dBFS bins (-120…0) as a filled area on a log frequency axis
-/// (~100 Hz–3.9 kHz), with red markers at the notch frequencies a profile would
+/// (100 Hz to `topHz`), with red markers at the notch frequencies a profile would
 /// filter and two horizontal reference lines: the **background** noise (grey,
 /// where the mic's ambient sits) and the **detection threshold** (orange, the
 /// level Analyze will notch above).
@@ -261,6 +349,8 @@ struct MicAnalyzerView: View {
 /// noise the tone has to be picked out of, not part of the decision.
 private struct SpectrumCanvas: View {
     let bins: [Float]
+    /// The top of the band the bins cover. Unknown, no frequency is marked.
+    let topHz: Double?
     var peaks: [Double] = []
     /// The absolute level the detector will notch above — the slider's value,
     /// drawn on the canvas's own dBFS axis. `nil` draws no line.
@@ -269,15 +359,6 @@ private struct SpectrumCanvas: View {
     /// smoothed there so the line holds still instead of jittering with the
     /// peak hold. `nil` draws no line.
     var backgroundDbfs: Float?
-
-    /// One notch marker: where it sits, its frequency, and how its label
-    /// (if it gets one) is anchored.
-    private struct Marker {
-        let fraction: CGFloat
-        let x: CGFloat
-        let hz: Double
-        let label: UnitPoint?
-    }
 
     var body: some View {
         GeometryReader { geo in
@@ -295,7 +376,11 @@ private struct SpectrumCanvas: View {
                     levelLines(size: size)
                     // Notch markers the profile would filter, labelled with
                     // their frequency (Hz) in red at the top.
-                    let markers = markers(width: size.width)
+                    let markers = NotchMarker.markers(peaks, width: size.width) { hz in
+                        topHz.flatMap {
+                            SpectrumAxis.binFraction(hz, binCount: bins.count, topHz: $0)
+                        }
+                    }
                     ForEach(markers.indices, id: \.self) { i in
                         let marker = markers[i]
                         VLineShape(fraction: marker.fraction, top: 11)  // room for the label
@@ -311,7 +396,9 @@ private struct SpectrumCanvas: View {
                                 .accessibilityHidden(true)
                         }
                     }
-                    SpectrumFrequencyTicks(binCount: bins.count)
+                    if let topHz {
+                        SpectrumFrequencyTicks(binCount: bins.count, topHz: topHz)
+                    }
                 }
                 .frame(width: size.width, height: size.height)
                 // The shapes do not clip on their own; a gridline on the
@@ -322,29 +409,6 @@ private struct SpectrumCanvas: View {
                 // Mac and iPhone only; Android draws its own (see GraphShapes.swift).
                 .drawingGroup()
             }
-        }
-    }
-
-    /// Every notch gets its marker line; a label only when there is room
-    /// for it. Notches cluster (a hum comb puts several within a few tens
-    /// of Hz), and stacked labels overprint into a smear — so labels go
-    /// left to right and one is skipped when it would land within
-    /// `labelGap` points of the last one drawn.
-    private func markers(width: CGFloat) -> [Marker] {
-        let labelGap: CGFloat = 22
-        var lastLabelX: CGFloat = -.infinity
-        let placed = peaks.compactMap { f -> (Double, CGFloat)? in
-            SpectrumAxis.binFraction(f, binCount: bins.count).map { (f, CGFloat($0)) }
-        }
-        return placed.sorted(by: { $0.1 < $1.1 }).map { f, fraction in
-            let x = fraction * width
-            guard x - lastLabelX >= labelGap else {
-                return Marker(fraction: fraction, x: x, hz: f, label: nil)
-            }
-            lastLabelX = x
-            let anchor: UnitPoint =
-                x < 16 ? .topLeading : (x > width - 16 ? .topTrailing : .top)
-            return Marker(fraction: fraction, x: x, hz: f, label: anchor)
         }
     }
 
@@ -415,6 +479,52 @@ private struct SpectrumCanvas: View {
     }
 }
 
+/// One notch marker, in either view of the mic analyzer's graph: where it
+/// sits, its frequency, and how its label (if it gets one) is anchored.
+struct NotchMarker {
+    let fraction: CGFloat
+    let x: CGFloat
+    let hz: Double
+    let label: UnitPoint?
+
+    /// Every notch gets its marker line; a label only when there is room
+    /// for it. Notches cluster (a hum comb puts several within a few tens
+    /// of Hz), and stacked labels overprint into a smear — so labels go
+    /// left to right and one is skipped when it would land within
+    /// `labelGap` points of the last one drawn.
+    ///
+    /// With `labelWidth`, how wide a frequency's label is, one is skipped
+    /// unless it starts 3 points or more after the last one's end. The 3D graph
+    /// uses that; the 2D graph keeps the plain gap.
+    ///
+    /// `place` says how far across a frequency is, 0 to 1. One it has no
+    /// answer for is left out.
+    static func markers(
+        _ peaks: [Double], width: CGFloat, labelWidth: ((Double) -> CGFloat)? = nil,
+        place: (Double) -> Double?
+    ) -> [NotchMarker] {
+        let labelGap: CGFloat = 22
+        var lastLabelX: CGFloat = -.infinity
+        var lastLabelEnd: CGFloat = -.infinity
+        let placed = peaks.compactMap { f in place(f).map { (f, CGFloat($0)) } }
+        return placed.sorted(by: { $0.1 < $1.1 }).map { f, fraction in
+            let x = fraction * width
+            let anchor: UnitPoint =
+                x < 16 ? .topLeading : (x > width - 16 ? .topTrailing : .top)
+            let hasRoom: Bool
+            if let labelWidth = labelWidth?(f) {
+                let start = x - labelWidth * anchor.x
+                hasRoom = start - lastLabelEnd >= 3
+                if hasRoom { lastLabelEnd = start + labelWidth }
+            } else {
+                hasRoom = x - lastLabelX >= labelGap
+                if hasRoom { lastLabelX = x }
+            }
+            return NotchMarker(fraction: fraction, x: x, hz: f, label: hasRoom ? anchor : nil)
+        }
+    }
+}
+
 /// Overlays TWO peak-held dBFS spectra on one shared log-frequency / −120…0 dBFS
 /// canvas for the in-call view (astar-8b5b): TX red, RX green, each a tinted line
 /// over a faint fill, with a small TX/RX legend. Reuses `SpectrumAxis` so it
@@ -423,6 +533,8 @@ private struct SpectrumCanvas: View {
 struct OverlaidSpectrumCanvas: View {
     let tx: [Float]
     let rx: [Float]
+    /// The top of the band both cover. Unknown, no frequency is marked.
+    let topHz: Double?
 
     private let txColor = Color.red
     private let rxColor = Color.green
@@ -442,15 +554,15 @@ struct OverlaidSpectrumCanvas: View {
             // edges already, and stay out of the clipped layer.
             .clipped()
             let binCount = max(tx.count, rx.count)
-            if binCount > 1 {
-                SpectrumFrequencyTicks(binCount: binCount)
+            if binCount > 1, let topHz {
+                SpectrumFrequencyTicks(binCount: binCount, topHz: topHz)
             }
         }
         // Drawn as one flat layer, as the old drawing-context view was:
         // labels land on the same pixels and gradients within one level.
         // Mac and iPhone only; Android draws its own (see GraphShapes.swift).
         .drawingGroup()
-        .overlay(alignment: .topLeading) { legend }
+        .overlay(alignment: .topLeading) { SpectrumLegend() }
     }
 
     @ViewBuilder
@@ -463,11 +575,15 @@ struct OverlaidSpectrumCanvas: View {
         SpectrumSeriesShape(bins: bins, filled: false)
             .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
     }
+}
 
-    private var legend: some View {
+/// The TX/RX colour key both views of the call spectrum carry in their top
+/// left corner.
+struct SpectrumLegend: View {
+    var body: some View {
         HStack(spacing: 10) {
-            legendChip("TX", txColor)
-            legendChip("RX", rxColor)
+            legendChip("TX", .red)
+            legendChip("RX", .green)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)

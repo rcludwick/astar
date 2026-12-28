@@ -139,7 +139,9 @@ impl AudioBackend for WavBackend {
                 let mut pulls_since_patch: u128 = 0;
                 while !thread_stop.load(Ordering::Relaxed) {
                     buf.fill(0.0);
-                    let _ = source.read(&mut buf);
+                    let n = source.read(&mut buf).min(buf.len());
+                    // The file gets the whole buffer, so the rest is silence.
+                    source.played_silence(buf.len() - n, sample_rate);
                     pcm.clear();
                     for &s in &buf {
                         // Same f32-to-i16 device-sample conversion

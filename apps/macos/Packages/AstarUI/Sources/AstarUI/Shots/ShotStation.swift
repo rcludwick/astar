@@ -21,6 +21,37 @@ final class ShotStation: StationDriving {
     /// lowers it while the levels disclosure is open.
     var rxSpectrumPeak: Float = -15
 
+    /// What the microphone sounds like, the band its bins cover, and what
+    /// analyzing it finds: nothing, until a state says otherwise.
+    var micBins = ShotStation.spectrum(peak: -20)
+    var micTopHz: Double? = 3900
+    var characterization = ""
+    /// A call has the microphone: as in the engine, the monitor is asked for
+    /// without an error but opens nothing, so there is nothing to read.
+    var callHasMicrophone = false
+    /// What opening the microphone fails with, and every one asked for.
+    var monitorError: Error?
+    private(set) var monitorInputs: [String?] = []
+
+    /// The frames each spectrum has made, for the 3D views' own readings: none
+    /// until a test adds some. The pictures draw a fixed history instead.
+    var micFrames = Frames()
+    var txFrames = Frames()
+    var rxFrames = Frames()
+    var micFramesPerSecond: Double? = 31.25
+    var callFramesPerSecond: Double? = 62.5
+
+    struct Frames {
+        var all: [[Float]] = []
+
+        /// What the engine answers for a cursor (`StationDriving`).
+        func since(_ after: UInt64) -> (frames: [[Float]], next: UInt64) {
+            let count = UInt64(all.count)
+            if after == .max { return ([], count) }
+            return (Array(all[Int(after > count ? 0 : after)...]), count)
+        }
+    }
+
     /// What `p25State()` answers: `nil` until the P25 picture sets a
     /// live link.
     var p25: P25State?
@@ -233,13 +264,35 @@ final class ShotStation: StationDriving {
     func setRxCompression(_ on: Bool) throws {}
     func setRxCompressionLevel(_ level: Float) throws {}
     func setRxJitter(enabled: Bool, minMs: UInt32, maxMs: UInt32) throws {}
-    func monitorStart(input: String?) throws {}
-    func monitorStop() throws {}
-    func micSpectrum() throws -> [Float] { Self.spectrum(peak: -20) }
+    func monitorStart(input: String?) throws {
+        monitorInputs.append(input)
+        if let monitorError { throw monitorError }
+    }
+    private(set) var monitorStops = 0
+    func monitorStop() throws { monitorStops += 1 }
+    func micSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        micFrames.since(after)
+    }
+    func txSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        txFrames.since(after)
+    }
+    func rxSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        rxFrames.since(after)
+    }
+    func micSpectrumFramesPerSecond() throws -> Double? {
+        callHasMicrophone ? nil : micFramesPerSecond
+    }
+    func callSpectrumFramesPerSecond() throws -> Double? { callFramesPerSecond }
+    func micSpectrum() throws -> [Float] { callHasMicrophone ? [] : micBins }
     func txSpectrum() throws -> [Float] { Self.spectrum(peak: -25) }
     func rxSpectrum() throws -> [Float] { Self.spectrum(peak: rxSpectrumPeak) }
+    /// As in the app: calls run at 16 kHz, the mic monitor at 8 kHz. So the
+    /// pictures show both bands.
+    var callTopHz: Double? = 7900
+    func callSpectrumTopHz() throws -> Double? { callTopHz }
+    func micSpectrumTopHz() throws -> Double? { callHasMicrophone ? nil : micTopHz }
     func characterize(harmonicComb: Bool, peakMarginDb: Float?, thresholdDbfs: Float?)
         throws -> String
-    { "" }
+    { characterization }
     func setMicProfile(_ json: String?) throws {}
 }

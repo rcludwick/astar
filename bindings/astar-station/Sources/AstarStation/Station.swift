@@ -2358,8 +2358,8 @@ public final class Station {
         try check(iax_station_set_vox_preroll_ms(handle, ms))
     }
 
-    /// Set the live spectrum peak-hold decay in dB/second (clamped `1...500`,
-    /// default `100`). Drives the fall-rate of the peak-held spectrum bars
+    /// Set the live spectrum peak-hold decay in dB/second (clamped `1...1600`,
+    /// default `800`). Drives the fall-rate of the peak-held spectrum bars
     /// shared by the mic monitor, the live-call TX, and the live-call RX
     /// analyzers — a single call scrubs every visible spectrum at once. A larger
     /// value makes peaks track downward changes faster, a smaller value holds
@@ -2381,8 +2381,11 @@ public final class Station {
     /// the stream, not just its label — while asking for the device already
     /// monitored is a no-op. The device is resolved before the running monitor
     /// is touched, so a name that resolves to nothing throws and leaves the
-    /// current monitor running. Still call-safe: a no-op if a call is already
-    /// active (the device is already open on the call's mic lane).
+    /// current monitor running. Still call-safe: while a call is active it opens
+    /// nothing (the device is already open on the call's mic lane) and does not
+    /// throw; a monitor on another device is stopped. Then
+    /// `micSpectrumFramesPerSecond()` is `nil`. Call it again when the call has
+    /// ended, whoever ended it.
     ///
     /// Stop it with `monitorStop()`.
     ///
@@ -2402,18 +2405,25 @@ public final class Station {
     }
 
     /// Poll the live voice-band mic spectrum (iax-e73e): an array of peak-held
-    /// dBFS magnitudes (`-120...0`), log-spaced over ~100 Hz..3.9 kHz. Empty
-    /// while not monitoring. Poll-only (no callback); call ~20 Hz to drive a
-    /// spectrum view. The array length is `IAX_SPECTRUM_BINS`.
+    /// dBFS magnitudes (`-120...0`), log-spaced from 100 Hz to `micSpectrumTopHz()`. Empty
+    /// while not monitoring. Poll-only (no callback); call it 30 or 60 times a
+    /// second to drive a spectrum view. The array length is `IAX_SPECTRUM_BINS`.
     public func micSpectrum() throws -> [Float] {
         var buf = [Float](repeating: 0, count: Int(IAX_SPECTRUM_BINS))
         let n = try check(iax_station_mic_spectrum(handle, &buf, UInt(buf.count)))
         return Array(buf.prefix(Int(n)))
     }
 
+    /// The top of the band `micSpectrum()`'s bins cover, in Hz. `nil` while not
+    /// monitoring.
+    public func micSpectrumTopHz() throws -> Double? {
+        let hz = try check(iax_station_mic_spectrum_hi_hz(handle))
+        return hz > 0 ? Double(hz) : nil
+    }
+
     /// Poll the live-call **TX** spectrum (iax-2b09): the audio you're sending on
     /// the active network call, as peak-held dBFS bins (same format as
-    /// `micSpectrum()`). Empty with no active call. Poll-only; call ~20 Hz.
+    /// `micSpectrum()`). Empty with no active call. Poll-only.
     public func txSpectrum() throws -> [Float] {
         var buf = [Float](repeating: 0, count: Int(IAX_SPECTRUM_BINS))
         let n = try check(iax_station_tx_spectrum(handle, &buf, UInt(buf.count)))
@@ -2422,11 +2432,79 @@ public final class Station {
 
     /// Poll the live-call **RX** spectrum (iax-2b09): the audio received from the
     /// far end on the active network call, as peak-held dBFS bins (same format as
-    /// `micSpectrum()`). Empty with no active call. Poll-only; call ~20 Hz.
+    /// `micSpectrum()`). Empty with no active call. Poll-only.
     public func rxSpectrum() throws -> [Float] {
         var buf = [Float](repeating: 0, count: Int(IAX_SPECTRUM_BINS))
         let n = try check(iax_station_rx_spectrum(handle, &buf, UInt(buf.count)))
         return Array(buf.prefix(Int(n)))
+    }
+
+    /// The top of the band `txSpectrum()`'s and `rxSpectrum()`'s bins cover, in
+    /// Hz. It follows the call's sample rate, so it can differ from
+    /// `micSpectrumTopHz()`. `nil` with no active call.
+    public func callSpectrumTopHz() throws -> Double? {
+        let hz = try check(iax_station_call_spectrum_hi_hz(handle))
+        return hz > 0 ? Double(hz) : nil
+    }
+
+    /// Every frame of the microphone's spectrum since the cursor `after`,
+    /// oldest first, and the cursor for the next call. A frame is the bins as
+    /// they stood after one FFT: what `micSpectrum()` gave then. Calling again
+    /// with the cursor gives each frame once.
+    ///
+    /// Start with `UInt64.max`, which means "from now on" and gives none. The
+    /// engine keeps the last 64 frames; if more are waiting, the newest are
+    /// given. While not monitoring there are none, and the cursor stays as it
+    /// is.
+    public func micSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        try spectrumFrames(after, iax_station_mic_spectrum_frames)
+    }
+
+    /// The same for the live call's **TX** spectrum (`txSpectrum()`). With no
+    /// active call there are none.
+    public func txSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        try spectrumFrames(after, iax_station_tx_spectrum_frames)
+    }
+
+    /// The same for the live call's **RX** spectrum (`rxSpectrum()`). With no
+    /// active call there are none.
+    public func rxSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        try spectrumFrames(after, iax_station_rx_spectrum_frames)
+    }
+
+    private func spectrumFrames(
+        _ after: UInt64,
+        _ read: (OpaquePointer?, UnsafeMutablePointer<UInt64>?, UnsafeMutablePointer<Float>?, UInt)
+            -> Int32
+    ) throws -> (frames: [[Float]], next: UInt64) {
+        var cursor = after
+        // Only asking where the end is.
+        if after == .max {
+            try check(read(handle, &cursor, nil, 0))
+            return ([], cursor)
+        }
+        let bins = Int(IAX_SPECTRUM_BINS)
+        let room = Int(IAX_SPECTRUM_FRAMES_KEPT)
+        let frames = try withUnsafeTemporaryAllocation(of: Float.self, capacity: room * bins) {
+            out in
+            let n = try check(read(handle, &cursor, out.baseAddress, UInt(room)))
+            return (0..<Int(n)).map { Array(out[($0 * bins)..<(($0 + 1) * bins)]) }
+        }
+        return (frames, cursor)
+    }
+
+    /// How many frames a second `micSpectrumFrames(after:)` gets. It follows
+    /// the sample rate. `nil` while not monitoring.
+    public func micSpectrumFramesPerSecond() throws -> Double? {
+        let rate = try check(iax_station_mic_spectrum_fft_rate_milli_hz(handle))
+        return rate > 0 ? Double(rate) / 1000 : nil
+    }
+
+    /// How many `txSpectrumFrames(after:)` and `rxSpectrumFrames(after:)` each
+    /// get. `nil` with no active call.
+    public func callSpectrumFramesPerSecond() throws -> Double? {
+        let rate = try check(iax_station_call_spectrum_fft_rate_milli_hz(handle))
+        return rate > 0 ? Double(rate) / 1000 : nil
     }
 
     /// The options `characterize(harmonicComb:peakMarginDb:thresholdDbfs:)`

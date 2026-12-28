@@ -143,7 +143,7 @@ extension CallSession {
     }
 
     /// Set the live spectrum peak-hold decay in dB/second — the app-global
-    /// "Spectrum decay" preference (`ui.spectrumDecayDbPerSec`, default 100). A
+    /// "Spectrum decay" preference (`ui.spectrumDecayDbPerSec`, default 800). A
     /// thin passthrough to `station.setSpectrumDecay`; scrubs every analyzer that
     /// is currently live (mic monitor, active-call TX/RX) at once. Idempotent and
     /// cheap, so it's safe to re-assert whenever a new analyzer appears (a call

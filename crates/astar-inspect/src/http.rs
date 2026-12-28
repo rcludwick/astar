@@ -467,8 +467,10 @@ pub fn handle_request(state: &ServerState, method: &str, path: &str, body: &[u8]
             if state.dtmf.lock().unwrap().is_some() {
                 return HttpResponse::error_json(409, "stop DTMF mic decode before monitoring");
             }
-            // monitor_start is a no-op while a call is live (the call's mic lane
-            // already feeds the spectrum), so this is safe during a call too.
+            // While a call is live, monitor_start opens nothing (the call's mic
+            // lane already feeds the spectrum), so this is safe during a call
+            // too. It still looks the device up: a name that matches no device
+            // is an error, and another device stops a monitor left running.
             match state
                 .station
                 .monitor_start(req.input.as_deref().filter(|s| !s.is_empty()))
@@ -483,8 +485,9 @@ pub fn handle_request(state: &ServerState, method: &str, path: &str, body: &[u8]
             state.station.monitor_stop();
             HttpResponse::ok_json()
         }
-        // Poll ~20 Hz to draw the live spectrum. Returns the peak-held log-binned
-        // dBFS values (0 bins when not monitoring — the UI then shows the floor).
+        // Poll 30 or 60 times a second to draw the live spectrum. Returns the
+        // peak-held log-binned dBFS values (0 bins when not monitoring — the
+        // UI then shows the floor).
         ("GET", "/spectrum") => {
             // iax-2b09: a `?source=` selector picks which stream's spectrum to
             // return. Default `mic` keeps the original no-call mic-monitor view

@@ -1617,12 +1617,32 @@ impl Station {
             self.session.lock().unwrap().disconnect_inbound();
             return;
         }
-        let detached = self.session.lock().unwrap().detach();
+        // Both under one lock. Between two, a snapshot on another thread could
+        // end the call, and `detach` would then close its devices itself,
+        // with the session locked.
+        let (ended, detached) = {
+            let mut session = self.session.lock().unwrap();
+            (session.take_ended_call(), session.detach())
+        };
+        if let Some(ended) = ended {
+            ended.close();
+        }
         if let Some((call, manager)) = detached {
             // Off-lock: join the call thread, then drop the Manager (its router
             // closes the cpal streams). Both can briefly block on CoreAudio.
             let _ = call.hangup(None);
             drop(manager);
+        }
+    }
+
+    /// Close the microphone and speaker of a dialed call that ended by itself
+    /// (the far end hung up, refused or stopped answering), so that they do
+    /// not stay open until someone calls [`Station::disconnect`]. Every
+    /// snapshot does this. The session is unlocked before anything is closed.
+    fn close_ended_call(&self) {
+        let ended = self.session.lock().unwrap().take_ended_call();
+        if let Some(ended) = ended {
+            ended.close();
         }
     }
 
@@ -3946,6 +3966,11 @@ impl Station {
     }
 
     /// Latest call state (meters, status, `ptt`/`remote_ptt`, rtt). Cheap; poll it.
+    ///
+    /// The exception is one call for each dialed call that ends by itself (the
+    /// far end hung up, refused or stopped answering): the snapshot that finds
+    /// it ended closes its microphone and speaker before returning, and may
+    /// block while the audio system does that. The session is not locked then.
     #[must_use]
     pub fn snapshot(&self) -> ConsoleState {
         // The DTMF sequencer is poll-driven off this method (iax-4b7a): the
@@ -3961,6 +3986,7 @@ impl Station {
         // The session guard above was a statement temporary and is released:
         // lock order is arbiter → session, so the arbiter may be taken here.
         self.observe_ptt_call(&mut relock(&self.ptt), &mut snap);
+        self.close_ended_call();
         // iax-f2b8-fix Fix 2: override the session's dirs-blind
         // `astar_console::m17_available()` mirror with the dirs-aware,
         // memoized `Station::m17_available()` — the contract documented at
@@ -4035,12 +4061,20 @@ impl Station {
     /// A live event loop (such as the harness SSE stream) uses this to re-emit
     /// the last known state while connect/disconnect hold the lock, so the
     /// stream stays responsive and never freezes on the lock.
+    ///
+    /// It never waits for the lock, but it can still block in one case: like
+    /// [`Station::snapshot`], the one call that finds a dialed call ended by
+    /// itself closes that call's microphone and speaker before returning.
     #[must_use]
     pub fn try_snapshot(&self) -> Option<ConsoleState> {
         let mode = self.mode();
         // The guard moves into the closure and is released when it returns,
         // before the arbiter is touched below (lock order arbiter → session).
-        let mut snap = self.session.try_lock().ok().map(|mut s| s.snapshot())?;
+        let (mut snap, ended) = self
+            .session
+            .try_lock()
+            .ok()
+            .map(|mut s| (s.snapshot(), s.take_ended_call()))?;
         snap.mode = mode;
         // iax-f2b8-fix Fix 2: same dirs-aware override as `snapshot()`.
         snap.m17_available = self.m17_available();
@@ -4056,6 +4090,11 @@ impl Station {
         };
         if let Some(mut arbiter) = arbiter {
             self.observe_ptt_call(&mut arbiter, &mut snap);
+        }
+        // Once per call that ended by itself, this closes its devices, which
+        // can take a moment (see `close_ended_call`). No lock is held for it.
+        if let Some(ended) = ended {
+            ended.close();
         }
         Some(snap)
     }
@@ -5229,9 +5268,13 @@ impl Station {
     /// Call it again to change mics: asking for a **different** resolved device
     /// stops the running monitor and opens the new one (a front-end's device
     /// picker must be able to move the stream, not just its label); asking for
-    /// the device already monitored is a no-op. Still call-safe: a **no-op** if
-    /// a call is already active (the device is already open on the call's mic
-    /// lane — never double-open it). Stop it with [`Station::monitor_stop`].
+    /// the device already monitored is a no-op. Still call-safe: while a call is
+    /// active it **opens nothing** (the device is already open on the call's mic
+    /// lane — never double-open it) and still returns `Ok`; a monitor left on a
+    /// different device is stopped, so what is heard is never another mic than
+    /// the one asked for. [`Station::mic_spectrum_fft_rate_hz`] says whether a
+    /// monitor is open; ask again when the call has ended, however it ended.
+    /// Stop it with [`Station::monitor_stop`].
     ///
     /// The device is resolved BEFORE the running monitor is touched, so a name
     /// that resolves to nothing is an error that leaves the current monitor
@@ -5240,15 +5283,14 @@ impl Station {
     /// # Errors
     /// [`StationError::Audio`] if the device can't be resolved or opened.
     pub fn monitor_start(&self, input: Option<&str>) -> Result<(), StationError> {
-        // No-op when a call is live: the device is already open on the call's
-        // mic lane; opening it again would contend with CoreAudio.
-        if self.session.lock().unwrap().is_active() {
-            return Ok(());
-        }
+        // A call that ended by itself may still have the device open, if no
+        // snapshot has closed it yet.
+        self.close_ended_call();
         let backend = (self.make_backend)();
         let device =
             astar_console::resolve_device(backend.as_ref(), input, astar_audio::Direction::Input)
                 .map_err(|e| StationError::Audio(e.to_string()))?;
+        let call_active = self.session.lock().unwrap().is_active();
         let mut slot = self.monitor.lock().unwrap();
         if slot.as_ref().is_some_and(|(current, _)| current == &device) {
             return Ok(()); // already monitoring THIS device — idempotent
@@ -5256,6 +5298,11 @@ impl Station {
         // A different device: drop the running monitor first so the two never
         // overlap on one capture device, then open the new one.
         *slot = None;
+        // Open nothing when a call is live: the device is already open on the
+        // call's mic lane; opening it again would contend with CoreAudio.
+        if call_active {
+            return Ok(());
+        }
         let backend = (self.make_backend)();
         let monitor =
             astar_audio::MicMonitor::start(backend, &device, astar_audio::StreamConfig::default())
@@ -5322,8 +5369,9 @@ impl Station {
 
     /// Copy the live voice-band mic spectrum (iax-e73e) into `out` and return the
     /// number of log-binned dBFS values written (`0` if not monitoring). Poll
-    /// this ~20 Hz to draw the spectrum. The bins are log-spaced over the voice
-    /// band (~100 Hz..3.9 kHz) and peak-held so a steady whine stays visible.
+    /// this 30 or 60 times a second to draw the spectrum. The bins are
+    /// log-spaced from 100 Hz to [`Station::mic_spectrum_hi_hz`] and peak-held
+    /// so a steady whine stays visible.
     pub fn mic_spectrum(&self, out: &mut [f32]) -> usize {
         match self.monitor.lock().unwrap().as_ref() {
             Some((_, mon)) => mon.spectrum_into(out),
@@ -5331,11 +5379,40 @@ impl Station {
         }
     }
 
+    /// The mic spectrum's frames after cursor `after`: whole sets of bins, one
+    /// for each FFT, oldest first in `out`. Returns how many were written and
+    /// the cursor for the next call, so that calling with it gives each frame
+    /// once. `u64::MAX` starts from now and gives none
+    /// ([`astar_audio::SpectrumAnalyzer::frames_since`]). While not monitoring
+    /// there are none, and the cursor stays as it is.
+    pub fn mic_spectrum_frames(&self, after: u64, out: &mut [f32]) -> (usize, u64) {
+        match self.monitor.lock().unwrap().as_ref() {
+            Some((_, mon)) => mon.spectrum_frames_since(after, out),
+            None => (0, after),
+        }
+    }
+
+    /// How many frames a second [`Station::mic_spectrum_frames`] gets, or
+    /// `None` when not monitoring.
+    #[must_use]
+    pub fn mic_spectrum_fft_rate_hz(&self) -> Option<f32> {
+        let monitor = self.monitor.lock().unwrap();
+        monitor.as_ref().map(|(_, mon)| mon.spectrum_fft_rate_hz())
+    }
+
+    /// Upper edge (Hz) of the band [`Station::mic_spectrum`]'s bins cover, or
+    /// `None` when not monitoring.
+    #[must_use]
+    pub fn mic_spectrum_hi_hz(&self) -> Option<f32> {
+        let monitor = self.monitor.lock().unwrap();
+        monitor.as_ref().map(|(_, mon)| mon.spectrum_hi_hz())
+    }
+
     /// Copy the live-call TX spectrum (iax-2b09) into `out` and return the number
     /// of log-binned dBFS values written (`0` if no active call / unrouted mic).
     /// Unlike [`Station::mic_spectrum`] (a no-call mic-monitor view), this taps
     /// the ACTIVE call's mic lane post-DSP, pre-encode PCM — the audio going out
-    /// to the node. Same log bins / peak-hold as the mic monitor; poll ~20 Hz.
+    /// to the node. Same log bins / peak-hold as the mic monitor.
     /// A pure observer that never perturbs the call or the mic-monitor device.
     pub fn tx_spectrum(&self, out: &mut [f32]) -> usize {
         self.session.lock().unwrap().tx_spectrum(out)
@@ -5344,14 +5421,43 @@ impl Station {
     /// Copy the live-call RX spectrum (iax-2b09) into `out` and return the number
     /// of log-binned dBFS values written (`0` if no active call). Taps the
     /// ACTIVE call's output bus post-mix decoded PCM — the audio received from
-    /// the node. Same log bins / peak-hold as the mic monitor; poll ~20 Hz.
+    /// the node. Same log bins / peak-hold as the mic monitor.
     /// A pure observer.
     pub fn rx_spectrum(&self, out: &mut [f32]) -> usize {
         self.session.lock().unwrap().rx_spectrum(out)
     }
 
+    /// [`Station::mic_spectrum_frames`] for the live call's TX spectrum. With
+    /// no active call there are none, and the cursor stays as it is.
+    pub fn tx_spectrum_frames(&self, after: u64, out: &mut [f32]) -> (usize, u64) {
+        self.session.lock().unwrap().tx_spectrum_frames(after, out)
+    }
+
+    /// [`Station::mic_spectrum_frames`] for the live call's RX spectrum. With
+    /// no active call there are none, and the cursor stays as it is.
+    pub fn rx_spectrum_frames(&self, after: u64, out: &mut [f32]) -> (usize, u64) {
+        self.session.lock().unwrap().rx_spectrum_frames(after, out)
+    }
+
+    /// How many frames a second the live call's two spectra get, or `None`
+    /// with no active call. Like [`Station::call_spectrum_hi_hz`] it follows
+    /// the call's sample rate.
+    #[must_use]
+    pub fn call_spectrum_fft_rate_hz(&self) -> Option<f32> {
+        self.session.lock().unwrap().call_spectrum_fft_rate_hz()
+    }
+
+    /// Upper edge (Hz) of the band the live call's bins cover, for both
+    /// [`Station::tx_spectrum`] and [`Station::rx_spectrum`], or `None` with no
+    /// active call. It follows the call's sample rate, so it is not always
+    /// [`Station::mic_spectrum_hi_hz`]: the mic monitor has a rate of its own.
+    #[must_use]
+    pub fn call_spectrum_hi_hz(&self) -> Option<f32> {
+        self.session.lock().unwrap().call_spectrum_hi_hz()
+    }
+
     /// Set the spectrum peak-hold decay in dB/SECOND (iax-8616), clamped to a
-    /// sane range internally (`1..=500`). The default is 100 dB/s. This drives
+    /// sane range internally (`1..=1600`). The default is 800 dB/s. This drives
     /// the fall-rate of the peak-held spectrum bars; a larger value makes peaks
     /// track downward changes faster, a smaller value holds them longer.
     ///
@@ -5361,7 +5467,7 @@ impl Station {
     /// every visible spectrum at once. It applies to the analyzers that are
     /// CURRENTLY live: the mic monitor if monitoring, and the active call's TX/RX
     /// if a call is up. Analyzers created later (start monitoring / dial after
-    /// this call) come up at the 100 dB/s default; re-apply after they exist to
+    /// this call) come up at the 800 dB/s default; re-apply after they exist to
     /// scrub them too.
     pub fn set_spectrum_decay(&self, db_per_sec: f32) {
         // Mic monitor (if running).

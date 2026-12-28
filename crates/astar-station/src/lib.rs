@@ -118,7 +118,7 @@ pub use astar_asl3::{Asl3Error, PortalCredentials};
 pub use astar_audio::CpalBackend;
 pub use astar_audio::{
     CharacterizeOpts, DenoiseChain, DenoiseStatus, DeviceInfo, MONITOR_SAME_DEVICE, MicProfile,
-    MonitorState, NotchSpec, SPECTRUM_BINS,
+    MonitorState, NotchSpec, SPECTRUM_BINS, SPECTRUM_FRAMES_KEPT,
 };
 // The monitor's status and edge types are feature-independent in
 // astar-console, so a consumer (astar-server) names them in every build.

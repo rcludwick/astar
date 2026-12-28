@@ -127,6 +127,25 @@ pub trait OutputSource: Send {
     /// slots so partial fills are safe.
     fn read(&mut self, out: &mut [f32]) -> usize;
 
+    /// The device played `samples` mono samples of silence at `rate`, because
+    /// [`Self::read`] had nothing left. `rate` is the rate of whoever padded,
+    /// which on a resampled device is the device's own.
+    ///
+    /// Together with the samples `read` returned, that is all the device
+    /// played. The rest of a request `read` could not fill was not played: a
+    /// caller may ask for more than it needs. So a source that follows the
+    /// sound in real time, as the spectrum of
+    /// [`OutputBus`](crate::router::OutputBus) does, counts its silence here.
+    ///
+    /// `samples` is at most one callback's worth: a source may do work for
+    /// every one of them before it returns, as `OutputBus` does, which turns
+    /// them into FFTs while it holds the spectrum's lock.
+    ///
+    /// Whoever pads after a short read calls it, and a source that wraps
+    /// another must forward it. Called on the same thread as `read`;
+    /// implementations must not block or allocate. The default does nothing.
+    fn played_silence(&mut self, _samples: usize, _rate: u32) {}
+
     /// Called once per cpal callback after rendering, with the post-mix
     /// peak amplitude in `0.0..=1.0`. Default impl discards.
     fn meter(&mut self, _level: f32) {}
@@ -1488,6 +1507,7 @@ fn fill_output(
         // callback with real audio still queued. Termination is guaranteed —
         // every n > 0 read drains the source toward n == 0.
         if n == 0 {
+            source.played_silence(frames_needed - produced_mono.len(), device_rate);
             produced_mono.resize(frames_needed, 0.0);
             break;
         }
@@ -2498,6 +2518,10 @@ mod heard_tap_timing {
             }
             n
         }
+
+        fn played_silence(&mut self, samples: usize, rate: u32) {
+            self.bus.played_silence(samples, rate);
+        }
     }
 
     /// The i16 the heard tap writes for one sent sample (the bus turns i16
@@ -2725,6 +2749,258 @@ mod heard_tap_timing {
             check(48_000, 480, jitter_ms);
             check(44_100, 512, jitter_ms);
             check(BUS_RATE, 320, jitter_ms);
+        }
+    }
+}
+
+/// The receive spectrum gets the sound at the speed the device plays it: the
+/// real samples of every read, and silence only where `fill_output` pads. The
+/// real `Mixer`, `OutputBus`, `fill_output` and resampler, on a made-up clock.
+#[cfg(test)]
+mod rx_spectrum_speed {
+    use super::*;
+    use crate::mixer::{Mixer, RxFrame};
+    use crate::router::OutputBus;
+    use crate::spectrum::{SPECTRUM_BINS, SPECTRUM_FLOOR_DBFS, SpectrumAnalyzer};
+    use std::collections::VecDeque;
+    use std::sync::mpsc::Sender;
+    use std::sync::{Arc, Mutex};
+
+    const TONE_HZ: f64 = 1_000.0;
+    /// Start-up, before anything is judged.
+    const SETTLE_S: f64 = 1.0;
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Feed {
+        /// All the sound is waiting before the first callback.
+        Flowing,
+        /// A 20 ms piece every 20 ms.
+        Trickling,
+        /// As above, with 300 ms missing out of every second.
+        Broken,
+        /// No call on the bus.
+        NoCall,
+    }
+
+    /// One speaker and what plays on it.
+    struct Speaker {
+        bus: OutputBus,
+        device_rate: u32,
+        bus_rate: u32,
+        callback_frames: usize,
+        resampler: Option<AntiAliasResampler>,
+        src_buf: Vec<f32>,
+        up_buf: Vec<f32>,
+        residual: VecDeque<f32>,
+        spectrum: Arc<Mutex<SpectrumAnalyzer>>,
+        to_bus: Option<Sender<RxFrame>>,
+        feed: Feed,
+        pieces: usize,
+        callbacks: usize,
+    }
+
+    impl Speaker {
+        fn new(device_rate: u32, bus_rate: u32, callback_frames: usize, feed: Feed) -> Self {
+            let mixer = Arc::new(Mutex::new(Mixer::new()));
+            let to_bus = (feed != Feed::NoCall).then(|| {
+                let (tx, rx) = std::sync::mpsc::channel::<RxFrame>();
+                mixer.lock().unwrap().add_call(rx);
+                tx
+            });
+            let bus = OutputBus::new(mixer, bus_rate);
+            Self {
+                spectrum: bus.rx_spectrum(),
+                bus,
+                device_rate,
+                bus_rate,
+                callback_frames,
+                resampler: (device_rate != bus_rate)
+                    .then(|| AntiAliasResampler::new(bus_rate, device_rate).expect("resampler")),
+                src_buf: Vec::new(),
+                up_buf: Vec::new(),
+                residual: VecDeque::new(),
+                to_bus,
+                feed,
+                pieces: 0,
+                callbacks: 0,
+            }
+        }
+
+        fn time(&self) -> f64 {
+            (self.callbacks * self.callback_frames) as f64 / f64::from(self.device_rate)
+        }
+
+        /// Send piece `self.pieces` of the tone, unless it is one that is lost.
+        fn send_piece(&mut self) {
+            let len = self.bus_rate as usize / 50;
+            let k = self.pieces;
+            self.pieces += 1;
+            if self.feed == Feed::Broken && k % 50 >= 35 {
+                return;
+            }
+            if let Some(tx) = &self.to_bus {
+                tx.send(RxFrame::from(tone(self.bus_rate, k * len, len)))
+                    .unwrap();
+            }
+        }
+
+        /// Play until `until` seconds have gone by.
+        fn play(&mut self, until: f64) {
+            if self.feed == Feed::Flowing {
+                while (self.pieces as f64) < (until + 1.0) * 50.0 {
+                    self.send_piece();
+                }
+            }
+            while self.time() < until {
+                while self.pieces as f64 * 0.02 <= self.time() && self.feed != Feed::Flowing {
+                    self.send_piece();
+                }
+                let mut out = vec![0.0_f32; self.callback_frames * 2];
+                fill_output(
+                    &mut out,
+                    2,
+                    1,
+                    self.device_rate,
+                    self.bus_rate,
+                    self.resampler.as_mut(),
+                    &mut self.src_buf,
+                    &mut self.up_buf,
+                    &mut self.residual,
+                    &mut self.bus,
+                );
+                self.callbacks += 1;
+            }
+        }
+
+        fn ffts(&self) -> u64 {
+            self.spectrum.lock().unwrap().fft_count()
+        }
+
+        fn bins(&self) -> [f32; SPECTRUM_BINS] {
+            let mut bins = [0.0; SPECTRUM_BINS];
+            self.spectrum.lock().unwrap().copy_into(&mut bins);
+            bins
+        }
+    }
+
+    fn tone(rate: u32, from: usize, len: usize) -> Vec<i16> {
+        (from..from + len)
+            .map(|i| {
+                let turn = std::f64::consts::TAU * TONE_HZ * i as f64 / f64::from(rate);
+                (0.5 * 32_767.0 * turn.sin()) as i16
+            })
+            .collect()
+    }
+
+    fn loudest(bins: &[f32]) -> (usize, f32) {
+        bins.iter()
+            .copied()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap()
+    }
+
+    /// FFTs a second over ten seconds, and what it should be.
+    fn measure(device_rate: u32, bus_rate: u32, callback_frames: usize, feed: Feed) -> (f64, f64) {
+        let mut speaker = Speaker::new(device_rate, bus_rate, callback_frames, feed);
+        speaker.play(SETTLE_S);
+        let (from, start) = (speaker.ffts(), speaker.time());
+        speaker.play(SETTLE_S + 10.0);
+        let rate = (speaker.ffts() - from) as f64 / (speaker.time() - start);
+        let promised = f64::from(speaker.spectrum.lock().unwrap().fft_rate_hz());
+        (rate, promised)
+    }
+
+    fn check(rates: [(u32, u32); 2]) {
+        let mut wrong = Vec::new();
+        for (device_rate, bus_rate) in rates {
+            for feed in [Feed::Flowing, Feed::Trickling, Feed::Broken, Feed::NoCall] {
+                let (rate, promised) = measure(device_rate, bus_rate, 512, feed);
+                let line = format!(
+                    "{device_rate} Hz device, {bus_rate} Hz bus, {feed:?}: \
+                     {rate:.1} FFTs/s, promised {promised}"
+                );
+                println!("{line}");
+                if (rate / promised - 1.0).abs() > 0.02 {
+                    wrong.push(line);
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn as_many_ffts_a_second_as_promised_on_a_48k_device() {
+        check([(48_000, 16_000), (48_000, 8_000)]);
+    }
+
+    #[test]
+    fn as_many_ffts_a_second_as_promised_on_a_44k1_device() {
+        check([(44_100, 16_000), (44_100, 8_000)]);
+    }
+
+    #[test]
+    fn as_many_ffts_a_second_as_promised_without_a_resampler() {
+        check([(16_000, 16_000), (8_000, 8_000)]);
+    }
+
+    /// Sound that trickles in looks like the same sound without the speaker:
+    /// one clean peak, and no splatter from silence between the pieces.
+    #[test]
+    fn a_tone_through_the_speaker_is_as_clean_as_the_tone_itself() {
+        for (device_rate, bus_rate) in [(48_000, 16_000), (48_000, 8_000), (44_100, 16_000)] {
+            let what = format!("{device_rate} Hz device, {bus_rate} Hz bus");
+            let mut speaker = Speaker::new(device_rate, bus_rate, 512, Feed::Trickling);
+            speaker.play(3.0);
+            let played = speaker.bins();
+
+            let mut direct = SpectrumAnalyzer::new(bus_rate);
+            let sound: Vec<f32> = tone(bus_rate, 0, bus_rate as usize * 3)
+                .iter()
+                .map(|&s| f32::from(s) / 32_768.0)
+                .collect();
+            direct.push(&sound);
+            let mut alone = [0.0; SPECTRUM_BINS];
+            direct.copy_into(&mut alone);
+
+            let (at, level) = loudest(&played);
+            let (expected_at, expected) = loudest(&alone);
+            assert_eq!(at, expected_at, "{what}");
+            assert!(
+                (level - expected).abs() < 0.1,
+                "{what}: {level}, not {expected}"
+            );
+            for (i, (&p, &a)) in played.iter().zip(&alone).enumerate() {
+                assert!(
+                    p < a.max(-85.0) + 1.0,
+                    "{what}: bin {i} is at {p:.1} dBFS, {a:.1} in the tone itself"
+                );
+            }
+        }
+    }
+
+    /// The trace falls when receiving stops, at the speed that was set, and
+    /// all the way down.
+    #[test]
+    fn the_spectrum_falls_at_the_set_speed_when_receiving_stops() {
+        for (device_rate, bus_rate) in [(48_000, 16_000), (44_100, 8_000), (16_000, 16_000)] {
+            let what = format!("{device_rate} Hz device, {bus_rate} Hz bus");
+            let mut speaker = Speaker::new(device_rate, bus_rate, 512, Feed::Trickling);
+            speaker.spectrum.lock().unwrap().set_decay_db_per_sec(20.0);
+            speaker.play(1.0);
+            assert!(loudest(&speaker.bins()).1 > -20.0, "{what}");
+            speaker.feed = Feed::NoCall;
+            speaker.to_bus = None;
+            // The last of the sound is out of the FFT's window by then.
+            speaker.play(1.35);
+            let (before, start) = (loudest(&speaker.bins()).1, speaker.time());
+            speaker.play(2.35);
+            let (after, end) = (loudest(&speaker.bins()).1, speaker.time());
+            let speed = f64::from(before - after) / (end - start);
+            println!("{what}: falls {speed:.1} dB/s, set to 20");
+            assert!((speed - 20.0).abs() < 1.5, "{what}: {speed:.1} dB/s");
+            speaker.play(7.5);
+            assert!(loudest(&speaker.bins()).1 <= SPECTRUM_FLOOR_DBFS, "{what}");
         }
     }
 }

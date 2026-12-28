@@ -13,8 +13,8 @@ To run without a Dock icon, right-click the menu-bar icon and uncheck **Show in
 Dock**. The change applies immediately and persists across launches.
 
 <figure markdown="span">
-  ![The astar window on macOS: connected to a node, with live TX and RX meters, the levels and spectrum view, and the DTMF dialpad open](../images/macos-app.png){ width="333" }
-  <figcaption>Connected, receiving, with the spectrum and dialpad open.</figcaption>
+  ![The astar window on macOS: connected to a node, with live TX and RX meters, the levels graph, the 3D spectrum, and the DTMF dialpad open](../images/macos-app-3d.png){ width="364" }
+  <figcaption>Connected, receiving, with the 3D spectrum and dialpad open.</figcaption>
 </figure>
 
 [Download astar.dmg](https://github.com/rcludwick/astar/releases/latest){ .md-button .md-button--primary }
@@ -42,7 +42,9 @@ Dock**. The change applies immediately and persists across launches.
 * **Dialpad** — sends DTMF commands to the remote node.
 * **Quick settings** — active config's PTT hardware, input/output devices,
   gains, VOX threshold and hang time, codec, and talk timer.
-* **Level meters and spectrum** — live TX and RX levels and spectrum.
+* **Level meters and spectrum** — live TX and RX levels, and which pitches are
+  in the sound, now (2D) or over the last few seconds (3D). See
+  [The call spectrum](spectrum.md).
 * **Record** — saves the call to an audio file. See [Recording](recording.md).
 * **SSTV picture card** — displays incoming SSTV images on AllStarLink or
   EchoLink calls and saves finished images to a folder and gallery window.
@@ -113,6 +115,10 @@ a config uses either Bluetooth PTT or a USB radio interface. See
   [Reflector directory](reflectors.md) — saved setups and directory lookup.
 * [Hardware](hardware.md), [Bluetooth PTT button](bluetooth-ptt.md), and
   [Vocoders](vocoders.md) — USB radio interfaces, PTT, and vocoder dongles.
+* [The call spectrum](spectrum.md) — reading the 2D and 3D views of a call's
+  sound.
+* [The mic analyzer](mic-analyzer.md) — finding and removing the steady tones a
+  microphone picks up.
 * [EchoLink](echolink.md) — sign-in and connecting to stations.
 * [Setting up DMR](dmr.md) — your radio ID, network passwords, and testing them.
 * [Recording](recording.md) and [SSTV pictures](sstv.md) — call recording, and

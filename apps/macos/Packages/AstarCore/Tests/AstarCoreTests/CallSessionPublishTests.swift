@@ -61,8 +61,8 @@ final class CallSessionPublishTests: XCTestCase {
                 .map { String($0.dropFirst()) })
         XCTAssertEqual(observed, Set(callSessionObservedProperties.keys))
         XCTAssertEqual(
-            observed.count, 116,
-            "the 111 that were @Published, sstvOutgoing, lastPictureRefusal stickChoice, the DMR credits and m17Vocoder")
+            observed.count, 118,
+            "the 111 that were @Published, sstvOutgoing, lastPictureRefusal stickChoice, the DMR credits, m17Vocoder and the mic monitor's two")
     }
 
     /// Pins notifications: what a view would redraw for. Observation drops
@@ -281,6 +281,8 @@ let callSessionObservedProperties: [String: PartialKeyPath<CallSession>] = [
     "activeCallNetwork": \CallSession.activeCallNetwork,
     "lastDialFailure": \CallSession.lastDialFailure,
     "audioDeviceWarning": \CallSession.audioDeviceWarning,
+    "micMonitorPending": \CallSession.micMonitorPending,
+    "micMonitorError": \CallSession.micMonitorError,
     "monitorState": \CallSession.monitorState,
     "monitorMuted": \CallSession.monitorMuted,
     "vocoderSerials": \CallSession.vocoderSerials,

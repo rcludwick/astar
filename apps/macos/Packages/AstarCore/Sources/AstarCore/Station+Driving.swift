@@ -289,8 +289,21 @@ public struct NullStation: StationDriving {
     public func monitorStart(input: String?) throws {}
     public func monitorStop() throws {}
     public func micSpectrum() throws -> [Float] { [] }
+    public func micSpectrumTopHz() throws -> Double? { nil }
     public func txSpectrum() throws -> [Float] { [] }
     public func rxSpectrum() throws -> [Float] { [] }
+    public func callSpectrumTopHz() throws -> Double? { nil }
+    public func micSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        ([], after)
+    }
+    public func txSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        ([], after)
+    }
+    public func rxSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        ([], after)
+    }
+    public func micSpectrumFramesPerSecond() throws -> Double? { nil }
+    public func callSpectrumFramesPerSecond() throws -> Double? { nil }
     public func characterize(harmonicComb: Bool, peakMarginDb: Float?, thresholdDbfs: Float?)
         throws -> String
     { "" }

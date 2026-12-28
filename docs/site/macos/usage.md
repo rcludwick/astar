@@ -18,8 +18,10 @@ Planned topics for this page:
 * Push-to-talk: UI press-and-hold, hardware operator key, Bluetooth PTT button, and VOX.
 * Favorites, recents, and audio configs.
 * Sending DTMF commands to the far end.
-* Reading the level meters and spectrum display.
-* Microphone characterization and per-profile gain.
+* Reading the level meters. The spectrum display has its own page now:
+  [The call spectrum](spectrum.md).
+* Per-profile microphone gain. Making a mic profile has its own page now:
+  [The mic analyzer](mic-analyzer.md).
 * M17, D-Star, and System Fusion sessions.
 
 Related pages available now:

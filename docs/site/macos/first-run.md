@@ -220,7 +220,7 @@ Nodes dialed with `@address` are saved in recents and favorites exactly as typed
 
 You can export and import settings in whole or in part to transfer them to another Mac; see [Audio configs, backup and transfer](configs.md). Your portal password is never exported and must be entered again on the new Mac. Cloud or network-drive sync is not supported.
 
-**Mic profiles.** Click **+** next to Mic Profile in Quick settings to characterize a microphone (measuring its noise floor and notching out hum and whine) and save the result as a named profile. Run this once for each microphone you use regularly.
+**Mic profiles.** Click **+** next to Mic Profile in Quick settings to characterize a microphone (measuring its noise floor and notching out hum and whine) and save the result as a named profile. Run this once for each microphone you use regularly. [The mic analyzer](mic-analyzer.md) explains the steps and the graph, in 2D and in 3D.
 
 **Configs.** A config groups a device pair, gains, and a mic profile under a name. **System Default** is the built-in default config. Save your headset setup as its own config to switch between rigs from a single menu.
 

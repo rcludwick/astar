@@ -125,13 +125,44 @@ impl MicMonitor {
 
     /// Copy the current log-binned, peak-held spectrum (dBFS) into `out` (up to
     /// `out.len()` bins) and return the number of bins written (iax-e73e). The
-    /// front-end polls this ~20 Hz to draw the live mic spectrum.
+    /// front-end polls this 30 or 60 times a second to draw the live mic
+    /// spectrum.
     pub fn spectrum_into(&self, out: &mut [f32]) -> usize {
         self.shared
             .lock()
             .expect("monitor tap mutex")
             .spectrum
             .copy_into(out)
+    }
+
+    /// The spectrum's frames after cursor `after`, and the next cursor
+    /// ([`SpectrumAnalyzer::frames_since`]).
+    pub fn spectrum_frames_since(&self, after: u64, out: &mut [f32]) -> (usize, u64) {
+        self.shared
+            .lock()
+            .expect("monitor tap mutex")
+            .spectrum
+            .frames_since(after, out)
+    }
+
+    /// How many spectrum frames a second of the microphone gives.
+    #[must_use]
+    pub fn spectrum_fft_rate_hz(&self) -> f32 {
+        self.shared
+            .lock()
+            .expect("monitor tap mutex")
+            .spectrum
+            .fft_rate_hz()
+    }
+
+    /// Upper edge (Hz) of the band [`Self::spectrum_into`]'s bins cover.
+    #[must_use]
+    pub fn spectrum_hi_hz(&self) -> f32 {
+        self.shared
+            .lock()
+            .expect("monitor tap mutex")
+            .spectrum
+            .hi_hz()
     }
 
     /// Set the spectrum peak-hold decay (dB/SECOND, clamped, iax-8616) on the
@@ -230,6 +261,9 @@ mod tests {
             "1 kHz monitored tone should light its log bin: {}",
             out[bin]
         );
+        let mut frames = vec![0.0_f32; 2 * SPECTRUM_BINS];
+        assert_eq!(mon.spectrum_frames_since(24, &mut frames), (1, 25));
+        assert_eq!(frames[..SPECTRUM_BINS], out);
     }
 
     #[test]

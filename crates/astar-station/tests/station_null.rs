@@ -355,6 +355,7 @@ fn mic_spectrum_returns_zero_until_monitoring_then_bins() {
         0,
         "no spectrum without a monitor"
     );
+    assert_eq!(s.mic_spectrum_hi_hz(), None);
     // While monitoring → a full set of log bins (floored, since the NullBackend
     // tap is never driven in this offline test).
     s.monitor_start(None).expect("monitor");
@@ -364,6 +365,26 @@ fn mic_spectrum_returns_zero_until_monitoring_then_bins() {
         astar_audio::SPECTRUM_BINS,
         "monitoring yields the full log-bin set"
     );
+    // The monitor always runs at 8 kHz, whatever rate the calls use.
+    assert_eq!(s.mic_spectrum_hi_hz(), Some(3_900.0));
+    assert_eq!(s.mic_spectrum_fft_rate_hz(), Some(31.25));
+    s.monitor_stop();
+}
+
+#[test]
+fn spectrum_frames_leave_the_cursor_alone_until_there_is_an_analyzer() {
+    let s = test_station(StationConfig::default());
+    let mut out = [0.0_f32; astar_audio::SPECTRUM_BINS];
+    for cursor in [0, 12, u64::MAX] {
+        assert_eq!(s.mic_spectrum_frames(cursor, &mut out), (0, cursor));
+        assert_eq!(s.tx_spectrum_frames(cursor, &mut out), (0, cursor));
+        assert_eq!(s.rx_spectrum_frames(cursor, &mut out), (0, cursor));
+    }
+    assert_eq!(s.mic_spectrum_fft_rate_hz(), None);
+    assert_eq!(s.call_spectrum_fft_rate_hz(), None);
+    s.monitor_start(None).expect("monitor");
+    // No FFT has run yet, so "from now on" is from the first one.
+    assert_eq!(s.mic_spectrum_frames(u64::MAX, &mut out), (0, 0));
     s.monitor_stop();
 }
 

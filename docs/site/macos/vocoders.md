@@ -73,6 +73,11 @@ by every M17 radio and reflector, and hears them. The choice only decides which
 code does the work on your Mac. Nothing switches by itself, and a change applies
 to the next M17 connection; a link that is already up keeps the codec it opened.
 
+An M17 stream can also carry data, voice mixed with data, or encrypted voice.
+astar can't turn any of those into speech, so it stays silent and shows only the
+callsign of the station sending. You hear plain 3200 bit/s voice, which is what
+M17 calls normally use. `astar-server`'s M17 monitor follows the same rule.
+
 If the reference can't be opened on your Mac, its menu entry is grayed out and a
 line under the row says so. If you had chosen the reference earlier (on a build
 or Mac that had it), the row keeps showing your choice and turns orange, and M17

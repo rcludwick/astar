@@ -1020,3 +1020,120 @@ Stage 3: build AstarUI with Skip for Android, and keep the meters, level graph a
 ### astar-phone-callshot — `phone-call.sh` hangs on its screenshot
 
 In `apps/macos/Tools/phone-call.sh`, the in-script `xcrun simctl io "$UDID" screenshot` hangs (the script gives up after 30 s). It may be reading stdin; try `</dev/null` on that command.
+
+### astar-phone-shotdiff — `just phone-shots-check` blocks its own next run
+*P3 low · bug · labels: tooling, ios, cx:1*
+
+When a picture has changed, `compare-shots.py` leaves the difference images in
+`apps/macos/build/phone-shots/current/phone/diff/`. The next run then stops at
+once with "refusing …/current/phone: it holds diff", because the guard at the top
+of `apps/macos/Tools/phone-shots.sh` allows only PNGs in that folder. Until it is
+fixed, move `diff` away by hand. The Mac's `shots.sh` allows a `diff` folder that
+holds only PNGs, and clears it with the old pictures; do the same here.
+
+### astar-spectrum3d-android — the 3D call spectrum on Android
+*P3 low · feature · labels: android, audio, ui, cx:3*
+
+The Mac and the iPhone draw the last few seconds of the call spectrum in 3D
+(`docs/FEATURES.md`, "Call spectrum"; `docs/site/macos/spectrum.md`). Android
+draws its graphs directly in Compose (astar-phone-skipbuild), so it needs its
+own drawing of the ridges, the 2D / 3D switch, and the Reduce Motion rule.
+
+`SpectrumHistory` and `SpectrumPace` in AstarCore are shared and hold the ridges
+and the live line. Every frame of the engine's becomes a ridge with a time of its
+own (62.5 a second in a 16 kHz call, 31.25 from the mic analyzer's 8 kHz), read
+through `txSpectrumFrames(after:)` and its two siblings; how far back a ridge
+stands is its age. `CallSpectrum` in AstarUI has the rules for reading them,
+such as what happens when the key goes down. The rest of the arithmetic is plain
+Swift in `SpectrumRidges.swift`: where each line sits (`RidgeGeometry`), how the
+lines step with Reduce Motion (`RidgeMoment`), how thick and strong they are for
+how many there are (`RidgeStyle`), the corners of the still floor, and how many
+points a line has. `RidgePalette` there has the colours, dark in both appearances, and says how
+a line fades where it meets the floor. Move all that to AstarCore rather than
+write it twice in Kotlin.
+
+The Mac and the iPhone draw the ridges on the GPU with Metal (`RidgeMetal.swift`),
+and fall back to SwiftUI shapes when they can't. Metal exists only on Apple's
+systems, so Android starts with the shapes: `RidgeRenderer` picks them by itself
+where there is no Metal, and `RidgeShapes` builds without it. They draw about 30 of
+the ridges, chosen by number (`RidgeGeometry.shapeStride`); all 188 or 375 need a
+GPU. Whether Android gets
+GPU drawing of its own is for the mobile work to decide, once its cost there has
+been measured.
+
+The mic analyzer has the same 3D view (`docs/site/macos/mic-analyzer.md`), so Android
+owes that one too. `MicSpectrumRidges` draws the call's ridges on a fixed scale of
+−100 to −20 dBFS and puts the marks over them. `MicRidgeLayout` there says where each
+mark goes, and `NotchMarker` which notches get a number. Both are plain arithmetic,
+so move them with `RidgeGeometry`. `MicCharacterization` fills the history.
+
+### astar-spectrum-tx-picture — sending a picture can leave the last over's red trace on the 2D graph
+*P3 low · bug · labels: audio, engine, sstv, cx:2*
+
+Found by reading the code, not reproduced. The engine's transmit spectrum
+analyzer forgets the last over when the transmit gate opens (`MicSlot::set_gate`
+in `crates/astar-audio/src/router.rs`). Sending a picture goes another way:
+`Manager::key_for_picture` (`crates/astar-iax/src/manager.rs`) keys the call but
+leaves the microphone's gate shut, so with VOX off the analyzer is neither
+cleared nor fed. The app sees the call keyed and draws the analyzer's held peaks,
+so the red 2D trace would stand still on the last voice over for the whole
+picture. The 3D graph gets no new lines from it. Only the graph is wrong, not
+what is sent.
+
+Reproduce it in a test first. Likely fix: have `key_for_picture` call
+`SpectrumAnalyzer::forget_sound` on the routed mic's lane, without opening the
+gate.
+
+A rarer case of the same kind: the gate does not clear the analyzer when VOX
+pre-roll is on, because the analyzer then hears the microphone all along. If
+pre-roll is switched on between two overs less than about 0.25 seconds apart,
+the end of the first can still show at the start of the second.
+
+### astar-spectrum3d-slow-drawable — a slow drawable that does arrive keeps the 3D graph on the GPU
+*P3 low · bug · labels: ui, macos, ios, cx:1*
+
+Found by reading the code, not reproduced. `RidgeSurfaceDriver` in
+`RidgeMetal.swift` (AstarUI) waits on the main thread in two places, and
+push-to-talk waits with it. If `waitUntilScheduled()` takes 0.5 seconds or more,
+the graph switches to drawing with shapes on the processor. `nextDrawable` is
+timed too, but only counts as too slow when it returns nothing. One that takes
+0.5 seconds or more and then does return a drawable changes nothing, so the graph
+can hold up the main thread like that again and again. Treat it like the other
+long waits: show that frame, then switch. The tests' stand-in screen
+(`RidgeMetalTests`) can already make a refusal slow; it needs the same for a
+drawable it does give.
+
+### astar-phone-analyzer-after-call — on the iPhone, the mic analyzer may not start when a call ends
+*P3 normal · bug · labels: ios, audio, cx:1*
+
+Found by reading the code on 2026-12-27; not proven, because it needs a real
+iPhone. When a call ends by itself, `CallSession.poll()` gives the phone's audio
+session back (`endCallAudio()`) before it opens the microphone for an analyzer
+that was waiting (`openWaitingMicMonitor()`). With no audio session the
+microphone probably does not open, and the analyzer shows "Couldn’t open the
+microphone. Is it busy or unplugged?" instead of starting. Check it on a phone,
+then give the analyzer an audio session of its own.
+
+### astar-micmonitor-retry — a microphone that failed to open is not tried again for a second holder
+*P3 low · bug · labels: audio, cx:1*
+
+Found by reading the code on 2026-12-27. The Mic Analyzer and the VOX test share
+one microphone through `CallSession.monitorRetain`, which opens it for the first
+holder, and again only if a later one names a different device. When opening
+fails, `monitorInput` is left `nil`, which is also how System Default is written.
+A second holder asking for System Default therefore looks like it wants what is
+already open, and nothing is tried. Remember that nothing is open separately from
+which device was asked for.
+
+### astar-narrowband-images — telephone-quality calls gain a mirror image above 4 kHz
+*P3 low · bug · labels: audio, engine, cx:3*
+
+When a call arrives at 8 kHz, the engine brings it up to its own 16 kHz with
+`Resampler1` (`crates/astar-audio/src/resample.rs`), which draws straight lines
+between samples and has no filter. That leaves a mirror image of the voice above
+4 kHz. Test tones through the resampler and the real analyzer measured it: a
+3 kHz tone at -14 dBFS leaves -21 dBFS at 5 kHz, a 2 kHz tone at -12 leaves -27
+at 6 kHz, and a 1 kHz tone at -11 leaves -39 at 7 kHz. The call spectrum shows
+it to the right of the 4k mark. Whether it can be heard as harshness hasn't been
+checked by ear. A low-pass or polyphase step up would remove it; measure the
+added delay and processor cost.

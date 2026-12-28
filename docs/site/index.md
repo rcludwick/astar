@@ -46,7 +46,7 @@ Questions and bug reports are welcome on the
 
 </div>
 <div class="astar-hero__shot" markdown>
-![The astar popover on macOS: connected to a node, with live TX and RX meters, the levels and spectrum view, and the DTMF dialpad open](images/macos-app.png)
+![The astar popover on macOS: connected to a node, with live TX and RX meters, the levels graph, the 3D spectrum, and the DTMF dialpad open](images/macos-app-3d.png)
 </div>
 </div>
 

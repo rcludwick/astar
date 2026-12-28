@@ -84,10 +84,23 @@ struct VLineShape: Shape {
 }
 
 /// Shared log-frequency / dBFS axis math for the voice-band spectrum canvases.
-/// Mirrors the engine's spectrum band (SPECTRUM_LO_HZ…SPECTRUM_HI_HZ) so the
-/// single-series mic analyzer and the overlaid in-call TX/RX FFT agree.
+/// The band starts at the engine's SPECTRUM_LO_HZ. Its top depends on the
+/// sample rate the bins came from, so every caller passes the one the engine
+/// gave with them.
 enum SpectrumAxis {
-    static let fLo = 100.0, fHi = 3900.0
+    static let fLo = 100.0
+
+    /// The frequencies marked along the floor of a band that ends at `topHz`.
+    /// The last is the real top. A round number too close to it to leave its
+    /// label room is left out.
+    static func ticks(topHz: Double) -> [(label: String, hz: Double)] {
+        let round: [(label: String, hz: Double)] = [
+            ("100", 100), ("500", 500), ("1k", 1000), ("2k", 2000), ("4k", 4000),
+        ]
+        let tenths = Int((topHz / 100).rounded())
+        let top = tenths % 10 == 0 ? "\(tenths / 10)k" : "\(tenths / 10).\(tenths % 10)k"
+        return round.filter { $0.hz <= topHz * 0.6 } + [(label: top, hz: topHz)]
+    }
 
     /// A dBFS level as the UI spells it: a typographic minus (U+2212), which
     /// aligns with digits in a monospaced-digit font where a hyphen does not.
@@ -109,9 +122,9 @@ enum SpectrumAxis {
     /// Mirrors the engine's `idx = floor(pos · binCount)` mapping; otherwise a
     /// tone drawn in bin `idx` (at `idx/(binCount-1)`) and a marker at the
     /// continuous `pos` disagree by up to a bin width.
-    static func binFraction(_ f: Double, binCount: Int) -> Double? {
-        guard f > 0, binCount > 1 else { return nil }
-        let pos = (log(f) - log(fLo)) / (log(fHi) - log(fLo))
+    static func binFraction(_ f: Double, binCount: Int, topHz: Double) -> Double? {
+        guard f > 0, binCount > 1, topHz > fLo else { return nil }
+        let pos = (log(f) - log(fLo)) / (log(topHz) - log(fLo))
         let clamped = min(1, max(0, pos))
         let idx = min(Int(clamped * Double(binCount)), binCount - 1)
         return Double(idx) / Double(binCount - 1)
@@ -184,22 +197,22 @@ struct SpectrumGridlines: View {
 /// rest are centred on their frequency.
 struct SpectrumFrequencyTicks: View {
     let binCount: Int
-
-    private static let ticks: [(String, Double)] = [
-        ("100", 100), ("500", 500),
-        ("1k", 1000), ("2k", 2000), ("3.9k", 3900),
-    ]
+    /// The top of the band the bins cover.
+    let topHz: Double
 
     var body: some View {
+        let ticks = SpectrumAxis.ticks(topHz: topHz)
         GeometryReader { geo in
-            ForEach(Self.ticks.indices, id: \.self) { i in
-                let tick = Self.ticks[i]
-                if let frac = SpectrumAxis.binFraction(tick.1, binCount: binCount) {
+            ForEach(ticks.indices, id: \.self) { i in
+                let tick = ticks[i]
+                if let frac = SpectrumAxis.binFraction(
+                    tick.hz, binCount: binCount, topHz: topHz)
+                {
                     let anchor: UnitPoint =
                         i == 0
                         ? .bottomLeading
-                        : (i == Self.ticks.count - 1 ? .bottomTrailing : .bottom)
-                    Text(tick.0).font(.caption2).foregroundColor(.secondary)
+                        : (i == ticks.count - 1 ? .bottomTrailing : .bottom)
+                    Text(tick.label).font(.caption2).foregroundColor(.secondary)
                         .pinned(
                             anchor,
                             at: CGPoint(x: CGFloat(frac) * geo.size.width, y: geo.size.height))

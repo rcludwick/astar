@@ -126,10 +126,6 @@ echo "add the frameworks the serialport USB enumeration needs (macOS):"
 echo "  -framework IOKit -framework CoreFoundation"
 echo "The AstarSerial SwiftPM target declares these via linkerSettings already."
 
-# Force the next macOS app build to relink + re-embed the framework. An
-# incremental xcodebuild does not reliably notice that the gitignored
-# xcframework binary was swapped underneath it, which can leave the app linked
-# against a STALE core (the astar-ec79 parrot-TX bug). Removing the built
-# products forces a fresh link/embed; compiled intermediates in
-# apps/macos/build/DD are reused, so this is cheap.
-rm -rf "$REPO/apps/macos/build/DD/Build/Products"
+# Force the next macOS app build to relink + re-embed the framework, without
+# deleting an astar that is running (it would lose its microphone).
+"$REPO/ci/drop-app-products.sh"

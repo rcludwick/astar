@@ -113,6 +113,9 @@ public final class ShotEnvironment {
     /// The level graph's history: 120 fixed samples through the graph's
     /// own 40-sample window. A change check appends to it.
     let levelHistory = LevelGraphFixedHistory(ShotCatalog.levelHistory)
+    /// The 3D spectrum's thirty fixed ridges and live line. The change checks
+    /// add readings.
+    let spectrumHistory = SpectrumFixedHistory(ShotCatalog.spectrumHistory)
 
     /// How many pieces of work a state started that its picture must
     /// wait for, such as a directory sync. The renderer turns the run
@@ -369,6 +372,10 @@ public final class ShotEnvironment {
                 .appObjects(objects)
                 .environment(settingsDisclosure)
                 .environment(\.levelGraphFixedHistory, levelHistory)
+                .environment(\.spectrumFixedHistory, spectrumHistory)
+                // The pictures must not depend on the machine having a GPU,
+                // and a Metal layer would not show in them anyway.
+                .environment(\.ridgeRenderer, .shapes)
                 .environment(\.signInAdvancedOpen, signInAdvancedOpen)
                 .defaultAppStorage(defaults)
                 .environment(\.colorScheme, scheme)

@@ -408,8 +408,12 @@ fn run_loop(p: RunLoopParams) {
                 .store(link_to_u8(fsm.state()), Ordering::Relaxed);
         }
         if let Some(pkt) = step.voice {
-            rx.on_voice(&pkt, Instant::now(), &shared.receiving, &shared.talkers);
-            decode_and_forward(codec.as_mut(), &mut rx, &pkt, &call_audio);
+            if pkt.lsf.is_playable_voice() {
+                rx.on_voice(&pkt, Instant::now(), &shared.receiving, &shared.talkers);
+                decode_and_forward(codec.as_mut(), &mut rx, &pkt, &call_audio);
+            } else {
+                rx.on_unplayable(&pkt, &shared.talkers);
+            }
         }
 
         // 4. Keepalive tick (answers PING with PONG via FsmAction::Send;

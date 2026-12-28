@@ -9,7 +9,7 @@
 use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -23,6 +23,7 @@ use astar_iax::{
     LinkRoster, LinkSpec, LinkTransport, Manager, RegisterOptions, Registrar, Registration,
     RegistrationEvent, WgLinkConfig, WgStackStatus,
 };
+use astar_iax_core::session::FailReason;
 use astar_iax_core::session::auth::Secret;
 
 #[cfg(feature = "dmr")]
@@ -317,6 +318,24 @@ struct M17MonitorLeg {
     last: &'static str,
 }
 
+/// What a dialed call that ended by itself leaves to close: its thread and the
+/// sound streams nothing else was using. Handed out by
+/// [`ConsoleSession::take_ended_call`], because closing them can block and so
+/// must happen with the session unlocked.
+#[must_use = "close it with the session unlocked"]
+pub struct EndedCall {
+    call: Option<Call>,
+    streams: Vec<Box<dyn StreamHandle>>,
+}
+
+impl EndedCall {
+    /// Join the call's thread and close its streams. Both can block briefly.
+    pub fn close(self) {
+        drop(self.call);
+        drop(self.streams);
+    }
+}
+
 /// Drives a single web-transceiver call and exposes a pollable [`ConsoleState`].
 /// Front-end-agnostic: the web harness, a later TUI, and the astar Tauri app all
 /// consume this. Not `Sync`-shared internally — front-ends wrap it in a `Mutex`.
@@ -332,6 +351,13 @@ pub struct ConsoleSession {
     link_event_rx: Option<Receiver<LinkEvent>>,
     /// The single active call's pool id (`None` = idle).
     active: Option<CallId>,
+    /// `true` once the dialed call in `active` has ended by itself. The call
+    /// stays in `active`, so its status can still be read, until
+    /// [`Self::disconnect`] or [`Self::detach`]; the next dial resets this.
+    /// It says nothing while `active` is `None`.
+    active_ended: bool,
+    /// What that call left to close, until someone takes it.
+    ended_call: Option<EndedCall>,
     /// Monotonic count of calls that have reached the answered state, surfaced
     /// as `ConsoleState::answered_seq`. Bumped once per newly-answered call
     /// (inbound adopt AND WT dial) so a multi-call node fires the join greeting
@@ -626,6 +652,8 @@ impl ConsoleSession {
             manager: None,
             link_event_rx: None,
             active: None,
+            active_ended: false,
+            ended_call: None,
             answered_seq: 0,
             events: None,
             input_gain: Gain::new(),
@@ -1571,7 +1599,8 @@ impl ConsoleSession {
     /// if device resolution / dial fails.
     ///
     /// # Reconnecting
-    /// A remote hangup does not auto-clear the call; the session stays "busy"
+    /// A remote hangup gives the call's audio devices back
+    /// ([`Self::take_ended_call`]) but does not auto-clear the call; the session stays "busy"
     /// (a fresh `connect` returns [`ConsoleError::AlreadyConnected`]) until the
     /// front-end calls [`ConsoleSession::disconnect`]. Call `disconnect` after
     /// observing a `Hangup`/`Failed` status before dialing again.
@@ -1690,6 +1719,7 @@ impl ConsoleSession {
         let events = manager.take_events(id);
 
         self.active = Some(id);
+        self.active_ended = false;
         self.events = events;
         self.tracer = crate::tracer::Tracer::new(2048);
         self.frames = Some(frx);
@@ -2045,6 +2075,7 @@ impl ConsoleSession {
                     return;
                 }
                 self.active = Some(id);
+                self.active_ended = false;
                 self.events = Some(events);
                 self.frames = None;
                 self.inbound_active = true;
@@ -2693,12 +2724,20 @@ impl ConsoleSession {
             self.state.vox_level_db = -60.0;
             return Ok(());
         }
-        if let Some(id) = self.active.take() {
-            // Hang up the active call but keep the Manager alive so inbound
-            // calls can later be adopted into the same engine (iax-a1fb P1).
-            if let Some(mgr) = self.manager.as_mut() {
-                mgr.hangup(id, None)?;
-            }
+        self.disconnect_call()
+    }
+
+    /// [`Self::disconnect`] for the IAX2 call, and for a session with nothing up.
+    fn disconnect_call(&mut self) -> Result<(), ConsoleError> {
+        self.ended_call = None;
+        // Hang up the active call but keep the Manager alive so inbound
+        // calls can later be adopted into the same engine (iax-a1fb P1).
+        // One that ended by itself has already left the Manager.
+        if let Some(id) = self.active.take()
+            && !self.active_ended
+            && let Some(mgr) = self.manager.as_mut()
+        {
+            mgr.hangup(id, None)?;
         }
         // Manager is intentionally retained; only call-specific state is cleared.
         self.events = None;
@@ -4343,8 +4382,13 @@ impl ConsoleSession {
     /// [`Self::disconnect`] and [`Self::disconnect_inbound`] ever do to the
     /// engine. With no monitor up the engine goes as it always has, and its
     /// router closes the audio device streams.
+    ///
+    /// A call that ended by itself has no `Call` left to hand back. Take what
+    /// it did leave first, with [`Self::take_ended_call`], or it is closed
+    /// here, under the lock.
     #[must_use]
     pub fn detach(&mut self) -> Option<(Call, Option<Manager>)> {
+        self.ended_call = None;
         let id = self.active.take()?;
         // Cheap pool/router bookkeeping under the lock; the blocking parts
         // (Call thread join + Manager/router stream drop) run off-lock.
@@ -4362,6 +4406,38 @@ impl ConsoleSession {
         self.state.remote_ptt = false;
         self.state.rtt_ms = None;
         call.map(|c| (c, manager))
+    }
+
+    /// The dialed call has ended by itself. Take it out of the engine, and with
+    /// it the microphone and speaker it used, for [`Self::take_ended_call`].
+    ///
+    /// The engine itself stays, because links, an M17 monitor or the inbound
+    /// listener may be using it. The router refuses to close a microphone or
+    /// speaker that another call still has, so those stay open too.
+    fn end_dialed_call(&mut self, id: CallId) {
+        let lanes = self.meter_ids();
+        self.active_ended = true;
+        // Its key goes with it. Unkeying later finds no call to unkey.
+        self.state.ptt = false;
+        let Some(mgr) = self.manager.as_mut() else {
+            return;
+        };
+        let call = mgr.remove(id);
+        let mut streams = Vec::new();
+        if let Some((mic, out)) = lanes {
+            let router = mgr.router_mut();
+            streams.extend(mic.and_then(|mic| router.close_mic(&mic)));
+            streams.extend(router.close_output(&out));
+        }
+        self.ended_call = Some(EndedCall { call, streams });
+    }
+
+    /// What a dialed call that ended by itself left to close, once. Take it
+    /// after each [`Self::snapshot`] and [`EndedCall::close`] it with the
+    /// session unlocked: until then the call's devices stay open.
+    /// `Station` does this for its embedders.
+    pub fn take_ended_call(&mut self) -> Option<EndedCall> {
+        self.ended_call.take()
     }
 
     /// Set the input (TX/mic) gain multiplier. `value` is clamped to `[0.0, 4.0]`
@@ -4534,6 +4610,46 @@ impl ConsoleSession {
         0
     }
 
+    /// The TX spectrum's frames after cursor `after`, and the next cursor
+    /// ([`astar_audio::SpectrumAnalyzer::frames_since`]). With no active call
+    /// or an unrouted mic there are none, and the cursor stays as it is.
+    ///
+    /// Reads the same lane as [`Self::tx_spectrum`].
+    pub fn tx_spectrum_frames(&self, after: u64, out: &mut [f32]) -> (usize, u64) {
+        self.meter_ids()
+            .zip(self.manager.as_ref())
+            .and_then(|((mic, _), mgr)| mgr.router().mic_tx_spectrum_frames(&mic?, after, out))
+            .unwrap_or((0, after))
+    }
+
+    /// The same for the RX spectrum, from the bus [`Self::rx_spectrum`] reads.
+    pub fn rx_spectrum_frames(&self, after: u64, out: &mut [f32]) -> (usize, u64) {
+        self.meter_ids()
+            .zip(self.manager.as_ref())
+            .and_then(|((_, bus), mgr)| mgr.router().output_rx_spectrum_frames(&bus, after, out))
+            .unwrap_or((0, after))
+    }
+
+    /// How many frames a second [`Self::tx_spectrum_frames`] and
+    /// [`Self::rx_spectrum_frames`] get, or `None` with no active call. One
+    /// value serves both, as for [`Self::call_spectrum_hi_hz`].
+    #[must_use]
+    pub fn call_spectrum_fft_rate_hz(&self) -> Option<f32> {
+        let (_, bus) = self.meter_ids()?;
+        let router = self.manager.as_ref()?.router();
+        router.output_spectrum_fft_rate_hz(&bus)
+    }
+
+    /// Upper edge (Hz) of the band [`Self::tx_spectrum`] and
+    /// [`Self::rx_spectrum`] cover, or `None` with no active call. One value
+    /// serves both: a call's mic lane and output bus are opened at the same
+    /// rate. The bus is asked because a call always has one.
+    #[must_use]
+    pub fn call_spectrum_hi_hz(&self) -> Option<f32> {
+        let (_, bus) = self.meter_ids()?;
+        self.manager.as_ref()?.router().output_spectrum_hi_hz(&bus)
+    }
+
     /// Return the current input gain multiplier (1.0 = unity by default).
     #[must_use]
     pub fn input_gain(&self) -> f32 {
@@ -4560,10 +4676,12 @@ impl ConsoleSession {
     }
 
     /// `true` while a call is live (used to keep the local parrot and a network
-    /// call mutually exclusive — they share the audio devices).
+    /// call mutually exclusive — they share the audio devices). A dialed call
+    /// that ended by itself is not live, though a new dial still waits for
+    /// [`Self::disconnect`].
     #[must_use]
     pub fn is_active(&self) -> bool {
-        self.active.is_some()
+        self.active.is_some() && !self.active_ended
     }
 
     // -----------------------------------------------------------------------
@@ -5146,10 +5264,31 @@ impl ConsoleSession {
         }
         // Collect first to avoid borrowing `self` immutably and mutably at once.
         let mut drained = Vec::new();
+        let mut thread_gone = false;
         if let Some(rx) = &self.events {
-            while let Ok(ev) = rx.try_recv() {
-                drained.push(ev);
-            }
+            thread_gone = loop {
+                match rx.try_recv() {
+                    Ok(ev) => drained.push(ev),
+                    Err(e) => break e == TryRecvError::Disconnected,
+                }
+            };
+        }
+        // The dialed call, until its hangup has been read just below.
+        let dialed = self
+            .active
+            .filter(|_| !self.inbound_active && !self.active_ended);
+        // The call's thread always reports the hangup before it ends. If it
+        // ever died without a word, say it here: the sweep below leaves this
+        // call alone, so nothing else would end it.
+        if thread_gone
+            && dialed.is_some()
+            && !drained
+                .iter()
+                .any(|ev| matches!(ev, CallEvent::Hangup { .. }))
+        {
+            drained.push(CallEvent::Hangup {
+                reason: FailReason::Aborted,
+            });
         }
         for ev in drained {
             // Feed the tracer first (borrows &ev), then the match may move out of ev.
@@ -5176,11 +5315,16 @@ impl ConsoleSession {
                     };
                     // An inbound-adopted call that ended: clear the active id so
                     // the listener can adopt the next caller, and report the
-                    // silence floor (the WT path keeps `active` until disconnect).
+                    // silence floor. The WT path keeps `active` until disconnect,
+                    // but not the devices.
                     if self.inbound_active {
                         self.active = None;
                         self.events = None;
                         self.inbound_active = false;
+                    } else if let Some(id) = self.active
+                        && !self.active_ended
+                    {
+                        self.end_dialed_call(id);
                     }
                 }
                 CallEvent::RemotePtt(b) => self.state.remote_ptt = b,
@@ -5200,8 +5344,13 @@ impl ConsoleSession {
         // marks the call Hungup but leaves it pooled; without this sweep it keeps
         // counting toward `max_calls` and the node eventually busy-rejects every
         // inbound caller.
+        //
+        // Not the dialed call: its thread marks it Hungup just before it sends
+        // the event, and swept in between, it would be gone from the pool when
+        // `end_dialed_call` looks up which microphone and speaker to close.
+        // The next poll reads the event and takes it out.
         if let Some(mgr) = self.manager.as_mut() {
-            let _ = mgr.reap_hungup();
+            let _ = mgr.reap_hungup_except(dialed);
         }
         // Levels come from the router lane now; once disconnected there is no
         // active call, so report the silence floor instead of a stale level.
@@ -6273,6 +6422,106 @@ mod tests {
         assert_eq!(s.monitor_state(), astar_audio::MonitorState::Playing);
         s.m17_disconnect();
         assert_eq!(s.monitor_state(), astar_audio::MonitorState::Off);
+    }
+
+    /// A dialed call the far end has refused, with the call already marked as
+    /// hung up in the engine and its events held back: what `snapshot()` meets
+    /// when the call's thread is between marking the call and reporting it.
+    /// The sender stands in for that thread.
+    fn dial_hung_up_but_not_reported() -> (ConsoleSession, std::sync::mpsc::Sender<CallEvent>) {
+        use astar_iax_core::frame::{Frame, FullFrame, Subclass, encode, parse_lenient};
+        use astar_iax_core::ie::Ies;
+        use astar_iax_core::subclass::{FrameType, IaxCommand};
+
+        let peer = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind peer");
+        peer.set_read_timeout(Some(Duration::from_secs(20)))
+            .expect("read timeout");
+        let mut s = ConsoleSession::new();
+        s.connect(
+            Box::new(NullBackend::new()),
+            peer.local_addr().expect("peer address"),
+            ConsoleConfig {
+                node: "55553".into(),
+                calling_node: "55553".into(),
+                secret: String::new(),
+                name: "ended-call".into(),
+                input_device: None,
+                output_device: None,
+                codec_policy: astar_iax::CodecPolicy::default(),
+            },
+        )
+        .expect("the dial starts");
+        let (report, held_back) = std::sync::mpsc::channel();
+        s.events = Some(held_back);
+
+        let mut buf = [0u8; 4096];
+        let (n, from) = peer.recv_from(&mut buf).expect("the dial's NEW");
+        let Ok(Frame::Full(new)) = parse_lenient(&buf[..n]) else {
+            panic!("the dial starts with a full frame");
+        };
+        let refusal = FullFrame {
+            source_call: 21,
+            dest_call: new.source_call,
+            retransmission: false,
+            timestamp: 0,
+            oseqno: 0,
+            iseqno: new.oseqno.wrapping_add(1),
+            frame_type: FrameType::Iax,
+            subclass: Subclass::Iax(IaxCommand::Reject),
+            ies: Ies::empty(),
+            payload: &[],
+        };
+        let mut bytes = Vec::new();
+        encode(&Frame::Full(Box::new(refusal)), &mut bytes).expect("encode");
+        peer.send_to(&bytes, from).expect("refuse");
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while s.manager.as_ref().expect("engine").snapshot().calls[0].state
+            != astar_iax::CallSnapshotState::Hungup
+        {
+            assert!(std::time::Instant::now() < deadline, "never hung up");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        (s, report)
+    }
+
+    /// The sweep for dead calls must not take the dialed call out before its
+    /// hangup is read: which microphone and speaker to close is known only
+    /// while the call is in the pool.
+    #[test]
+    fn a_call_swept_before_its_hangup_is_reported_still_gives_up_its_devices() {
+        let (mut s, report) = dial_hung_up_but_not_reported();
+        assert_eq!(s.snapshot().status, CallStatus::Dialing, "not reported yet");
+        assert!(s.is_active());
+        assert!(s.take_ended_call().is_none());
+
+        report
+            .send(CallEvent::Hangup {
+                reason: FailReason::Rejected { cause: None },
+            })
+            .expect("the session listens");
+        assert!(matches!(s.snapshot().status, CallStatus::Failed { .. }));
+        assert!(!s.is_active());
+        let ended = s.take_ended_call().expect("something to close");
+        assert_eq!(ended.streams.len(), 2, "the microphone and the speaker");
+        assert!(ended.call.is_some(), "and the call's thread");
+        assert_eq!(s.call_count(), 0);
+    }
+
+    /// The hangup is never reported, because the call's thread died first.
+    /// The call must not stay in the pool, or on screen, for good.
+    #[test]
+    fn a_call_whose_thread_ends_without_a_word_is_ended_too() {
+        let (mut s, report) = dial_hung_up_but_not_reported();
+        drop(report);
+        assert!(matches!(s.snapshot().status, CallStatus::Failed { .. }));
+        assert!(!s.is_active());
+        assert_eq!(s.call_count(), 0);
+        let ended = s.take_ended_call().expect("something to close");
+        assert_eq!(ended.streams.len(), 2);
+
+        let _ = s.snapshot();
+        assert!(s.take_ended_call().is_none(), "handed out once");
     }
 
     #[test]

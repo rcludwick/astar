@@ -12,7 +12,7 @@ inline. All 228 issues (164 of them closed) were exported to
 `docs/issues-archive.jsonl`, which is gitignored and local-only; a committed copy of the
 tracker's final state survives in git history at the migration commit.
 
-## Open items (238)
+## Open items (240)
 
 ### astar-ios-spokenprompt — AstarCore does not build for iOS: SpokenPrompt.swift uses macOS-only CoreAudio device IDs
 *P2 medium · bug · labels: ios, build, remote-keys*
@@ -4083,6 +4083,16 @@ On the `clean` relay profile, where the relay adds no delay, frames of a picture
 *P3 normal · feature · labels: server, audio, monitor*
 
 The macOS app can play a listen-only copy of the output on a second device (Quick settings → Monitor; `docs/site/macos/hardware.md#monitor-speaker`). astar-server has no equivalent. Add an `[audio]` `monitor = "<device>"` setting to `node.toml` that opens the named device through the engine's monitor and plays the same copy, with the same rules: the device must differ from the output, the node's own microphone is not included, and a device that cannot be opened is reported rather than fatal. Add its gain and the settings page row, and document it under astar-server → Configuration. The `docs/FEATURES.md` row for Monitor speaker names this item.
+
+### astar-endedcall-lockdrop — disconnecting after a call that ended by itself drops the engine under the session lock
+*P3 low · bug · labels: audio, allstar, engine*
+
+When the far end hangs up, the call leaves the engine but the engine stays. A later `Station::disconnect` then calls `ConsoleSession::detach`, which finds no call to hand back, so it returns nothing and drops the whole `Manager` right there, with the session locked. Dropping it can stall on CoreAudio, and every snapshot waits meanwhile. The call's own microphone and speaker are closed by then, so there is usually little left to stall on; a link's or a bridge's streams would be. Have `detach` hand the `Manager` back even when there is no call, so `Station` can drop it with the session unlocked. Found by reading the code on 2026-12-27.
+
+### astar-inbound-end-devices — an incoming call that ends by itself keeps its microphone and speaker open
+*P3 normal · bug · labels: audio, allstar, monitor*
+
+A dialed call that ends by itself closes its devices (`end_dialed_call` in `crates/astar-console/src/session.rs`). An incoming one does not: it is only taken out of the pool, so its microphone and speaker stay open. The session counts as idle, so the mic monitor then opens a second stream on the same microphone. Close them the same way, but first settle what a node wants, since its next caller uses the same devices moments later. Found by reading the code on 2026-12-27.
 
 ### astar-monitor-idle-close — the monitor keeps its device open after an IAX2 hangup
 *P3 normal · bug · labels: audio, monitor, allstar*

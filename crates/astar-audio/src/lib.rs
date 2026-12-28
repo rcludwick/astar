@@ -95,7 +95,7 @@ pub use router::{
     OutputId, StoppedDevice,
 };
 pub use signal_report::{Grade, SignalReport, analyze_signal, render_report, signal_report_text};
-pub use spectrum::{SPECTRUM_BINS, SpectrumAnalyzer};
+pub use spectrum::{SPECTRUM_BINS, SPECTRUM_FRAMES_KEPT, SpectrumAnalyzer};
 #[cfg(feature = "device-audio")]
 pub use stream::CpalBackend;
 pub use stream::{

@@ -932,3 +932,75 @@ fn a_prefer_slin16_station_runs_m17_on_a_16k_pipeline() {
 
     station.m17_disconnect();
 }
+
+// ---- the call spectrum's band: where the axis puts a tone ------------------
+
+/// The bin a frequency is drawn at on a log axis from 100 Hz to `hi_hz`: the
+/// arithmetic of the app's `SpectrumAxis.binFraction`.
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+fn axis_bin(freq_hz: f32, hi_hz: f32) -> usize {
+    let pos = (freq_hz / 100.0).ln() / (hi_hz / 100.0).ln();
+    ((pos * astar_audio::SPECTRUM_BINS as f32) as usize).min(astar_audio::SPECTRUM_BINS - 1)
+}
+
+/// Key a loopback call, send each tone through the live transmit analyzer and
+/// check its peak is where the axis puts that frequency.
+fn assert_tones_land_on_the_axis(station: &Station, mic: &MicSink, rate: u32, tones: &[f32]) {
+    let (addr, _captured, _reflector) = spawn_capturing_reflector();
+    station
+        .m17_connect(&addr.ip().to_string(), addr.port(), 'A', "N0CALL")
+        .expect("m17 connect");
+    assert!(
+        wait_until(|| station.snapshot().status == CallStatus::Answered, 2_000),
+        "must link before keying"
+    );
+    station.set_ptt(true).expect("key");
+    assert!(wait_until(|| station.snapshot().ptt, 1_000), "must key");
+
+    let hi_hz = station.call_spectrum_hi_hz().expect("a call has a band");
+    let fft_rate = station.call_spectrum_fft_rate_hz();
+    assert_eq!(fft_rate, Some(if rate == 8_000 { 31.25 } else { 62.5 }));
+    let mut frames = vec![0.0_f32; 64 * astar_audio::SPECTRUM_BINS];
+    let (_, mut cursor) = station.tx_spectrum_frames(u64::MAX, &mut frames);
+    for &hz in tones {
+        push_mic_tone_at(mic, hz, 400, rate);
+        let mut bins = [0.0_f32; astar_audio::SPECTRUM_BINS];
+        assert_eq!(station.tx_spectrum(&mut bins), bins.len());
+        // Every FFT of the tone can be read, the last being those same bins.
+        let (n, next) = station.tx_spectrum_frames(cursor, &mut frames);
+        assert!(
+            n > 0 && next == cursor + n as u64,
+            "{n} frames, next {next}"
+        );
+        assert_eq!(frames[(n - 1) * bins.len()..n * bins.len()], bins);
+        cursor = next;
+        let peak = (0..bins.len())
+            .max_by(|&a, &b| bins[a].total_cmp(&bins[b]))
+            .unwrap();
+        let axis = axis_bin(hz, hi_hz);
+        assert!(
+            peak.abs_diff(axis) <= 1,
+            "at {rate} Hz a {hz} Hz tone peaks in bin {peak}, but the axis marks it at {axis}"
+        );
+    }
+    station.set_ptt(false).expect("unkey");
+    station.m17_disconnect();
+}
+
+#[test]
+fn call_tones_land_on_the_axis_at_8k() {
+    let (station, mic) = station_with_push_pull_backend();
+    assert_eq!(station.call_spectrum_hi_hz(), None, "no call, no band");
+    assert_tones_land_on_the_axis(&station, &mic, 8_000, &[500.0, 1_000.0, 2_000.0]);
+}
+
+#[test]
+fn call_tones_land_on_the_axis_at_16k() {
+    let (station, _session, mic) = slin16_station_with_push_pull_backend();
+    let tones = [500.0, 1_000.0, 2_000.0, 5_000.0];
+    assert_tones_land_on_the_axis(&station, &mic, 16_000, &tones);
+}

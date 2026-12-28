@@ -19,7 +19,7 @@ import Foundation
 /// margin further.
 ///
 /// The band matches the detector's scan band (100–3800 Hz), not the whole
-/// displayed axis (100–3900), so at least the two look at the same spectrum. It
+/// displayed axis, so at least the two look at the same spectrum. It
 /// is given as *bin index fractions* (0…1) rather than frequencies: the caller
 /// maps Hz to a fraction with the axis's own log mapping, which lives in the app
 /// target, and this stays pure arithmetic over the bins.

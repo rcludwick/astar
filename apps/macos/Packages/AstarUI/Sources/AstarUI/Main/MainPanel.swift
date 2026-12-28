@@ -199,6 +199,23 @@ public struct MainPanel: View {
     /// FFT poll stays off until opened (astar-8b5b).
     @AppStorage("ui.spectrumExpanded") var spectrumExpanded = false
 
+    /// Whether the call spectrum is drawn in 3D, over the last few seconds,
+    /// rather than as the 2D graph of the sound right now.
+    @AppStorage("ui.spectrum3D") var spectrum3D = false
+
+    /// The 3D view's noise floor and colours, from Settings → Spectrum.
+    @AppStorage(Spectrum3DFloorPref.key) var spectrum3DFloor = Spectrum3DFloorPref.defaultValue
+    @AppStorage(RidgeColors.key) var spectrum3DColors = RidgeColors.signal
+
+    /// How often the call spectrum is read and how much of it 3D keeps, from
+    /// the same place. Read them through `spectrumPace`.
+    @AppStorage(SpectrumPacePref.updatesKey)
+    private var spectrumUpdates = SpectrumPace().updatesPerSecond
+    @AppStorage(SpectrumPacePref.secondsKey) private var spectrumSeconds = SpectrumPace().seconds
+    var spectrumPace: SpectrumPace {
+        SpectrumPace(updatesPerSecond: spectrumUpdates, seconds: spectrumSeconds)
+    }
+
     /// Polls the live TX/RX FFT only while the disclosure is open AND connected.
     /// Cheap to build: no timer starts until `start()`, so the spare instances
     /// `@State` builds and discards on re-init cost nothing.

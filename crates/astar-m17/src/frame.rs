@@ -30,6 +30,23 @@ pub struct Lsf {
 impl Lsf {
     /// TYPE value for a voice-only 3200-bit/s stream.
     pub const TYPE_VOICE_3200_STREAM: u16 = 0x0005;
+
+    /// The TYPE bits that decide whether a stream can be played: stream mode
+    /// (bit 0), data type (bits 1-2) and encryption type (bits 3-4), from
+    /// "LSF TYPE Layout" in the M17 spec, 2.2.0.
+    const TYPE_PLAY_MASK: u16 = 0x001F;
+
+    /// True when the payload is unencrypted Codec 2 3200 voice, the only
+    /// kind astar can decode. The spec forbids playing a data stream, or one
+    /// whose encryption the receiver doesn't support, as voice. Voice+Data
+    /// carries Codec 2 1600, which astar has no decoder for.
+    ///
+    /// The metadata type, channel access number, signed-stream bit and
+    /// reserved bits don't affect the answer.
+    #[must_use]
+    pub fn is_playable_voice(&self) -> bool {
+        self.type_field & Self::TYPE_PLAY_MASK == Self::TYPE_VOICE_3200_STREAM
+    }
 }
 
 /// A single 54-byte M17 IP voice stream packet.
@@ -123,6 +140,39 @@ pub fn is_media(datagram: &[u8]) -> bool {
 mod tests {
     use super::*;
     use crate::address::{BROADCAST, encode_callsign};
+
+    #[test]
+    fn only_unencrypted_3200_voice_streams_are_playable() {
+        let playable = |type_field| {
+            Lsf {
+                dst: BROADCAST,
+                src: [0; 6],
+                type_field,
+                meta: [0; 14],
+            }
+            .is_playable_voice()
+        };
+        for (type_field, what) in [
+            (0x0005, "plain voice"),
+            (0x0025, "voice with GNSS metadata"),
+            (0x0785, "voice on channel access number 15"),
+            (0x0805, "signed voice"),
+            (0xF005, "voice with the reserved bits set"),
+        ] {
+            assert!(playable(type_field), "{what} must play");
+        }
+        for (type_field, what) in [
+            (0x0004, "packet mode"),
+            (0x0001, "a reserved data type"),
+            (0x0003, "data"),
+            (0x0007, "voice+data (Codec 2 1600)"),
+            (0x000D, "scrambled voice"),
+            (0x0015, "AES voice"),
+            (0x001D, "voice with a reserved encryption type"),
+        ] {
+            assert!(!playable(type_field), "{what} must not play");
+        }
+    }
 
     #[test]
     fn stream_packet_round_trips_54_bytes_with_valid_crc() {

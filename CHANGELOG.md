@@ -13,6 +13,47 @@ pre-release to the patch number, which sorts wrongly: `0.1.10beta` is newer
 than `0.1.9beta` and a string comparison says the opposite. Shipped versions
 are left as they were spelled.
 
+## 0.1.36-beta — 2026-12-27
+
+The call spectrum gets a 3D view, and so does the mic analyzer. The microphone is
+let go properly when an AllStar call ends by itself.
+
+### Added
+
+- **See the call spectrum in 3D.** Under Levels & Spectrum, the 2D / 3D switch in
+  the corner of the graph changes it to a view of the last few seconds. The sound
+  of this moment is a bright line at the front, and older sound moves back behind
+  it, one line for every measurement astar makes (about 62 a second). Quiet sound
+  is left out, so voices rise from a dark, still floor. Your Mac's graphics chip
+  draws it, and the processor takes over by itself if it can't. 2D stays the
+  default, and astar remembers your choice. See
+  [The call spectrum](https://rcludwick.github.io/astar/macos/spectrum/).
+- **Settings for the 3D view**, in Settings → Spectrum: how often the graph moves
+  (30 or 60 times a second), how far back it goes (3 or 6 seconds), the noise
+  floor below which nothing is drawn, and the colors (green for received and red
+  for sent, or a rainbow from quiet to loud).
+- **The mic analyzer in 3D.** A steady tone builds a wall from the front to the
+  back, which makes it easy to tell from a voice or a knock. Each tone Analyze
+  finds is marked by a see-through red sheet. The analyzer has its own page now:
+  [The mic analyzer](https://rcludwick.github.io/astar/macos/mic-analyzer/).
+
+### Fixed
+
+- **The microphone is released when an AllStar call ends by itself.** When the
+  other end hung up or refused a call you made, astar kept your microphone and
+  speaker open. The mic analyzer then stayed blank. The analyzer now also says
+  when a call is using the microphone, starts by itself when that call ends, and
+  tells you if the microphone can't be opened.
+- **The call spectrum's frequency marks are in the right places.** They stopped at
+  3.9 kHz while the graph reached 7.9 kHz, so a 1 kHz tone looked like about
+  690 Hz.
+- **Peaks in received sound fall at the speed you set.** They used to fall too
+  fast, so in 2D the green line now lingers longer than before.
+- **M17 plays only the voice it can decode.** astar used to treat every M17
+  stream as plain voice, so data or encrypted streams came out as noise. It now
+  plays unencrypted 3200 bit/s voice and stays silent for everything else, and it
+  still shows who is sending. This covers the Mac app and astar-server.
+
 ## 0.1.35-beta — 2026-12-22
 
 A small release that makes M17 voice lighter on your Mac.

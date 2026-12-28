@@ -41,7 +41,7 @@ settings:
     # together; `just ci` fails if they disagree.
     # (App Store submission would demand a purely numeric n.n.n here; nothing
     # is submitted or notarised today — build-from-source only.)
-    MARKETING_VERSION: "0.1.35-beta"
+    MARKETING_VERSION: "0.1.36-beta"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     GENERATE_INFOPLIST_FILE: "YES"
@@ -88,6 +88,11 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.aj7hr.astar
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # Xcode adds the keys below and its own to this file's. It holds the
+        # one key that has no INFOPLIST_KEY_ setting: on an Intel Mac with two
+        # GPUs, it lets astar draw the 3D spectrum on the low-power one
+        # without macOS switching to the other.
+        "INFOPLIST_FILE[sdk=macosx*]": Info-macOS.plist
         INFOPLIST_KEY_CFBundleDisplayName: astar
         # Rendered by AppKit's standard About panel under the version, with no
         # code involved. Resources/Credits.html supplies the rest of that panel

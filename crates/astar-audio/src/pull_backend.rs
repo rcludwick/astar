@@ -119,6 +119,8 @@ impl AudioBackend for PullBackend {
                     }
                     buf.fill(0.0);
                     let n = source.read(&mut buf).min(buf.len());
+                    // The sink takes the rest of this tick as silence.
+                    source.played_silence(buf.len() - n, rate);
                     let samples = buf[..n]
                         .iter()
                         .map(|s| {
@@ -336,6 +338,35 @@ mod tests {
         assert!(!f.is_empty());
         assert!(f.iter().all(|x| x.samples.len() == 160));
         assert!(f[0].samples[0] > 0);
+    }
+
+    /// What a source could not fill of a tick is silence it is told of, so
+    /// that a receive spectrum runs at the speed of the clock.
+    #[test]
+    fn tells_the_source_of_the_silence() {
+        struct Short(Arc<Mutex<Vec<(usize, u32)>>>);
+        impl OutputSource for Short {
+            fn read(&mut self, _out: &mut [f32]) -> usize {
+                60
+            }
+            fn played_silence(&mut self, samples: usize, rate: u32) {
+                self.0.lock().unwrap().push((samples, rate));
+            }
+        }
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let backend = PullBackend::new(Arc::new(|_| {}));
+        let dev = backend.default_output().unwrap();
+        let h = backend
+            .open_output(&dev, cfg(), Box::new(Short(Arc::clone(&told))))
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while told.lock().unwrap().is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        h.stop();
+        let told = told.lock().unwrap();
+        assert!(!told.is_empty(), "never told");
+        assert!(told.iter().all(|&t| t == (100, 8_000)), "{told:?}");
     }
 
     #[test]

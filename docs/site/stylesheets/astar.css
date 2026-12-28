@@ -491,7 +491,7 @@
 .md-typeset .astar-hero__shot img {
   display: block;
   width: 100%;
-  max-width: 333px; /* the capture's own pixel width — never upscale it */
+  max-width: 364px; /* half the picture's pixel width: it is drawn at 2x — never upscale it */
   height: auto;
 }
 

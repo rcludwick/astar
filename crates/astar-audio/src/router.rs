@@ -137,6 +137,26 @@ struct MicSlot {
     sent: TapSlot<PcmChunk>,
 }
 
+impl MicSlot {
+    /// Open or shut the PTT gate. An over that begins starts the transmit
+    /// spectrum over: with no pre-roll the lane feeds it nothing while
+    /// unkeyed, so it still holds the end of the last over. With pre-roll it
+    /// was fed all along, and what it holds is how this over begins.
+    ///
+    /// It happens here, before the gate opens, so that the audio thread has
+    /// nothing more to do and no reader sees the old sound in the new over.
+    fn set_gate(&self, keyed: bool) {
+        let begins = keyed && !self.gate.load(Ordering::Relaxed);
+        if begins
+            && self.preroll_ms.load(Ordering::Relaxed) < VOICE_FRAME_MS
+            && let Ok(mut sa) = self.tx_spectrum.lock()
+        {
+            sa.forget_sound();
+        }
+        self.gate.store(keyed, Ordering::Relaxed);
+    }
+}
+
 /// One open playback device: its stream handle plus the shared `Mixer` the
 /// router adds/removes call RX channels to, and the bus RX peak cell.
 struct OutSlot {
@@ -543,7 +563,7 @@ impl AudioRouter {
         *mic_slot.dest.lock().expect("dest mutex poisoned") =
             Some((mic_tx, waker, Arc::clone(&preroll_lead)));
         // Static wiring: a freshly opened/routed mic is keyed.
-        mic_slot.gate.store(true, Ordering::Relaxed);
+        mic_slot.set_gate(true);
 
         Ok(CallAudio {
             tx_frames: mic_rx,
@@ -659,7 +679,7 @@ impl AudioRouter {
     /// Set a mic lane's PTT gate (`true` = keyed). No-op if the mic isn't open.
     pub fn set_gate(&self, mic: &MicId, keyed: bool) {
         if let Some(slot) = self.mics.get(mic) {
-            slot.gate.store(keyed, Ordering::Relaxed);
+            slot.set_gate(keyed);
         }
     }
 
@@ -1493,6 +1513,19 @@ impl AudioRouter {
             .get(mic)
             .map(|s| s.tx_spectrum.lock().map_or(0, |sa| sa.copy_into(out_bins)))
     }
+    /// The TX spectrum's frames after cursor `after`, and the next cursor
+    /// ([`SpectrumAnalyzer::frames_since`]). `None` if the mic isn't open.
+    #[must_use]
+    pub fn mic_tx_spectrum_frames(
+        &self,
+        mic: &MicId,
+        after: u64,
+        frames: &mut [f32],
+    ) -> Option<(usize, u64)> {
+        let lane = self.mics.get(mic)?;
+        let sa = lane.tx_spectrum.lock().ok()?;
+        Some(sa.frames_since(after, frames))
+    }
     /// Set the live TX spectrum peak-hold decay (dB/SECOND, clamped, iax-8616)
     /// on an open mic lane. Takes effect immediately on the lane's analyzer.
     /// No-op if the mic isn't open.
@@ -1584,6 +1617,36 @@ impl AudioRouter {
             .map(|s| s.rx_spectrum.lock().map_or(0, |sa| sa.copy_into(out_bins)))
     }
 
+    /// The RX spectrum's frames after cursor `after`, and the next cursor
+    /// ([`SpectrumAnalyzer::frames_since`]). `None` if the bus isn't open.
+    #[must_use]
+    pub fn output_rx_spectrum_frames(
+        &self,
+        out: &OutputId,
+        after: u64,
+        frames: &mut [f32],
+    ) -> Option<(usize, u64)> {
+        let bus = self.outputs.get(out)?;
+        let sa = bus.rx_spectrum.lock().ok()?;
+        Some(sa.frames_since(after, frames))
+    }
+
+    /// How many RX spectrum frames a second of sound gives. `None` if the bus
+    /// isn't open.
+    #[must_use]
+    pub fn output_spectrum_fft_rate_hz(&self, out: &OutputId) -> Option<f32> {
+        let bus = self.outputs.get(out)?;
+        bus.rx_spectrum.lock().ok().map(|sa| sa.fft_rate_hz())
+    }
+
+    /// Upper edge (Hz) of the band [`Self::output_rx_spectrum`]'s bins cover.
+    /// `None` if the bus isn't open.
+    #[must_use]
+    pub fn output_spectrum_hi_hz(&self, out: &OutputId) -> Option<f32> {
+        let bus = self.outputs.get(out)?;
+        bus.rx_spectrum.lock().ok().map(|sa| sa.hi_hz())
+    }
+
     /// Set the live RX spectrum peak-hold decay (dB/SECOND, clamped, iax-8616)
     /// on an open output bus. Takes effect immediately on the bus's analyzer.
     /// No-op if the bus isn't open.
@@ -1654,7 +1717,13 @@ pub struct OutputBus {
     /// mic monitor uses, fed the post-mix/post-gain decoded RX PCM in `read` so
     /// the harness can draw the spectrum of audio received from the node during
     /// a call. A pure observer — it never alters the audio handed to the device.
+    /// It gets what the device plays and no more, so it runs at the speed of
+    /// the sound: the samples `read` returns, and the silence of
+    /// `played_silence`.
     rx_spectrum: Arc<Mutex<SpectrumAnalyzer>>,
+    /// The part of a sample that `played_silence` still owes the spectrum, in
+    /// units of one over the rate it is told.
+    silence_owed: u64,
     /// RX/output compression toggle (iax-a4e7 PHASE 1), shared with the
     /// control side; default OFF (byte-identical rule).
     rx_compress: Arc<AtomicBool>,
@@ -1697,6 +1766,7 @@ impl OutputBus {
             rx_peak: Arc::new(AtomicU32::new(0)),
             rx_gain: Arc::new(AtomicU32::new(1.0_f32.to_bits())),
             rx_spectrum: Arc::new(Mutex::new(SpectrumAnalyzer::new(sample_rate))),
+            silence_owed: 0,
             rx_compress: Arc::new(AtomicBool::new(false)),
             rx_compress_level: Arc::new(AtomicU32::new(DEFAULT_COMPRESS_LEVEL.to_bits())),
             applied_compress_level_bits: DEFAULT_COMPRESS_LEVEL.to_bits(),
@@ -1792,12 +1862,8 @@ impl OutputSource for OutputBus {
         // Store the post-mix peak so a UI can show per-bus RX level.
         self.rx_peak
             .store(peak(&out[..n]).to_bits(), Ordering::Relaxed);
-        // Feed the live RX spectrum (iax-2b09) the FULL buffer, zeroing the tail the
-        // mixer underran. A peak-hold only decays when it's fed, so feeding only the
-        // `n` real samples would FREEZE the spectrum the moment RX stops (the mixer
-        // returns 0 on underrun); feeding silence keeps it decaying to the floor.
-        // Zeroing the tail also makes the device play clean silence on underrun
-        // rather than stale buffer content.
+        // Zero the tail the mixer could not fill, so that a caller who plays
+        // all of `out` plays clean silence rather than stale buffer content.
         out[n..].fill(0.0);
         // Recording: a copy of the `n` samples the device is actually fed,
         // from a bus carrying a call only. Never the zeroed tail: the output
@@ -1840,10 +1906,33 @@ impl OutputSource for OutputBus {
                 }
             }
         }
+        // The live RX spectrum (iax-2b09) gets the same `n` samples, for the
+        // same reason: with the tail it ran up to four times too fast, with
+        // silence between the pieces of sound. Its peak-hold only falls while
+        // it is fed, so the silence of an underrun comes in `played_silence`.
         if let Ok(mut sa) = self.rx_spectrum.lock() {
-            sa.push(out);
+            sa.push(&out[..n]);
         }
         n
+    }
+
+    /// Feed the spectrum the silence the device played, at the bus's rate, so
+    /// that it goes on falling to the floor when receiving stops (iax-f53f).
+    /// What doesn't come to a whole sample waits for the next call.
+    fn played_silence(&mut self, samples: usize, rate: u32) {
+        const SILENCE: [f32; 256] = [0.0; 256];
+        let rate = u64::from(rate.max(1));
+        let owed = self.silence_owed + samples as u64 * u64::from(self.sample_rate);
+        self.silence_owed = owed % rate;
+        #[allow(clippy::cast_possible_truncation)]
+        let mut left = (owed / rate) as usize;
+        if let Ok(mut sa) = self.rx_spectrum.lock() {
+            while left > 0 {
+                let n = left.min(SILENCE.len());
+                sa.push(&SILENCE[..n]);
+                left -= n;
+            }
+        }
     }
 }
 
@@ -3789,6 +3878,133 @@ mod tests {
             "1 kHz TX tone should light its log bin: {}",
             bins[bin]
         );
+        // And every FFT of it can be read, the last being those same bins.
+        let mut frames = vec![0.0_f32; 64 * SPECTRUM_BINS];
+        let (n, next) = router
+            .mic_tx_spectrum_frames(&mic, 0, &mut frames)
+            .expect("mic lane open");
+        assert_eq!((n, next), (25, 25));
+        assert_eq!(frames[24 * SPECTRUM_BINS..25 * SPECTRUM_BINS], bins);
+        assert_eq!(
+            router.output_rx_spectrum_frames(&out, u64::MAX, &mut frames),
+            Some((0, 0)),
+            "the bus has an analyzer of its own"
+        );
+        assert_eq!(router.output_spectrum_fft_rate_hz(&out), Some(31.25));
+    }
+
+    /// The transmit graph of a call on a mic, with its tone and its reads.
+    struct SentGraph {
+        router: AudioRouter,
+        controls: test_support_router::NullControls,
+        mic: MicId,
+        _audio: CallAudio,
+    }
+
+    impl SentGraph {
+        fn new() -> Self {
+            let (backend, controls) = test_support_router::NullBackend::with_controls();
+            let mut router = AudioRouter::new(Box::new(backend));
+            let mic = MicId::new("in:test");
+            let audio = router
+                .open_call(
+                    &mic,
+                    &OutputId::new("out:test"),
+                    crate::StreamConfig::default(),
+                )
+                .unwrap();
+            Self {
+                router,
+                controls,
+                mic,
+                _audio: audio,
+            }
+        }
+
+        #[allow(clippy::cast_precision_loss)]
+        fn say(&self, hz: f32, samples: usize) {
+            let tone: Vec<f32> = (0..samples)
+                .map(|i| 0.8 * (std::f32::consts::TAU * hz * i as f32 / 8_000.0).sin())
+                .collect();
+            self.controls.push_mic(&tone);
+        }
+
+        /// The bins now.
+        fn bins(&self) -> [f32; crate::SPECTRUM_BINS] {
+            let mut bins = [0.0; crate::SPECTRUM_BINS];
+            self.router.mic_tx_spectrum(&self.mic, &mut bins).unwrap();
+            bins
+        }
+
+        /// The frames after `cursor`, and the next cursor.
+        fn frames(&self, cursor: u64) -> (Vec<Vec<f32>>, u64) {
+            let mut out = vec![0.0; crate::SPECTRUM_FRAMES_KEPT * crate::SPECTRUM_BINS];
+            let (n, next) = self
+                .router
+                .mic_tx_spectrum_frames(&self.mic, cursor, &mut out)
+                .unwrap();
+            let frames = out.chunks(crate::SPECTRUM_BINS).take(n);
+            (frames.map(<[f32]>::to_vec).collect(), next)
+        }
+    }
+
+    fn loudest(bins: &[f32]) -> f32 {
+        bins.iter().copied().fold(f32::MIN, f32::max)
+    }
+
+    #[test]
+    fn an_over_does_not_start_with_the_sound_of_the_last_one() {
+        let graph = SentGraph::new();
+        graph.say(1_000.0, 2_048 * 2);
+        let (_, cursor) = graph.frames(0);
+        assert!(loudest(&graph.bins()) > -30.0, "the first over is drawn");
+
+        // Unkeyed, the lane hears the mic and the analyzer gets none of it.
+        graph.router.set_gate(&graph.mic, false);
+        graph.say(1_000.0, 8_000);
+        assert_eq!(graph.frames(cursor), (vec![], cursor));
+
+        // The next over says nothing yet.
+        graph.router.set_gate(&graph.mic, true);
+        let at_once = loudest(&graph.bins());
+        graph.controls.push_mic(&[0.0; 2_048]);
+        let (frames, next) = graph.frames(cursor);
+        let loud: Vec<f32> = frames.iter().map(|f| loudest(f)).collect();
+        assert_eq!(
+            (at_once, loud),
+            (-120.0, vec![-120.0; 8]),
+            "nothing was said in this over"
+        );
+        // The count goes on, so a reader's cursor still fits, and the lines
+        // come as soon after keying as they did.
+        assert_eq!(next, cursor + 8);
+
+        // And what is said in it is drawn.
+        graph.say(2_000.0, 2_048);
+        assert!(loudest(&graph.bins()) > -30.0);
+    }
+
+    #[test]
+    fn keying_twice_leaves_the_running_over_on_the_graph() {
+        let graph = SentGraph::new();
+        graph.say(1_000.0, 2_048 * 2);
+        let before = graph.bins();
+        graph.router.set_gate(&graph.mic, true);
+        assert_eq!(graph.bins(), before);
+    }
+
+    #[test]
+    fn the_preroll_an_over_starts_with_stays_on_the_graph() {
+        // With a look-back the analyzer hears the mic while unkeyed too, and
+        // the start of a word that VOX sends late is part of the over.
+        let graph = SentGraph::new();
+        graph.router.set_gate(&graph.mic, false);
+        graph.router.set_mic_preroll_ms(&graph.mic, 250);
+        graph.say(1_000.0, 2_048 * 2);
+        let before = graph.bins();
+        assert!(loudest(&before) > -30.0);
+        graph.router.set_gate(&graph.mic, true);
+        assert_eq!(graph.bins(), before);
     }
 
     #[test]
@@ -3799,6 +4015,11 @@ mod tests {
         assert!(
             router
                 .mic_tx_spectrum(&MicId::new("nope"), &mut bins)
+                .is_none()
+        );
+        assert!(
+            router
+                .mic_tx_spectrum_frames(&MicId::new("nope"), 0, &mut bins)
                 .is_none()
         );
     }
@@ -3847,6 +4068,16 @@ mod tests {
         assert!(
             router
                 .output_rx_spectrum(&OutputId::new("nope"), &mut bins)
+                .is_none()
+        );
+        assert!(
+            router
+                .output_rx_spectrum_frames(&OutputId::new("nope"), 0, &mut bins)
+                .is_none()
+        );
+        assert!(
+            router
+                .output_spectrum_fft_rate_hz(&OutputId::new("nope"))
                 .is_none()
         );
     }

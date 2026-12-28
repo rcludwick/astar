@@ -72,6 +72,8 @@ final class FakeStation: StationDriving {
     /// Every `setRxJitter` the session pushed, in order (iax-rxjb).
     private(set) var rxJitterCalls: [(enabled: Bool, minMs: UInt32, maxMs: UInt32)] = []
     var spectrumToReturn: [Float] = []
+    var micTopHz: Double?
+    var callTopHz: Double?
     var txSpectrumToReturn: [Float] = []
     var rxSpectrumToReturn: [Float] = []
     var characterizeJSON = ""
@@ -89,6 +91,9 @@ final class FakeStation: StationDriving {
     /// so a test can drive the failed-switch path. The attempt is still recorded.
     var monitorStartFailsFor: String?
     struct MonitorStartFailure: Error {}
+    /// The engine opens no monitor while a call has the microphone: it answers
+    /// `monitorStart` without an error, and the spectrum has no frame rate.
+    var callHasMicrophone = false
 
     /// When set, `readSnapshot()` throws — to prove the manual stop rule falls
     /// back to the last published source set instead of keying blind.
@@ -256,6 +261,19 @@ final class FakeStation: StationDriving {
     func micSpectrum() throws -> [Float] { spectrumToReturn }
     func txSpectrum() throws -> [Float] { txSpectrumToReturn }
     func rxSpectrum() throws -> [Float] { rxSpectrumToReturn }
+    func micSpectrumTopHz() throws -> Double? { micTopHz }
+    func callSpectrumTopHz() throws -> Double? { callTopHz }
+    func micSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        ([spectrumToReturn], after + 1)
+    }
+    func txSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        ([txSpectrumToReturn], after + 2)
+    }
+    func rxSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        ([rxSpectrumToReturn], after + 3)
+    }
+    func micSpectrumFramesPerSecond() throws -> Double? { callHasMicrophone ? nil : 31.25 }
+    func callSpectrumFramesPerSecond() throws -> Double? { 62.5 }
     func characterize(harmonicComb: Bool, peakMarginDb: Float?, thresholdDbfs: Float?) throws
         -> String
     {
@@ -828,6 +846,19 @@ private struct ThrowingStation: StationDriving {
     func micSpectrum() throws -> [Float] { throw Boom() }
     func txSpectrum() throws -> [Float] { throw Boom() }
     func rxSpectrum() throws -> [Float] { throw Boom() }
+    func micSpectrumTopHz() throws -> Double? { throw Boom() }
+    func callSpectrumTopHz() throws -> Double? { throw Boom() }
+    func micSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        throw Boom()
+    }
+    func txSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        throw Boom()
+    }
+    func rxSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64) {
+        throw Boom()
+    }
+    func micSpectrumFramesPerSecond() throws -> Double? { throw Boom() }
+    func callSpectrumFramesPerSecond() throws -> Double? { throw Boom() }
     func characterize(harmonicComb: Bool, peakMarginDb: Float?, thresholdDbfs: Float?) throws
         -> String
     { throw Boom() }
@@ -3571,6 +3602,20 @@ final class CallSessionTests: XCTestCase {
 
         XCTAssertEqual(
             fake.spectrumDecayCalls, [75, 150], "each call forwards its value, in order")
+    }
+
+    /// An app that never pushes the setting must not change the engine's own
+    /// fall rate: the first answered call gets the default, 800 dB/s.
+    func testSpectrumDecayStartsAtTheEnginesDefault() {
+        let fake = FakeStation()
+        let session = CallSession(station: fake)
+        XCTAssertEqual(session.spectrumDecayDbPerSec, 800)
+
+        fake.snapshotToReturn = CallSnapshot(
+            status: .answered, ptt: false, remotePTT: false,
+            txDB: -60, rxDB: -60, rttMS: nil)
+        session.poll()
+        XCTAssertEqual(fake.spectrumDecayCalls, [800])
     }
 
     /// `NullStation.setSpectrumDecay` is a no-op (no engine) — the app's fallback

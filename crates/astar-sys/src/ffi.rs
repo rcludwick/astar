@@ -797,6 +797,18 @@ const _: () = assert!(
     "IAX_SPECTRUM_BINS must match astar_audio::SPECTRUM_BINS"
 );
 
+/// The most frames one call of [`iax_station_mic_spectrum_frames`],
+/// [`iax_station_tx_spectrum_frames`] or [`iax_station_rx_spectrum_frames`]
+/// writes: as many as the engine keeps. An `out` array with room for this many
+/// frames of [`IAX_SPECTRUM_BINS`] floats never misses one that is still kept.
+/// A literal for the same reason as there.
+pub const IAX_SPECTRUM_FRAMES_KEPT: usize = 64;
+
+const _: () = assert!(
+    IAX_SPECTRUM_FRAMES_KEPT == astar_station::SPECTRUM_FRAMES_KEPT,
+    "IAX_SPECTRUM_FRAMES_KEPT must match astar_audio::SPECTRUM_FRAMES_KEPT"
+);
+
 /// [`iax_station_ptt_source`] id for the on-screen button and Space. They
 /// are one source because they are the same hand on the same Mac.
 pub const IAX_PTT_MANUAL: u32 = 0;
@@ -2350,7 +2362,7 @@ pub unsafe extern "C" fn iax_station_set_tx_trim(st: *mut IaxStation, gain: c_fl
 }
 
 /// Set the live spectrum peak-hold decay in dB/SECOND (`db_per_sec` clamped to
-/// `1.0..=500.0`, default `100.0`). Drives the fall-rate of the peak-held
+/// `1.0..=1600.0`, default `800.0`). Drives the fall-rate of the peak-held
 /// spectrum bars shared by the mic monitor, the live-call TX, and the live-call
 /// RX analyzers (iax-8616) — a single call scrubs every visible spectrum at
 /// once. Applies to the analyzers that are currently live (the mic monitor if
@@ -2421,8 +2433,10 @@ pub unsafe extern "C" fn iax_station_set_noise_reduction(st: *mut IaxStation, on
 /// moves the stream and not just its label; asking for the device already
 /// monitored is a no-op. The device is resolved before the running monitor is
 /// touched, so a name that resolves to nothing returns an error and leaves the
-/// current monitor running. Still call-safe: a no-op if a call is already
-/// active (the device is already open on the call's mic lane).
+/// current monitor running. Still call-safe: while a call is active it opens
+/// nothing (the device is already open on the call's mic lane) and returns
+/// [`IAX_OK`]; a monitor on another device is stopped. Call it again when the
+/// call has ended, whoever ended it.
 ///
 /// Stop it with [`iax_station_monitor_stop`]. Returns [`IAX_OK`],
 /// [`IAX_ERR_AUDIO`] (device resolve/open failed), [`IAX_ERR_NULL`] (NULL `st`),
@@ -2464,10 +2478,11 @@ pub unsafe extern "C" fn iax_station_monitor_stop(st: *mut IaxStation) -> c_int 
 /// Copy the live voice-band mic spectrum (iax-e73e) into the caller-allocated
 /// `out` array (capacity `cap` floats) and return the number of bins written
 /// (`0` while not monitoring), or a negative `IAX_ERR_*`. Each value is a
-/// peak-held dBFS magnitude (`-120.0..=0.0`); the bins are log-spaced over the
-/// voice band (~100 Hz..3.9 kHz). Poll-only (no callback); the front-end polls
-/// ~20 Hz. The values are plain dBFS floats and carry no sensitive data. `out`
-/// may be NULL only when `cap == 0` (a no-op that returns 0).
+/// peak-held dBFS magnitude (`-120.0..=0.0`); the bins are log-spaced from
+/// 100 Hz to [`iax_station_mic_spectrum_hi_hz`]. Poll-only (no callback); the
+/// front-end polls 30 or 60 times a second. The values are plain dBFS floats
+/// and carry no sensitive data. `out` may be NULL only when `cap == 0` (a no-op
+/// that returns 0).
 ///
 /// Returns [`IAX_ERR_NULL`] (NULL `st`, or NULL `out` with `cap > 0`) or
 /// [`IAX_ERR_PANIC`] on the boundary panic path.
@@ -2495,6 +2510,116 @@ pub unsafe extern "C" fn iax_station_mic_spectrum(
         let slice = unsafe { std::slice::from_raw_parts_mut(out, n_slice) };
         let n = station.inner.mic_spectrum(slice);
         c_int::try_from(n).unwrap_or(c_int::MAX)
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// A band edge as the C ABI returns it: whole Hz, `0` for none.
+#[allow(clippy::cast_possible_truncation, reason = "an audio frequency")]
+fn whole_hz(hz: Option<f32>) -> c_int {
+    hz.map_or(0, |hz| hz.round() as c_int)
+}
+
+/// Upper edge, in whole Hz, of the band [`iax_station_mic_spectrum`]'s bins
+/// cover (`0` while not monitoring), or a negative `IAX_ERR_*`. The bins are
+/// log-spaced from 100 Hz up to it. It follows the sample rate the bins
+/// come from (3900 at 8 kHz, 7900 at 16 kHz), so ask rather than assume.
+///
+/// Returns [`IAX_ERR_NULL`] (NULL `st`) or [`IAX_ERR_PANIC`] on the boundary
+/// panic path.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_station_mic_spectrum_hi_hz(st: *mut IaxStation) -> c_int {
+    if st.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let station = unsafe { &*st };
+    catch_unwind(AssertUnwindSafe(|| {
+        whole_hz(station.inner.mic_spectrum_hi_hz())
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// The body the three `iax_station_*_spectrum_frames` share.
+unsafe fn spectrum_frames(
+    st: *mut IaxStation,
+    cursor: *mut u64,
+    out: *mut c_float,
+    max_frames: usize,
+    read: impl FnOnce(&astar_station::Station, u64, &mut [f32]) -> (usize, u64),
+) -> c_int {
+    if st.is_null() || cursor.is_null() || (out.is_null() && max_frames > 0) {
+        return IAX_ERR_NULL;
+    }
+    let station = unsafe { &*st };
+    catch_unwind(AssertUnwindSafe(|| {
+        // Never more than the engine keeps, so a caller that over-states
+        // `max_frames` cannot make us build an out-of-bounds slice.
+        let frames = max_frames.min(IAX_SPECTRUM_FRAMES_KEPT);
+        let out: &mut [f32] = if frames == 0 {
+            &mut []
+        } else {
+            unsafe { std::slice::from_raw_parts_mut(out, frames * IAX_SPECTRUM_BINS) }
+        };
+        let (n, next) = read(&station.inner, unsafe { *cursor }, out);
+        unsafe { *cursor = next };
+        c_int::try_from(n).unwrap_or(c_int::MAX)
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// A frame rate as the C ABI returns it: thousandths of a hertz, `0` for none.
+#[allow(clippy::cast_possible_truncation, reason = "tens of frames a second")]
+fn milli_hz(hz: Option<f32>) -> c_int {
+    hz.map_or(0, |hz| (hz * 1_000.0).round() as c_int)
+}
+
+/// Copy the frames of the live **microphone** spectrum that came after
+/// `*cursor` into `out`, and move `*cursor` on, so that calling again gives
+/// each frame once. A frame is one set of `IAX_SPECTRUM_BINS` floats, exactly
+/// what [`iax_station_mic_spectrum`] gave after one FFT. `out` has room for
+/// `max_frames` of them, and they are written whole and oldest first. Returns
+/// how many were written (`0` while not monitoring, and then `*cursor` stays
+/// as it is), or a negative `IAX_ERR_*`.
+///
+/// Start with `*cursor = UINT64_MAX`, which means "from now on" and writes
+/// nothing. The engine keeps the last `IAX_SPECTRUM_FRAMES_KEPT` frames. When
+/// more are waiting than that, or than fit, the newest are given and the
+/// others skipped. A cursor larger than the engine's count belongs to an
+/// analyzer that is gone, and this one is then read from its oldest frame.
+/// Poll-only; carries no sensitive data. `out` may be NULL only when
+/// `max_frames == 0`.
+///
+/// Returns [`IAX_ERR_NULL`] (NULL `st` or `cursor`, or NULL `out` with
+/// `max_frames > 0`) or [`IAX_ERR_PANIC`] on the boundary panic path.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_station_mic_spectrum_frames(
+    st: *mut IaxStation,
+    cursor: *mut u64,
+    out: *mut c_float,
+    max_frames: usize,
+) -> c_int {
+    unsafe {
+        spectrum_frames(st, cursor, out, max_frames, |station, after, out| {
+            station.mic_spectrum_frames(after, out)
+        })
+    }
+}
+
+/// How many frames a second [`iax_station_mic_spectrum_frames`] gets, in
+/// thousandths of a hertz (`0` while not monitoring), or a negative
+/// `IAX_ERR_*`. It follows the sample rate the bins come from (31250 at 8 kHz,
+/// 62500 at 16 kHz), so ask rather than assume.
+///
+/// Returns [`IAX_ERR_NULL`] (NULL `st`) or [`IAX_ERR_PANIC`] on the boundary
+/// panic path.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_station_mic_spectrum_fft_rate_milli_hz(st: *mut IaxStation) -> c_int {
+    if st.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let station = unsafe { &*st };
+    catch_unwind(AssertUnwindSafe(|| {
+        milli_hz(station.inner.mic_spectrum_fft_rate_hz())
     }))
     .unwrap_or(IAX_ERR_PANIC)
 }
@@ -2564,6 +2689,89 @@ pub unsafe extern "C" fn iax_station_rx_spectrum(
         let slice = unsafe { std::slice::from_raw_parts_mut(out, n_slice) };
         let n = station.inner.rx_spectrum(slice);
         c_int::try_from(n).unwrap_or(c_int::MAX)
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// Upper edge, in whole Hz, of the band [`iax_station_tx_spectrum`]'s and
+/// [`iax_station_rx_spectrum`]'s bins cover (`0` with no active call), or a
+/// negative `IAX_ERR_*`. The bins are log-spaced from 100 Hz up to it. It
+/// follows the sample rate the bins come from (3900 at 8 kHz, 7900 at 16 kHz),
+/// so ask rather than assume.
+///
+/// Returns [`IAX_ERR_NULL`] (NULL `st`) or [`IAX_ERR_PANIC`] on the boundary
+/// panic path.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_station_call_spectrum_hi_hz(st: *mut IaxStation) -> c_int {
+    if st.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let station = unsafe { &*st };
+    catch_unwind(AssertUnwindSafe(|| {
+        whole_hz(station.inner.call_spectrum_hi_hz())
+    }))
+    .unwrap_or(IAX_ERR_PANIC)
+}
+
+/// Copy the frames of the live-call **TX** spectrum that came after `*cursor`
+/// into `out`, and move `*cursor` on. The same contract as
+/// [`iax_station_mic_spectrum_frames`], with the frames of
+/// [`iax_station_tx_spectrum`]: `0`, and `*cursor` stays as it is, with no
+/// active call.
+///
+/// Returns [`IAX_ERR_NULL`] (NULL `st` or `cursor`, or NULL `out` with
+/// `max_frames > 0`) or [`IAX_ERR_PANIC`] on the boundary panic path.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_station_tx_spectrum_frames(
+    st: *mut IaxStation,
+    cursor: *mut u64,
+    out: *mut c_float,
+    max_frames: usize,
+) -> c_int {
+    unsafe {
+        spectrum_frames(st, cursor, out, max_frames, |station, after, out| {
+            station.tx_spectrum_frames(after, out)
+        })
+    }
+}
+
+/// Copy the frames of the live-call **RX** spectrum that came after `*cursor`
+/// into `out`, and move `*cursor` on. The same contract as
+/// [`iax_station_mic_spectrum_frames`], with the frames of
+/// [`iax_station_rx_spectrum`]: `0`, and `*cursor` stays as it is, with no
+/// active call.
+///
+/// Returns [`IAX_ERR_NULL`] (NULL `st` or `cursor`, or NULL `out` with
+/// `max_frames > 0`) or [`IAX_ERR_PANIC`] on the boundary panic path.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_station_rx_spectrum_frames(
+    st: *mut IaxStation,
+    cursor: *mut u64,
+    out: *mut c_float,
+    max_frames: usize,
+) -> c_int {
+    unsafe {
+        spectrum_frames(st, cursor, out, max_frames, |station, after, out| {
+            station.rx_spectrum_frames(after, out)
+        })
+    }
+}
+
+/// How many frames a second [`iax_station_tx_spectrum_frames`] and
+/// [`iax_station_rx_spectrum_frames`] each get, in thousandths of a hertz (`0`
+/// with no active call), or a negative `IAX_ERR_*`. It follows the call's
+/// sample rate (31250 at 8 kHz, 62500 at 16 kHz), so ask rather than assume.
+///
+/// Returns [`IAX_ERR_NULL`] (NULL `st`) or [`IAX_ERR_PANIC`] on the boundary
+/// panic path.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_station_call_spectrum_fft_rate_milli_hz(st: *mut IaxStation) -> c_int {
+    if st.is_null() {
+        return IAX_ERR_NULL;
+    }
+    let station = unsafe { &*st };
+    catch_unwind(AssertUnwindSafe(|| {
+        milli_hz(station.inner.call_spectrum_fft_rate_hz())
     }))
     .unwrap_or(IAX_ERR_PANIC)
 }

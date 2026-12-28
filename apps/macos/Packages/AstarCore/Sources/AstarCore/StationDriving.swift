@@ -62,7 +62,7 @@ public protocol StationDriving {
     /// `Station.cancelDTMF()` 1:1.
     func cancelDTMF() throws
     /// Set the live spectrum peak-hold decay in dB/second (the engine clamps,
-    /// default 100). Scrubs every analyzer that is currently live (mic monitor,
+    /// default 800). Scrubs every analyzer that is currently live (mic monitor,
     /// active-call TX/RX) at once. Mirrors `Station.setSpectrumDecay(dbPerSecond:)`.
     func setSpectrumDecay(dbPerSecond: Float) throws
     func disconnect() throws
@@ -465,15 +465,32 @@ public protocol StationDriving {
     func setRxJitter(enabled: Bool, minMs: UInt32, maxMs: UInt32) throws
 
     // Mic characterization (engine FFI, vendored in AstarStation). Monitor opens the
-    // mic with no call; spectrum is poll-only (~20 Hz); characterize returns opaque
-    // JSON; setMicProfile applies it (or clears with nil).
+    // mic with no call; spectrum is poll-only (at a `SpectrumPace`); characterize
+    // returns opaque JSON; setMicProfile applies it (or clears with nil).
     func monitorStart(input: String?) throws
     func monitorStop() throws
     func micSpectrum() throws -> [Float]
-    /// Live TX/RX voice-band spectra (dBFS bins) for the in-call overlaid FFT;
-    /// poll-only (~20 Hz). Vendored Station exposes these; NullStation returns [].
+    /// The top of the band `micSpectrum()`'s bins cover, in Hz; `nil` while
+    /// not monitoring. The engine decides it from its sample rate.
+    func micSpectrumTopHz() throws -> Double?
+    /// Live TX/RX voice-band spectra (dBFS bins) for the in-call spectrum;
+    /// poll-only (at a `SpectrumPace`). Vendored Station exposes these; NullStation returns [].
     func txSpectrum() throws -> [Float]
     func rxSpectrum() throws -> [Float]
+    /// The same for `txSpectrum()` and `rxSpectrum()`, which share one band;
+    /// `nil` with no call.
+    func callSpectrumTopHz() throws -> Double?
+    /// The frames each of the three spectra has made since the cursor `after`,
+    /// oldest first, and the cursor for the next call. A frame is what one FFT
+    /// came to. `UInt64.max` starts from now and gives none. With nothing
+    /// running there are none, and the cursor stays as it is.
+    func micSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64)
+    func txSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64)
+    func rxSpectrumFrames(after: UInt64) throws -> (frames: [[Float]], next: UInt64)
+    /// How many frames a second the microphone's spectrum gets, and each of
+    /// the call's two; `nil` with nothing running.
+    func micSpectrumFramesPerSecond() throws -> Double?
+    func callSpectrumFramesPerSecond() throws -> Double?
     /// Two ways to say what counts as a tone, and `thresholdDbfs` wins:
     /// `peakMarginDb` is RELATIVE (how far above the measured noise floor a bin
     /// must stand), `thresholdDbfs` ABSOLUTE (a level in the same dBFS

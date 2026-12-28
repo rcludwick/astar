@@ -239,6 +239,17 @@ impl RxTrack {
         self.open_recording(pkt);
     }
 
+    /// A packet arrived from a stream astar can't play (see
+    /// [`astar_m17::Lsf::is_playable_voice`]). Name its sender and nothing
+    /// else: `receiving` means audible voice, and there is none. While a
+    /// voice stream is playing, even the name is left alone, so the talker
+    /// shown is always the one being heard.
+    pub(crate) fn on_unplayable(&mut self, pkt: &StreamPacket, log: &TalkerLog) {
+        if self.last_voice.is_none() {
+            note_talker(pkt, log, &mut self.stream);
+        }
+    }
+
     /// No voice-stream packet for [`RX_SILENCE_TIMEOUT`] clears `receiving`.
     pub(crate) fn expire(&mut self, now: Instant, receiving: &AtomicBool, log: &TalkerLog) {
         if let Some(t) = self.last_voice

@@ -129,6 +129,7 @@ xcodegen generate
 # Pin ARCHS to one architecture ($ARCH, above): the xcframeworks carry an
 # x86_64 half only when built for it, so an unpinned build that resolves to
 # universal fails to link. The pre-flight above checked the slice is there.
+"$REPO/ci/drop-app-products.sh" --before-build "$CONFIG"
 echo ">> building astar (macOS) [$CONFIG, $ARCH]…"
 if ! xcodebuild -project astar.xcodeproj -scheme "$SCHEME" -configuration "$CONFIG" \
       -derivedDataPath "$DD" -destination "platform=macOS,arch=$ARCH" \

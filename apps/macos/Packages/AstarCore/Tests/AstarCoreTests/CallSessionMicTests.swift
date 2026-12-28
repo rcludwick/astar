@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarStation
 import XCTest
 
 @testable import AstarCore
@@ -30,7 +31,7 @@ final class CallSessionMicTests: XCTestCase {
     }
 
     /// NullStation (no engine) degrades the in-call TX/RX FFT to empty bins, so the
-    /// overlaid canvas draws nothing rather than crashing (astar-8b5b).
+    /// call spectrum draws nothing rather than crashing (astar-8b5b).
     func testNullStationTxRxSpectrumDefaults() throws {
         let s = NullStation()
         XCTAssertEqual(try s.txSpectrum(), [])
@@ -38,7 +39,7 @@ final class CallSessionMicTests: XCTestCase {
     }
 
     /// `txSpectrum()` / `rxSpectrum()` forward straight through to the station —
-    /// the in-call overlaid FFT poll path (astar-8b5b), mirroring `micSpectrum()`.
+    /// the call spectrum's poll path (astar-8b5b), mirroring `micSpectrum()`.
     func testSessionTxRxSpectrumPassThrough() throws {
         let fake = FakeStation()
         fake.txSpectrumToReturn = [-80, -60, -40]
@@ -47,6 +48,45 @@ final class CallSessionMicTests: XCTestCase {
 
         XCTAssertEqual(try session.txSpectrum(), [-80, -60, -40])
         XCTAssertEqual(try session.rxSpectrum(), [-95, -55, -30])
+    }
+
+    func testSpectrumFramesPassThrough() throws {
+        for read in [
+            NullStation().micSpectrumFrames, NullStation().txSpectrumFrames,
+            NullStation().rxSpectrumFrames,
+        ] {
+            let (frames, next) = try read(7)
+            XCTAssertEqual(frames, [])
+            XCTAssertEqual(next, 7)
+        }
+        XCTAssertNil(try NullStation().micSpectrumFramesPerSecond())
+        XCTAssertNil(try NullStation().callSpectrumFramesPerSecond())
+
+        let fake = FakeStation()
+        fake.spectrumToReturn = [-90]
+        fake.txSpectrumToReturn = [-80]
+        fake.rxSpectrumToReturn = [-95]
+        let session = CallSession(station: fake)
+        let mic = try session.micSpectrumFrames(after: 10)
+        let tx = try session.txSpectrumFrames(after: 10)
+        let rx = try session.rxSpectrumFrames(after: 10)
+        XCTAssertEqual([mic.frames, tx.frames, rx.frames], [[[-90]], [[-80]], [[-95]]])
+        XCTAssertEqual([mic.next, tx.next, rx.next], [11, 12, 13])
+        XCTAssertEqual(try session.micSpectrumFramesPerSecond(), 31.25)
+        XCTAssertEqual(try session.callSpectrumFramesPerSecond(), 62.5)
+    }
+
+    /// The two bands are separate: the mic monitor and a call can run at
+    /// different sample rates.
+    func testSpectrumTopPassThrough() throws {
+        XCTAssertNil(try NullStation().micSpectrumTopHz())
+        XCTAssertNil(try NullStation().callSpectrumTopHz())
+        let fake = FakeStation()
+        fake.micTopHz = 3900
+        fake.callTopHz = 7900
+        let session = CallSession(station: fake)
+        XCTAssertEqual(try session.micSpectrumTopHz(), 3900)
+        XCTAssertEqual(try session.callSpectrumTopHz(), 7900)
     }
 
     func testSessionMonitorAndSpectrumPassThrough() throws {
@@ -157,6 +197,94 @@ final class CallSessionMicTests: XCTestCase {
         XCTAssertEqual(
             fake.monitorStartInputs, ["in:a", "in:b", "in:a"],
             "the lane is reopened after a failed switch")
+    }
+
+    // MARK: - A call has the microphone
+
+    private func snapshot(_ status: IaxStatus) -> CallSnapshot {
+        CallSnapshot(
+            status: status, ptt: false, remotePTT: false, txDB: -60, rxDB: -60, inputDB: -60,
+            rttMS: nil)
+    }
+
+    /// A session with a live call that has the microphone.
+    private func sessionInACall() -> (FakeStation, CallSession) {
+        let fake = FakeStation()
+        let session = CallSession(station: fake)
+        fake.snapshotToReturn = snapshot(.answered)
+        fake.callHasMicrophone = true
+        session.poll()
+        return (fake, session)
+    }
+
+    private func endTheCall(_ fake: FakeStation, _ session: CallSession) {
+        fake.snapshotToReturn = snapshot(.hangup)
+        fake.callHasMicrophone = false
+        session.poll()
+    }
+
+    func testAMonitorAskedForDuringACallOpensOnceWhenTheCallEnds() throws {
+        let (fake, session) = sessionInACall()
+        try session.monitorRetain(input: "in:a")
+        XCTAssertTrue(session.micMonitorWaitsForCall)
+        for _ in 0..<3 { session.poll() }
+        XCTAssertEqual(fake.monitorStartInputs, ["in:a"], "not asked again during the call")
+
+        endTheCall(fake, session)
+        XCTAssertFalse(session.micMonitorWaitsForCall)
+        for _ in 0..<3 { session.poll() }
+        XCTAssertEqual(fake.monitorStartInputs, ["in:a", "in:a"])
+        try session.monitorRelease()
+        XCTAssertEqual(fake.monitorStopCount, 1)
+    }
+
+    func testTheLastMicrophoneAskedForDuringACallIsTheOneThatOpens() throws {
+        let (fake, session) = sessionInACall()
+        try session.monitorRetain(input: "in:a")
+        try session.monitorStart(input: "in:b")
+        endTheCall(fake, session)
+        XCTAssertEqual(fake.monitorStartInputs, ["in:a", "in:b", "in:b"])
+    }
+
+    func testAMonitorReleasedDuringTheCallDoesNotOpenAfterIt() throws {
+        let (fake, session) = sessionInACall()
+        try session.monitorRetain(input: "in:a")
+        try session.monitorRelease()
+        XCTAssertFalse(session.micMonitorWaitsForCall)
+        endTheCall(fake, session)
+        XCTAssertEqual(fake.monitorStartInputs, ["in:a"])
+    }
+
+    /// The engine may be dialing before a poll has said so.
+    func testAMonitorAskedForJustBeforeTheDialIsSeenWaitsToo() throws {
+        let fake = FakeStation()
+        let session = CallSession(station: fake)
+        fake.callHasMicrophone = true
+        try session.monitorRetain(input: nil)
+        fake.snapshotToReturn = snapshot(.dialing)
+        session.poll()
+        XCTAssertTrue(session.micMonitorWaitsForCall)
+        endTheCall(fake, session)
+        XCTAssertEqual(fake.monitorStartCount, 2)
+    }
+
+    func testAMicrophoneThatDoesNotOpenSaysWhyOnceAndUntilOneDoes() throws {
+        let (fake, session) = sessionInACall()
+        try session.monitorRetain(input: "in:a")
+        XCTAssertNil(session.micMonitorError)
+        fake.monitorStartFailsFor = "in:a"
+        endTheCall(fake, session)
+        XCTAssertNotNil(session.micMonitorError)
+        XCTAssertFalse(session.micMonitorWaitsForCall)
+        for _ in 0..<3 { session.poll() }
+        XCTAssertEqual(fake.monitorStartCount, 2, "not tried again on every poll")
+
+        try session.monitorStart(input: "in:b")
+        XCTAssertNil(session.micMonitorError)
+        XCTAssertThrowsError(try session.monitorStart(input: "in:a"))
+        XCTAssertNotNil(session.micMonitorError)
+        try session.monitorRelease()
+        XCTAssertNil(session.micMonitorError, "nobody is listening any more")
     }
 
     func testMonitorReleaseIsClampedAtZero() throws {

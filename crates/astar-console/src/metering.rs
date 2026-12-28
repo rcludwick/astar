@@ -302,6 +302,11 @@ impl OutputSource for MeteringSource {
         }
         n
     }
+    /// Without this the bus's receive spectrum gets no silence, and stands
+    /// still when receiving stops.
+    fn played_silence(&mut self, samples: usize, rate: u32) {
+        self.inner.played_silence(samples, rate);
+    }
     fn meter(&mut self, level: f32) {
         self.level.set(level);
         self.inner.meter(level);
@@ -569,6 +574,26 @@ mod tests {
             vec![0.75],
             "forwarded to inner"
         );
+    }
+
+    /// The receive spectrum of the bus underneath goes on when nothing comes:
+    /// a second of silence is as many FFTs as a second of sound.
+    #[test]
+    fn metering_source_forwards_the_silence_to_the_bus() {
+        use astar_audio::mixer::Mixer;
+        use astar_audio::router::OutputBus;
+        let bus = OutputBus::new(Arc::new(Mutex::new(Mixer::new())), 16_000);
+        let spectrum = bus.rx_spectrum();
+        let mut src = MeteringSource {
+            inner: Box::new(bus),
+            level: Level::new(),
+            gain: Gain::new(),
+        };
+        for _ in 0..200 {
+            src.played_silence(480, 48_000);
+        }
+        // Two seconds: 125 hops, less the 7 that fill the first window.
+        assert_eq!(spectrum.lock().unwrap().fft_count(), 118);
     }
 
     #[test]

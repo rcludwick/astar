@@ -430,6 +430,7 @@ public enum ShotCatalog {
                 env.defaults.set(true, forKey: "ui.spectrumExpanded")
                 receiving(env)
             }.map(\.tallOnPhone)
+            + spectrum3D
             + both("dialpad-open") { env in
                 env.defaults.set(true, forKey: "ui.dtmfExpanded")
                 call(env)
@@ -446,6 +447,11 @@ public enum ShotCatalog {
                 openSettings(env, expanded: id)
             }
         }
+            + both("settings-spectrum-rainbow", size: settingsSize) { env in
+                env.defaults.set(RidgeColors.rainbow.rawValue, forKey: RidgeColors.key)
+                openSettings(env, expanded: .spectrum)
+            }
+            + spectrumSettingsFits
             + both("settings-radioid-off", size: settingsSize) {
                 radioIDSettings($0, on: false)
             }.filter { $0.name.hasSuffix("-light") }
@@ -662,12 +668,6 @@ public enum ShotCatalog {
                             .background(Color.windowBackground))
                     })
             }
-    }
-
-    static var micAnalyzer: [ShotState] {
-        both("mic-analyzer", size: analyzerSize) { env in
-            env.navigation.pane = .micAnalyzer
-        }
     }
 
     // MARK: - Setup wizard
@@ -1219,6 +1219,10 @@ public enum ShotCatalog {
                     env.station.rxSpectrumPeak = ShotStation.rxSpectrumPeakQuiet
                     receiving(env)
                 }),
+            spectrum3DUpdates,
+            spectrum3DLive,
+            spectrum3DFloor,
+            spectrum3DColors,
             ShotChangeCheck(
                 // Ten more samples land in the graph's history: the trace
                 // scrolls left by ten steps. The graph reads the history
@@ -1275,6 +1279,8 @@ public enum ShotCatalog {
                         env.micAnalyzer.vm.harmonicComb = true
                     },
                     view: { popover($0) })),
+            micAnalyzer3DUpdates,
+            micAnalyzer3DThreshold,
             ShotChangeCheck(
                 name: "picture-progress-moves",
                 before: mainState("sstv-send-earlier-light") { sendingPicture($0, sent(12)) },

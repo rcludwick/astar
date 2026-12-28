@@ -99,6 +99,9 @@ XCODEBUILD=(xcodebuild -project astar.xcodeproj -scheme "$SCHEME" -configuration
 
 [ "$CLEAN" -eq 1 ] && { echo ">> clean"; "${XCODEBUILD[@]}" clean >/dev/null; }
 
+# An xcframework swapped while astar was running left the old app in place.
+"$REPO/ci/drop-app-products.sh" --before-build "$CONFIG"
+
 echo ">> building astar (macOS) [$CONFIG, $ARCH]…"
 if [ "$VERBOSE" -eq 1 ]; then
   "${XCODEBUILD[@]}" build

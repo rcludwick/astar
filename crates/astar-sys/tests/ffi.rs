@@ -740,6 +740,51 @@ fn tx_rx_spectrum_null_guards_and_idle_zero() {
 }
 
 #[test]
+fn spectrum_frames_null_guards_and_idle_zero() {
+    let mut buf = [0.0_f32; 2 * IAX_SPECTRUM_BINS];
+    for f in [
+        iax_station_mic_spectrum_frames,
+        iax_station_tx_spectrum_frames,
+        iax_station_rx_spectrum_frames,
+    ] {
+        let mut cursor = 5_u64;
+        let at = &raw mut cursor;
+        assert_eq!(
+            unsafe { f(ptr::null_mut(), at, buf.as_mut_ptr(), 2) },
+            IAX_ERR_NULL
+        );
+        let cfg = null_config();
+        let st = unsafe { iax_station_new(std::ptr::from_ref(&cfg)) };
+        assert_eq!(
+            unsafe { f(st, ptr::null_mut(), buf.as_mut_ptr(), 2) },
+            IAX_ERR_NULL
+        );
+        assert_eq!(unsafe { f(st, at, ptr::null_mut(), 2) }, IAX_ERR_NULL);
+        // Nothing is running → no frames, and the caller's place is kept.
+        assert_eq!(unsafe { f(st, at, ptr::null_mut(), 0) }, 0);
+        assert_eq!(unsafe { f(st, at, buf.as_mut_ptr(), 2) }, 0);
+        assert_eq!(cursor, 5);
+        unsafe { iax_station_free(st) };
+    }
+}
+
+#[test]
+fn spectrum_hi_hz_null_guards_and_idle_zero() {
+    for f in [
+        iax_station_mic_spectrum_hi_hz,
+        iax_station_call_spectrum_hi_hz,
+        iax_station_mic_spectrum_fft_rate_milli_hz,
+        iax_station_call_spectrum_fft_rate_milli_hz,
+    ] {
+        assert_eq!(unsafe { f(ptr::null_mut()) }, IAX_ERR_NULL);
+        let cfg = null_config();
+        let st = unsafe { iax_station_new(std::ptr::from_ref(&cfg)) };
+        assert_eq!(unsafe { f(st) }, 0, "nothing is running");
+        unsafe { iax_station_free(st) };
+    }
+}
+
+#[test]
 fn characterize_null_guard_and_idle_empty() {
     // iax-5fb6: NULL station → IAX_ERR_NULL.
     let mut buf = [0_i8; 256];

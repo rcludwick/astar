@@ -507,6 +507,73 @@ fn m17_session_interops_with_a_real_reflector_and_a_far_client() {
     handle.shutdown();
 }
 
+/// The M17 spec forbids playing a data or encrypted stream as voice. The
+/// session names its sender but never reports `receiving` for it.
+#[test]
+fn m17_session_does_not_play_a_data_or_encrypted_stream() {
+    let reflector = Reflector::bind("127.0.0.1:0".parse().unwrap()).expect("bind reflector");
+    let reflector_addr = reflector.local_addr();
+    let handle = reflector.run();
+    let far = UdpSocket::bind("127.0.0.1:0").expect("bind far client");
+    far.set_read_timeout(Some(Duration::from_secs(2)))
+        .expect("set read timeout");
+    let far_conn = ControlPacket::Conn {
+        callsign: encode_callsign("FAR").unwrap(),
+        module: b'A',
+    };
+    far.send_to(&far_conn.to_bytes(), reflector_addr).unwrap();
+    let mut buf = [0u8; 64];
+    let (n, _) = far.recv_from(&mut buf).expect("far client must be ACKN'd");
+    assert_eq!(&buf[..n], b"ACKN");
+
+    let (_router, audio, _mic) = route(Box::new(NullBackend::new()));
+    let s = M17Session::connect(cfg(reflector_addr), audio).expect("connect");
+    assert!(wait_until(|| s.state().link == LinkState::Linked, 2_000));
+
+    let send = |stream_id: u16, call: &str, type_field: u16| {
+        let pkt = StreamPacket {
+            stream_id,
+            lsf: Lsf {
+                dst: BROADCAST,
+                src: encode_callsign(call).unwrap(),
+                type_field,
+                meta: [0; 14],
+            },
+            frame_number: 0,
+            payload: [0x5A; 16],
+        };
+        far.send_to(&pkt.to_bytes(), reflector_addr).unwrap();
+        let eos = StreamPacket {
+            frame_number: 1 | StreamPacket::EOS_BIT,
+            ..pkt
+        };
+        far.send_to(&eos.to_bytes(), reflector_addr).unwrap();
+    };
+    for (id, call, type_field) in [
+        (1, "DATA", 0x0003),
+        (2, "SCRAM", 0x000D),
+        (3, "AES", 0x0015),
+    ] {
+        send(id, call, type_field);
+        assert!(
+            wait_until(
+                || s.heard().first().is_some_and(|h| h.callsign == call),
+                2_000
+            ),
+            "{call}: the sender must still be named"
+        );
+        assert!(!s.state().receiving, "{call}: must not count as voice");
+    }
+    send(4, "VOICE", Lsf::TYPE_VOICE_3200_STREAM);
+    assert!(
+        wait_until(|| s.state().receiving, 2_000),
+        "a voice stream afterwards must play"
+    );
+
+    s.disconnect();
+    handle.shutdown();
+}
+
 // ---- localhost dual-stack repro (iax-m17-localhost) ------------------------
 //
 // Rob's live-session bug: dialing "localhost:<port>/A" failed outright.

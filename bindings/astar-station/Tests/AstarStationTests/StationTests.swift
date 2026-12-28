@@ -30,6 +30,25 @@ final class StationTests: XCTestCase {
         XCTAssertNil(snap.micStopped)
     }
 
+    func testNoSpectrumBandWhileIdle() throws {
+        let st = try Station(config: StationConfig(codecPolicy: "prefer_slin16"))
+        XCTAssertNil(try st.micSpectrumTopHz(), "not monitoring")
+        XCTAssertNil(try st.callSpectrumTopHz(), "no call")
+        XCTAssertNil(try st.micSpectrumFramesPerSecond(), "not monitoring")
+        XCTAssertNil(try st.callSpectrumFramesPerSecond(), "no call")
+    }
+
+    func testNoSpectrumFramesWhileIdleAndTheCursorIsKept() throws {
+        let st = try Station(config: StationConfig(codecPolicy: "prefer_slin16"))
+        for cursor in [0, 12, UInt64.max] {
+            for read in [st.micSpectrumFrames, st.txSpectrumFrames, st.rxSpectrumFrames] {
+                let (frames, next) = try read(cursor)
+                XCTAssertEqual(frames, [])
+                XCTAssertEqual(next, cursor)
+            }
+        }
+    }
+
     // MARK: Codec policy (iax-3e53)
 
     func testCodecPolicyValidStringsConstruct() throws {
