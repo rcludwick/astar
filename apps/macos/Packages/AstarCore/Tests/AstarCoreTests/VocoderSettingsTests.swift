@@ -3,6 +3,7 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -358,9 +359,7 @@ final class VocoderSettingsTests: XCTestCase {
     }
 
     func testUserDefaultsStoreRoundTripsUnderTheDocumentedKey() throws {
-        let suite = "astar.tests.vocoder.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = ScratchSuite("vocoder").defaults
         let s = UserDefaultsVocoderTrustStore(defaults)
         XCTAssertEqual(UserDefaultsVocoderTrustStore.key, "vocoder.trusted")
         let v = TrustedVocoder(
@@ -375,9 +374,7 @@ final class VocoderSettingsTests: XCTestCase {
     /// "serial" carrying either would be read as TWO trusted serials — a
     /// hand-edited preferences domain must not be able to widen the list.
     func testAStoredSerialThatWouldSplitIsDropped() throws {
-        let suite = "astar.tests.vocoder.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = ScratchSuite("vocoder").defaults
         let s = UserDefaultsVocoderTrustStore(defaults)
         s.save([
             TrustedVocoder(serial: "TESTSER1,CATCABLE", prodid: nil, model: nil, lastSeen: nil),
@@ -390,9 +387,7 @@ final class VocoderSettingsTests: XCTestCase {
     }
 
     func testACorruptStoredValueReadsAsNothingTrusted() throws {
-        let suite = "astar.tests.vocoder.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = ScratchSuite("vocoder").defaults
         defaults.set("TESTSER1,CATCABLE", forKey: UserDefaultsVocoderTrustStore.key)
         XCTAssertEqual(UserDefaultsVocoderTrustStore(defaults).load(), [])
     }
@@ -457,7 +452,7 @@ final class VocoderSettingsTests: XCTestCase {
         let ok = VocoderOutcomeSummary(VocoderFixtures.trusted33(VocoderFixtures.stick33))
         XCTAssertTrue(ok.isSuccess)
         XCTAssertEqual(ok.title, "DVstick 33 added")
-        XCTAssertEqual(ok.systemImage, "checkmark.circle.fill")
+        XCTAssertEqual(ok.icon, .success)
         XCTAssertTrue(ok.detail.contains("DVstick 33 / AMBE-3003"), ok.detail)
         XCTAssertEqual(
             ok.channelNote,

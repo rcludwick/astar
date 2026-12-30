@@ -1136,6 +1136,37 @@ None of this affects the signed Mac DMG, which is distributed directly from
 the project's own releases page with the published source beside it, or the
 Android build.
 
+## 16. Material Symbols (Apache-2.0) — the Android icons, in no Apple build
+
+astar names each icon it draws once, in
+`apps/macos/Packages/AstarCore/Sources/AstarCore/AstarIcon.swift`: an SF Symbol
+for the Apple apps, and a matching icon from Google's **Material Symbols** for
+the Android app to come. The Material pictures are kept in the repository as
+SVG files.
+
+| Component | Where | Licence |
+|---|---|---|
+| Material Symbols Rounded (Google) | `apps/android/icons` | `Apache-2.0` |
+
+**Where they are built in.** Nowhere yet. No Apple build includes them: not the
+macOS app, not the iPhone app, and no astar binary. `apps/android/icons/SOURCE.md`
+records the upstream commit they were copied from, and which file is which
+icon. The files are renamed and otherwise unchanged.
+
+### Notice
+
+Material Symbols, copyright Google LLC. Licensed under the Apache License,
+Version 2.0 (the "License"); you may not use these files except in compliance
+with the License. You may obtain a copy of the License at
+<http://www.apache.org/licenses/LICENSE-2.0>. Unless required by applicable law
+or agreed to in writing, software distributed under the License is distributed
+on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either
+express or implied. See the License for the specific language governing
+permissions and limitations under the License.
+
+The full licence text ships beside the files, in `apps/android/icons/LICENSE`.
+Upstream has no NOTICE file to carry.
+
 ## Not shipped, not licensed: the vocals vocoder
 
 This is a note, not a licence island, so it has no section number. Gregg

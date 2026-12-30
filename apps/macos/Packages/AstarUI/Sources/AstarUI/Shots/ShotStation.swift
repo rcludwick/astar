@@ -31,7 +31,7 @@ final class ShotStation: StationDriving {
     var callHasMicrophone = false
     /// What opening the microphone fails with, and every one asked for.
     var monitorError: Error?
-    private(set) var monitorInputs: [String?] = []
+    var monitorInputs: [String?] = []
 
     /// The frames each spectrum has made, for the 3D views' own readings: none
     /// until a test adds some. The pictures draw a fixed history instead.
@@ -59,8 +59,20 @@ final class ShotStation: StationDriving {
     /// What `echolinkState()` answers: `nil` until a state logs in.
     var echolink: EchoLinkState?
 
+    /// What `echolinkStations()` answers: nobody, until a state lists some.
+    var echolinkList: [EchoLinkStationEntry] = []
+
     /// How far the picture being "sent" has got.
     var picture: PictureSendState.Phase = .idle
+
+    /// Every microphone and speaker level, transmit time-out and spectrum
+    /// decay it was given, for the tests that count them.
+    var inputGains: [Float] = []
+    var outputGains: [Float] = []
+    var txTimeouts: [Duration] = []
+    var spectrumDecays: [Float] = []
+    /// How many pictures it was told to send, for the tests too.
+    var picturesSent = 0
 
     /// The engine's modes, with lengths close to the real ones.
     static let pictureModes = PictureModes(
@@ -145,16 +157,20 @@ final class ShotStation: StationDriving {
     func connectWT(destNode: String) throws {}
     func connectWT(destNode: String, address: String) throws {}
     func connect(dest: String, calling: String, secret: String?) throws {}
-    func setPTT(_ on: Bool) throws {}
-    func pttSource(_ source: StationPTTSource, on: Bool) throws {}
-    func pttStopAll() throws {}
+    /// Every key and unkey asked for, and every stop of all. None does
+    /// anything.
+    private(set) var keyed: [Bool] = []
+    private(set) var stops = 0
+    func setPTT(_ on: Bool) throws { keyed.append(on) }
+    func pttSource(_ source: StationPTTSource, on: Bool) throws { keyed.append(on) }
+    func pttStopAll() throws { stops += 1 }
     func pttLeasePress(_ source: StationPTTSource, ttl: Duration) throws {}
     func pttLeaseRenew(_ source: StationPTTSource) throws {}
-    func setTxTimeout(_ timeout: Duration) throws {}
+    func setTxTimeout(_ timeout: Duration) throws { txTimeouts.append(timeout) }
     func sendDTMF(_ digit: Character) throws {}
     func sendDTMF(sequence: String) throws {}
     func cancelDTMF() throws {}
-    func setSpectrumDecay(dbPerSecond: Float) throws {}
+    func setSpectrumDecay(dbPerSecond: Float) throws { spectrumDecays.append(dbPerSecond) }
     func disconnect() throws {}
     func testSignIn(_ mode: PortalAuth) throws -> SignInTestOutcome {
         try null.testSignIn(mode)
@@ -219,9 +235,9 @@ final class ShotStation: StationDriving {
             width: mode.width, height: mode.height,
             rgb: Self.testImage(width: mode.width, height: mode.height))
     }
-    /// Takes the picture and does nothing with it; `picture` says what
+    /// Counts the picture and does nothing with it; `picture` says what
     /// the states pretend became of it.
-    func sendPicture() throws {}
+    func sendPicture() throws { picturesSent += 1 }
     func cancelPicture() throws {}
     func discardPicture() throws {}
     func pictureState() throws -> PictureSendState {
@@ -249,13 +265,13 @@ final class ShotStation: StationDriving {
     func echolinkSendChat(_ text: String) throws {}
     func echolinkSetLocation(_ text: String) throws {}
     func echolinkState() throws -> EchoLinkState? { echolink }
-    func echolinkStations() throws -> [EchoLinkStationEntry] { [] }
+    func echolinkStations() throws -> [EchoLinkStationEntry] { echolinkList }
     func echolinkRefreshList() throws -> Bool { false }
     func listInputs() throws -> [String] { Self.inputs }
     func listOutputs() throws -> [String] { Self.outputs }
     func setDevices(input: String?, output: String?) throws {}
-    func setInputGain(_ gain: Float) throws {}
-    func setOutputGain(_ gain: Float) throws {}
+    func setInputGain(_ gain: Float) throws { inputGains.append(gain) }
+    func setOutputGain(_ gain: Float) throws { outputGains.append(gain) }
     func setCompression(_ on: Bool) throws {}
     func setCompressionLevel(_ level: Float) throws {}
     func setTxTrim(_ gain: Float) throws {}

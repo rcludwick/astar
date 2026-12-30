@@ -17,18 +17,13 @@ import SwiftUI
 /// control now stands at least that tall whatever its label or clock says.
 /// A label that wraps at a narrow window grows rather than spilling out.
 struct CallControlChrome: ViewModifier {
-    /// The Disconnect button's natural height: an 8 pt symbol plus 10 pt
-    /// above and below.
-    static let height: CGFloat = 28
-    static let cornerRadius: CGFloat = 8
-
     var fill: Color
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous)
         content
-            .font(.callout.weight(.semibold))
-            .frame(minHeight: Self.height)
+            .font(.astar(.callout, .semibold))
+            .frame(minHeight: AstarMetrics.inCallHeight)
             .background(fill, in: shape)
             .contentShape(shape)
     }
@@ -38,6 +33,14 @@ extension View {
     /// Font, height, fill and hit shape of one in-call control.
     func callControlChrome(fill: Color) -> some View {
         modifier(CallControlChrome(fill: fill))
+    }
+
+    /// A button in the row, whose label wears the chrome. On the iPhone it
+    /// answers a finger above and below its face too, in the padding the row
+    /// has there, so the row stays as tall as it looks.
+    func callControlButton() -> some View {
+        astarButton(.quiet)
+            .padding(.vertical, -max(0, AstarMetrics.touchTarget - AstarMetrics.inCallHeight) / 2)
     }
 }
 
@@ -65,16 +68,16 @@ struct MonitorMuteButton: View {
             Button {
                 try? session.setMonitorMuted(!muted)
             } label: {
-                Image(systemName: muted ? "speaker.slash" : "speaker.wave.2")
-                    .foregroundStyle(muted ? Color.secondary : Color.primary)
+                AstarIconView(muted ? .speakerOff : .speakerOn)
+                    .foregroundStyle(muted ? AstarColor.secondary : AstarColor.primary)
                     // Both glyphs in one fixed box, so the button keeps
                     // its width when the waves disappear.
                     .frame(width: 18)
                     .padding(.horizontal, 12)
-                    .callControlChrome(fill: Color.secondary.opacity(0.18))
+                    .callControlChrome(fill: AstarColor.control)
             }
-            .buttonStyle(.plain)
-            .animation(.easeOut(duration: 0.12), value: muted)
+            .callControlButton()
+            .astarAnimation(.easeOut(duration: 0.12), value: muted)
             .help(muted ? "Unmute the monitor speaker" : "Mute the monitor speaker")
             .accessibilityLabel("Monitor speaker")
             .accessibilityValue(muted ? "Muted" : "On")
@@ -88,11 +91,11 @@ struct MonitorMuteButton: View {
 struct MonitorMutedTag: View {
     var body: some View {
         Text("Muted")
-            .font(.caption2.weight(.medium))
-            .foregroundStyle(.secondary)
+            .font(.astar(.caption2, .medium))
+            .foregroundStyle(AstarTone.secondary)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(Color.secondary.opacity(0.15), in: Capsule())
+            .background(AstarColor.badge, in: Capsule())
             .help("The monitor speaker is muted. Unmute it from the call controls.")
             .accessibilityLabel("Monitor muted")
     }

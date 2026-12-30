@@ -26,21 +26,21 @@ struct WizardReadyStep: View {
                 }
             }
             .background(
-                Color.secondary.opacity(0.06),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                AstarColor.card,
+                in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous))
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(
                     "Start using astar shows the dial card. Nothing connects until you "
                         + "press Connect."
                 )
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .font(.astar(.callout))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 Link(destination: AboutLinks.firstContactGuide) {
-                    Label("How to make your first contact", systemImage: "book")
+                    Label("How to make your first contact", icon: .guide)
                 }
-                .font(.callout)
+                .font(.astar(.callout))
                 .help(AboutLinks.firstContactGuide.absoluteString)
             }
         }
@@ -58,36 +58,39 @@ private struct ReadyRowView: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             icon
-                .font(.body)
+                .font(.astar(.body))
                 .frame(width: 18)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.title).font(.body.weight(.medium))
+                Text(row.title).font(.astar(.body, .medium))
                 Text(row.detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 8)
             Button("Change", action: change)
-                .linkButtonStyle()
-                .font(.callout)
+                .astarButton(.link)
+                .font(.astar(.callout))
                 .accessibilityLabel("Change \(row.title)")
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        // Change alone is nearly as tall as a row on the iPhone.
+        .padding(.vertical, AstarMetrics.touchTarget > 0 ? 2 : 8)
     }
 
     @ViewBuilder
     private var icon: some View {
+        // The words' shades: the marks are small, and in the signal colours
+        // the tick inside is hard to see on a light card.
         switch row.mark {
         case .done:
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(.wizardGood)
+            AstarIconView(.success).foregroundStyle(AstarColor.goodText)
         case .attention:
-            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.wizardWarn)
+            AstarIconView(.noticeCircleFill).foregroundStyle(AstarColor.warnText)
         case .skipped:
-            Image(systemName: "minus.circle").foregroundStyle(.secondary)
+            AstarIconView(.minusCircle).foregroundStyle(AstarTone.secondary)
         }
     }
 }

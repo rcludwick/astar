@@ -274,8 +274,7 @@
             let checks: [(String, Bool)] = [
                 (
                     "preferences suite is astar.shots.*",
-                    ProcessStorage.defaultsSuiteName?.hasPrefix("astar.shots.") == true
-                        && env.suiteIsShots
+                    env.suiteIsShots
                 ),
                 ("Keychain backend is the in-memory one", ProcessStorage.keychainIsInMemory),
                 (

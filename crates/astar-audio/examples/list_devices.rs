@@ -7,8 +7,9 @@
 //!
 //! Prints the `DeviceId` as well as the name, which is the point: `DeviceId`
 //! is `"in:<name>"` / `"out:<name>"`, so two devices reporting the same
-//! `CoreAudio` name emit the SAME id and only the first is reachable through
-//! `find_device`. That is astar-9d41; `apps/macos/Tools/dup-audio-devices.swift`
+//! `CoreAudio` name emit the SAME id. Choosing that name opens neither, and the
+//! id opens the first. That is astar-9d41;
+//! `apps/macos/Tools/Debug/dup-audio-devices.swift`
 //! manufactures the condition on a Mac without the hardware.
 
 fn main() {

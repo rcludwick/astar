@@ -84,7 +84,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.1.36-beta"
+version = "0.1.37-beta"
 edition = "2024"
 # Real floor, verified against the committed Cargo.lock: apps/gui's graph pulls
 # font-types 1.89 (and iced/wgpu/image 1.88, zbus 1.87). The engine crates alone
@@ -181,6 +181,13 @@ png = "0.18"
 opt-level = 3
 
 [profile.dev.package.rustfft]
+opt-level = 3
+
+# The software D-Star vocoder has 20 ms to encode or decode a frame. It takes
+# about 15 ms unoptimised to encode one, and several times that on a busy
+# machine, so the recorder's end-to-end tests fell behind real time and heard
+# overs cut up or stretched. Optimised it takes 1 to 2 ms.
+[profile.dev.package.ham-digital-modes-ambe]
 opt-level = 3
 
 [profile.release]

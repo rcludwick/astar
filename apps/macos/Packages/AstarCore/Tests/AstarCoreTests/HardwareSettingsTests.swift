@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -13,15 +14,12 @@ import XCTest
 final class HardwareSettingsTests: XCTestCase {
 
     private var defaults: UserDefaults!
-    private var suite: String!
     private var store: InMemoryVocoderTrustStore!
     private var fake: FakeStation!
     private var session: CallSession!
 
     override func setUp() async throws {
-        suite = "astar.tests.hardware.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
+        defaults = ScratchSuite("hardware").defaults
         store = InMemoryVocoderTrustStore()
         store.stored = [
             TrustedVocoder(serial: "TEST0001", prodid: "AMBE3000R", model: nil, lastSeen: nil),
@@ -29,10 +27,6 @@ final class HardwareSettingsTests: XCTestCase {
         ]
         fake = FakeStation()
         session = CallSession(station: fake, userDefaults: defaults)
-    }
-
-    override func tearDown() async throws {
-        defaults.removePersistentDomain(forName: suite)
     }
 
     private func model() -> VocoderSettings {

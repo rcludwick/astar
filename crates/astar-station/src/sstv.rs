@@ -134,6 +134,11 @@ struct Shared {
     context: SstvContext,
     seq: u64,
     receiving: Option<Receiving>,
+    /// Cloned into each picture's last step as it stops airing, and let go
+    /// once that step has run (or been thrown away), so more than one owner
+    /// means a picture has ended and is not reported yet. See
+    /// [`SstvSlot::busy`].
+    finishing: Arc<()>,
     last: Option<SstvPictureRow>,
     recent: VecDeque<SstvPictureRow>,
     frame: Option<Arc<SstvFrame>>,
@@ -285,7 +290,7 @@ impl Sink {
                 start: now,
             }
         });
-        {
+        let finishing = {
             let mut sh = lock(&self.shared);
             if sh
                 .receiving
@@ -295,11 +300,14 @@ impl Sink {
                 sh.receiving = None;
             }
             self.hold.store(sh.receiving.is_some(), Ordering::Relaxed);
-        }
+            Arc::clone(&sh.finishing)
+        };
         let seq = pending.seq;
         let finisher = self.finisher.clone();
-        let then: Then =
-            Box::new(move |captured| finisher.finish(&pending, picture, captured.as_ref()));
+        let then: Then = Box::new(move |captured| {
+            finisher.finish(&pending, picture, captured.as_ref());
+            drop(finishing);
+        });
         let handed_back = match &self.keeper {
             Some(keeper) => keeper.finish(seq, at, then).err(),
             None => Some(then),
@@ -993,6 +1001,15 @@ impl SstvSlot {
     /// The shared frame; the caller copies it out with no lock held.
     pub(crate) fn frame_ref(&self) -> Option<Arc<SstvFrame>> {
         lock(&self.shared).frame.clone()
+    }
+
+    /// A picture is airing, or has ended and is still being rebuilt, saved
+    /// and reported. Once this is false, every picture that started has
+    /// reached [`SstvState::last`].
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub(crate) fn busy(&self) -> bool {
+        let sh = lock(&self.shared);
+        sh.receiving.is_some() || Arc::strong_count(&sh.finishing) > 1
     }
 
     #[cfg(feature = "test-hooks")]
@@ -2160,6 +2177,44 @@ mod tests {
             }
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    /// From its start until it is reported, a picture counts as busy, the
+    /// wait for its last packets and its rebuild included. The moment it
+    /// isn't, `last` is set.
+    #[test]
+    fn a_picture_is_busy_until_it_is_reported() {
+        let dir = tmp("busy");
+        let (slot, mut sink, mut call) = rig_with_packets(&dir);
+        slot.set_context(ctx(Some("N0CALL")));
+        assert!(!slot.busy(), "nothing aired yet");
+        sink.handle(
+            started(1, Mode::Robot36, 320, 240),
+            at(START_SECS),
+            Instant::now(),
+        );
+        for i in 0..10u32 {
+            call.capture_at(Instant::now(), peer(), &i.to_be_bytes());
+        }
+        sleep(Duration::from_millis(100));
+        assert!(slot.busy(), "airing");
+        sink.handle(
+            Outcome::Finished {
+                seq: 1,
+                picture: picture(Mode::Robot36, 320, 240, 240),
+                rate: 8_000,
+            },
+            at(START_SECS + 40),
+            Instant::now(),
+        );
+        // Ended, but its packets are still to be weighed: at every look, it
+        // is busy or it is reported.
+        wait_for("the report", 60, || {
+            let busy = slot.busy();
+            assert!(busy || slot.state().last.is_some(), "neither");
+            !busy
+        });
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Rebuilt pictures finish on threads of their own, so a later picture

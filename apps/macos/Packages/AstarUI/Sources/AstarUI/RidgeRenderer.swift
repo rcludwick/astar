@@ -8,8 +8,10 @@ import SwiftUI
 /// the GPU does it with much less of the processor's time.
 ///
 /// There is no setting for it. `SpectrumRidges` uses the GPU as soon as it is
-/// known to work, and the shapes until then, after any GPU error, and on a
-/// platform with no Metal.
+/// known to work, and the shapes until then, once the GPU is given up
+/// (`RidgeLoss.gpu`), and on a platform with no Metal. A graph that was left
+/// turned shows its empty panel until the GPU has been tried, because the
+/// shapes can't be turned.
 enum RidgeRenderer: Equatable {
     /// Metal (`RidgeMetal.swift`).
     case gpu

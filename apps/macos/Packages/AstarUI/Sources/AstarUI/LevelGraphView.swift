@@ -23,8 +23,8 @@ struct LevelGraphView: View {
     /// wall clock and never draws the same picture twice.
     @Environment(\.levelGraphFixedHistory) private var fixedHistory
 
-    private let txColor = Color.red
-    private let rxColor = Color.green
+    private let txColor = AstarColor.transmit
+    private let rxColor = AstarColor.receive
 
     var body: some View {
         // `session.meters` is a constant, so reading it tracks nothing on the
@@ -33,7 +33,7 @@ struct LevelGraphView: View {
         ZStack {
             // Thin baseline at the floor.
             HLineShape(fraction: 1, inset: 0.5)
-                .stroke(Color.secondary.opacity(0.35), lineWidth: 1)
+                .stroke(AstarColor.baseline, lineWidth: 1)
             // RX first (drawn underneath), then TX on top.
             series(history.rx, capacity: history.capacity, color: rxColor)
             series(history.tx, capacity: history.capacity, color: txColor)
@@ -46,8 +46,8 @@ struct LevelGraphView: View {
         // Mac and iPhone only; Android draws its own (see GraphShapes.swift).
         .drawingGroup()
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(.quaternary.opacity(0.5))
+            RoundedRectangle(cornerRadius: AstarRadius.well, style: .continuous)
+                .fill(AstarColor.wellFaint)
         )
         .overlay(alignment: .topLeading) { legend }
         .frame(height: 64)
@@ -83,8 +83,8 @@ struct LevelGraphView: View {
         HStack(spacing: 4) {
             Circle().fill(color).frame(width: 6, height: 6)
             Text(label)
-                .font(.caption2.weight(.semibold).monospaced())
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2, .semibold, face: .mono))
+                .foregroundStyle(AstarTone.secondary)
         }
     }
 }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -293,9 +294,7 @@ final class ConfigArchiveTests: XCTestCase {
 
     /// The same rule against a real defaults domain written by the real store.
     func testBluetoothConfirmationsInARealDomainAreNotExported() throws {
-        let name = "astar.tests.archive.bleptt.\(UUID().uuidString)"
-        let d = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { d.removePersistentDomain(forName: name) }
+        let d = ScratchSuite("archive.bleptt").defaults
         UserDefaultsBluetoothPTTLocalStore(d).confirm(
             BLEConfirmation(
                 platformID: try XCTUnwrap(UUID(uuidString: "1B3E5C2A-7D44-4F0B-9A61-2C8E0F5D7A13")),
@@ -401,9 +400,7 @@ final class ConfigArchiveTests: XCTestCase {
         }
         XCTAssertTrue(ConfigArchive.isImportable(key: "audio.inputGain"))
 
-        let suite = "astar.tests.archive.pl.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = ScratchSuite("archive.pl").defaults
         var archive = ConfigArchive.make(sections: [.settings], from: sampleSources())
         archive.settings = (archive.settings ?? [:]).merging([
             "recording.packetLogDebugMode": .bool(true)
@@ -434,9 +431,7 @@ final class ConfigArchiveTests: XCTestCase {
             XCTAssertFalse(ConfigArchive.isImportable(key: key), key)
         }
 
-        let suite = "astar.tests.archive.sstv.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = ScratchSuite("archive.sstv").defaults
         var archive = ConfigArchive.make(sections: [.settings], from: sampleSources())
         archive.settings = (archive.settings ?? [:]).merging([
             "sstv.folder": .string("/tmp/planted"),
@@ -457,9 +452,7 @@ final class ConfigArchiveTests: XCTestCase {
     }
 
     func testUsedTalkgroupsAreNotExported() {
-        let suite = "astar.tests.archive.dmrused.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = ScratchSuite("archive.dmrused").defaults
         DmrUsedTalkgroups(defaults: defaults).record(91, system: "freedmr-network")
         var sources = sampleSources()
         sources.defaults["dmr.usedTalkgroups"] = ["freedmr-network": [91]]
@@ -475,9 +468,7 @@ final class ConfigArchiveTests: XCTestCase {
         XCTAssertFalse(ConfigArchive.isImportable(key: "dmr.usedTalkgroups"))
         XCTAssertTrue(ConfigArchive.isImportable(key: "audio.inputGain"))
 
-        let suite = "astar.tests.archive.dmrused2.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = ScratchSuite("archive.dmrused2").defaults
         var archive = ConfigArchive.make(sections: [.settings], from: sampleSources())
         archive.settings = (archive.settings ?? [:]).merging([
             "dmr.usedTalkgroups": .string("planted")

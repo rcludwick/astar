@@ -70,7 +70,7 @@ final class PushToTalkStepTests: XCTestCase {
     }
 
     func testAttachWithoutRequestDoesNotAsk() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.accessAnswer = .unknown
         rig.controller.attach(device: RemoteKeysFixtures.m600, requestAccessNow: false)
         XCTAssertEqual(rig.accessRequests, 0)

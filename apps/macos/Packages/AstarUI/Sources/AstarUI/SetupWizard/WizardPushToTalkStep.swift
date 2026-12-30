@@ -52,10 +52,10 @@ struct WizardPushToTalkStep: View {
                 )
                 .fixedSize(horizontal: false, vertical: true)
             } icon: {
-                Image(systemName: "waveform")
+                AstarIconView(.waveform)
             }
-            .font(.callout)
-            .foregroundStyle(.secondary)
+            .font(.astar(.callout))
+            .foregroundStyle(AstarTone.secondary)
         }
     }
 
@@ -65,7 +65,7 @@ struct WizardPushToTalkStep: View {
         private var uci150Indicator: some View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("The UCI150 transmits when you press the button on your microphone.")
-                    .font(.callout)
+                    .font(.astar(.callout))
                     .fixedSize(horizontal: false, vertical: true)
                 WizardPressIndicator(
                     pressed: serial.keyDetected,
@@ -74,9 +74,9 @@ struct WizardPushToTalkStep: View {
                 // A controller that can never open is the offscreen picture
                 // environment; anywhere else an open that failed says why.
                 if serial.canOpen, !serial.isActive, let error = serial.lastError {
-                    Label(error, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.wizardWarn)
+                    Label(error, icon: .warningFill)
+                        .font(.astar(.caption))
+                        .foregroundStyle(AstarColor.warnText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -88,7 +88,7 @@ struct WizardPushToTalkStep: View {
 
     private func ownSerialLine(_ title: String) -> some View {
         WizardNoteBox(
-            systemImage: "cable.connector",
+            icon: .cable,
             text:
                 "Your setup “\(model.pttTarget?.name ?? "")” keys through \(title). "
                 + "It stays as it is. Settings can change it.")
@@ -99,12 +99,12 @@ struct WizardPushToTalkStep: View {
     private var systemDefaultNote: some View {
         VStack(alignment: .leading, spacing: 8) {
             WizardNoteBox(
-                systemImage: "info.circle",
+                icon: .info,
                 text:
                     "A Bluetooth button is saved in an audio setup, and System Default "
                     + "can’t hold one. Choose how you listen on the Sound step to add one.")
             Button("Back to Sound") { model.back() }
-                .controlSize(.small)
+                .astarButton(size: .small)
         }
     }
 
@@ -128,16 +128,16 @@ struct WizardPushToTalkStep: View {
                 }
             }
             .background(
-                Color.secondary.opacity(0.06),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                AstarColor.card,
+                in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous))
 
             if model.pttChangesUserConfig {
                 Label(
                     "This changes your setup “\(model.pttTarget?.name ?? "")”.",
-                    systemImage: "exclamationmark.circle"
+                    icon: .noticeCircle
                 )
-                .font(.callout)
-                .foregroundStyle(.wizardWarn)
+                .font(.astar(.callout))
+                .foregroundStyle(AstarColor.warnText)
                 .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -160,13 +160,13 @@ struct WizardPushToTalkStep: View {
                         Button("Set up the \(device.namePrefix)") {
                             model.setUpPickedButton()
                         }
-                        .controlSize(.small)
+                        .astarButton(size: .small)
                         Text(
                             "astar asks macOS for Bluetooth when you press Set up, then "
                                 + "asks you to press the button once."
                         )
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption))
+                        .foregroundStyle(AstarTone.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -180,7 +180,7 @@ struct WizardPushToTalkStep: View {
     private func inputMonitoringNote(_ device: BLEButtonDevice) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             WizardNoteBox(
-                systemImage: "keyboard",
+                icon: .keyboard,
                 text:
                     "The \(device.namePrefix)’s + and − keys change astar’s volume. To read "
                     + "them, macOS needs to allow astar Input Monitoring. astar reads only "
@@ -188,19 +188,19 @@ struct WizardPushToTalkStep: View {
             if model.pttDraftIsSaved {
                 switch remoteKeys.access {
                 case .granted:
-                    Label("Input Monitoring is allowed.", systemImage: "checkmark.circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.wizardGood)
+                    Label("Input Monitoring is allowed.", icon: .success)
+                        .font(.astar(.caption))
+                        .foregroundStyle(AstarColor.goodText)
                 case .denied:
                     Button("Open System Settings") {
                         if let url = URL(string: BluetoothPTTSettingsText.remoteKeysLink.url) {
                             openURL(url)
                         }
                     }
-                    .controlSize(.small)
+                    .astarButton(size: .small)
                 case .unknown:
                     Button("Allow Input Monitoring") { remoteKeys.askForAccess() }
-                        .controlSize(.small)
+                        .astarButton(size: .small)
                         .help("macOS asks you once")
                 }
             }
@@ -218,25 +218,25 @@ private struct WizardPressIndicator: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: pressed ? "dot.radiowaves.left.and.right" : "circle.dashed")
-                .font(.title2)
-                .foregroundStyle(pressed ? Color.wizardGood : Color.secondary)
+            AstarIconView(pressed ? .radioWaves : .circleDashed)
+                .font(.astar(.title2))
+                .foregroundStyle(pressed ? AstarColor.goodText : AstarColor.secondary)
                 .frame(width: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(pressed ? detected : idle)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(pressed ? Color.wizardGood : Color.primary)
+                    .font(.astar(.body, .medium))
+                    .foregroundStyle(pressed ? AstarColor.goodText : AstarColor.primary)
                 Text("No call is up, so nothing goes on the air.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
             }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            (pressed ? Color.green : Color.secondary).opacity(0.08),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            (pressed ? AstarColor.good : AstarColor.secondary).opacity(0.08),
+            in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous)
         )
         .accessibilityElement(children: .combine)
         .onChange(of: pressed) { now in
@@ -247,20 +247,20 @@ private struct WizardPressIndicator: View {
 
 /// A short note in a tinted box.
 private struct WizardNoteBox: View {
-    let systemImage: String
+    let icon: AstarIcon
     let text: String
 
     var body: some View {
         Label {
             Text(text).fixedSize(horizontal: false, vertical: true)
         } icon: {
-            Image(systemName: systemImage).foregroundStyle(.secondary)
+            AstarIconView(icon).foregroundStyle(AstarTone.secondary)
         }
-        .font(.callout)
+        .font(.astar(.callout))
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            Color.secondary.opacity(0.06),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            AstarColor.card,
+            in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous))
     }
 }

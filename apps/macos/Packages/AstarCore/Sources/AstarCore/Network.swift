@@ -163,22 +163,22 @@ public enum Network: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    /// SF Symbol for the picker segment.
-    public var symbol: String {
+    /// The icon beside its name in menus and lists.
+    public var icon: AstarIcon {
         switch self {
-        case .allstar: return "antenna.radiowaves.left.and.right"
-        case .hamlink: return "dot.radiowaves.left.and.right"
-        case .m17: return "waveform"
-        case .dstar: return "waveform.circle"
-        case .ysf: return "waveform.badge.plus"
-        case .nxdn: return "waveform.badge.magnifyingglass"
+        case .allstar: return .antenna
+        case .hamlink: return .radioWaves
+        case .m17: return .waveform
+        case .dstar: return .dstar
+        case .ysf: return .ysf
+        case .nxdn: return .nxdn
         // Stacked planes: a DMR master carries two timeslots, and the target
         // names which one — the only network here where that is true.
-        case .dmr: return "square.stack.3d.up"
-        case .p25: return "waveform.path"
+        case .dmr: return .stack
+        case .p25: return .p25
         // Two people and a wave: EchoLink is a call to another station, not
         // a room on a reflector.
-        case .echolink: return "person.2.wave.2"
+        case .echolink: return .echoLink
         }
     }
 

@@ -54,7 +54,7 @@ final class NetworkTests: XCTestCase {
         XCTAssertFalse(Network.hamlink.showsDialpad, "DTMF dialpad is an AllStar concern")
         XCTAssertEqual(Network.m17.displayName, "M17")
         XCTAssertEqual(Network.m17.badge, "M17")
-        XCTAssertEqual(Network.m17.symbol, "waveform")
+        XCTAssertEqual(Network.m17.icon, .waveform)
         XCTAssertEqual(Network.m17.dialPlaceholder, "Reflector host:port / module")
         XCTAssertFalse(Network.m17.showsDialpad, "DTMF dialpad is an AllStar concern")
     }
@@ -195,7 +195,7 @@ final class NetworkTests: XCTestCase {
         XCTAssertFalse(Network.p25.showsDialpad)
         XCTAssertEqual(Network.p25.displayName, "P25")
         XCTAssertEqual(Network.p25.badge, "P25")
-        XCTAssertEqual(Network.p25.symbol, "waveform.path")
+        XCTAssertEqual(Network.p25.icon, .p25)
         XCTAssertEqual(Network.p25.dialPlaceholder, "Talkgroup, or host:port")
         for text in ["p25.example:41000/10200", "p25.example 10200"] {
             XCTAssertTrue(text.allSatisfy(Network.p25.admitsDialCharacter), "\(text) is typeable")
@@ -228,7 +228,7 @@ final class NetworkTests: XCTestCase {
     func testEchoLinkDialMetadata() {
         XCTAssertEqual(Network.echolink.displayName, "EchoLink")
         XCTAssertEqual(Network.echolink.badge, "ECHO")
-        XCTAssertEqual(Network.echolink.symbol, "person.2.wave.2")
+        XCTAssertEqual(Network.echolink.icon, .echoLink)
         XCTAssertEqual(Network.echolink.dialPlaceholder, "Callsign or node number")
         for text in ["*ECHOTEST*", "KX7ABC-L", "9999"] {
             XCTAssertTrue(

@@ -3,23 +3,17 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
 
 final class AppAuthClientIDTests: XCTestCase {
-    private var suite: String!
     private var defaults: UserDefaults!
 
     override func setUp() {
         super.setUp()
-        suite = "AppAuthClientIDTests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
-        super.tearDown()
+        defaults = ScratchSuite("appauthclientid").defaults
     }
 
     /// Generated on first ask, a UUID, stored, and the same ever after.

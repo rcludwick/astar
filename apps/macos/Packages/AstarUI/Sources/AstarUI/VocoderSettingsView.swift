@@ -19,13 +19,12 @@ struct VocoderSettingsView: View {
         SettingsSection(.vocoders) {
             VStack(alignment: .leading, spacing: 8) {
                 VocoderModesView()
-                Label(
+                SettingsNote(
                     "Sticks are listed, added and chosen in Settings → Hardware.",
-                    systemImage: "cpu"
+                    icon: .cpu
                 )
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
             }
             // The scroll target for links about the software choice.
             // On the row, not the Section: a List scrolls to rows.
@@ -48,6 +47,8 @@ struct VocoderSettingsView: View {
 private struct VocoderModesView: View {
     @Environment(VocoderSettings.self) private var vocoders
     @Environment(CallSession.self) private var session
+    @Environment(\.dynamicTypeSize) private var textSize
+    private var largeText: Bool { textSize.isAccessibilitySize }
 
     private var p25Choice: Binding<P25Vocoder> {
         Binding(
@@ -72,64 +73,65 @@ private struct VocoderModesView: View {
             ? vocoders.dstarOptions + [.vocals] : vocoders.dstarOptions
     }
 
-    @ViewBuilder
-    private func dstarLabel(_ option: DStarVocoder) -> some View {
-        switch option {
+    private func dstarOption(_ vocoder: DStarVocoder) -> AstarOption<DStarVocoder> {
+        switch vocoder {
         case .dongle:
-            Text("Dongle (default)").tag(option)
+            AstarOption(value: vocoder, title: "Dongle (default)")
         case .software:
-            Text("Software (Bruce Perens’ implementation)")
-                .tag(option)
-                .disabled(!vocoders.softwareVocoderCompiled)
+            AstarOption(
+                value: vocoder, title: "Software (Bruce Perens’ implementation)",
+                isEnabled: vocoders.softwareVocoderCompiled)
         case .vocals:
-            Text(VocoderModeRow.vocalsLabel)
-                .tag(option)
-                .disabled(!vocoders.vocalsCompiled)
+            AstarOption(
+                value: vocoder, title: VocoderModeRow.vocalsLabel,
+                isEnabled: vocoders.vocalsCompiled)
         }
+    }
+
+    /// A mode with a choice of vocoders, picked at the far end of its row.
+    private func choiceRow<Choice: Hashable>(
+        _ title: String, picker: AstarPickerRow<Choice>, help: String
+    ) -> some View {
+        LabelledRow(alignment: .firstTextBaseline) {
+            Text(title).fixedSize()
+        } control: {
+            picker
+                .help(help)
+                .frame(maxWidth: .infinity, alignment: largeText ? .leading : .trailing)
+        }
+        .font(.astar(.callout))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(VocoderModeRow.dstar.title)
-                    .font(.callout)
-                    .lineLimit(1)
-                    .fixedSize()
-                Spacer(minLength: 8)
-                Picker("D-Star vocoder", selection: dstarChoice) {
-                    // A stored vocals in a build without it stays listed,
-                    // disabled, so the picker shows what is stored.
-                    ForEach(dstarPickerOptions, id: \.self) { option in
-                        dstarLabel(option)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .help("Which vocoder D-Star uses")
-            }
+            // A stored vocals in a build without it stays listed, disabled,
+            // so the picker shows what is stored.
+            choiceRow(
+                VocoderModeRow.dstar.title,
+                picker: AstarPickerRow(
+                    "D-Star vocoder", selection: dstarChoice,
+                    options: dstarPickerOptions.map(dstarOption)),
+                help: "Which vocoder D-Star uses")
             dstarCaption
 
             let dongleFound = vocoders.trustedStickConnected
             ForEach([VocoderModeRow.ysf, .nxdn, .dmr]) { row in
                 HStack(spacing: 10) {
                     Text(row.title)
-                        .font(.callout)
+                        .font(.astar(.callout))
                     Spacer(minLength: 8)
                     if dongleFound {
-                        Label {
+                        HStack(spacing: 4) {
+                            AstarIconView(.success)
+                                .foregroundStyle(AstarColor.good)
                             Text("Dongle found")
-                        } icon: {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
                         }
-                        .labelStyle(.titleAndIcon)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption))
+                        .foregroundStyle(AstarTone.secondary)
                     } else {
-                        Label("Dongle only", systemImage: "lock")
-                            .labelStyle(.titleAndIcon)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        SettingsNote("Dongle only", icon: .locked)
+                            .font(.astar(.caption))
+                            .foregroundStyle(AstarTone.secondary)
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -137,8 +139,8 @@ private struct VocoderModesView: View {
                     row.title + ": " + (dongleFound ? "dongle found" : "dongle only"))
             }
             Text(VocoderModeRow.ambePlus2Reason)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             p25Row
@@ -152,42 +154,36 @@ private struct VocoderModesView: View {
     /// it stays listed, with the reason, so nothing switches silently.
     @ViewBuilder
     private var m17Row: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(VocoderModeRow.m17Title)
-                .font(.callout)
-                .lineLimit(1)
-                .fixedSize()
-            Spacer(minLength: 8)
-            Picker("M17 vocoder", selection: m17Choice) {
-                Text(VocoderModeRow.m17AstarLabel).tag(M17Vocoder.astar)
-                Text(VocoderModeRow.m17ReferenceLabel)
-                    .tag(M17Vocoder.codec2)
-                    .disabled(!vocoders.m17ReferenceAvailable)
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .fixedSize()
-            .help("Which Codec 2 M17 uses")
-        }
+        choiceRow(
+            VocoderModeRow.m17Title,
+            picker: AstarPickerRow(
+                "M17 vocoder", selection: m17Choice,
+                options: [
+                    AstarOption(value: .astar, title: VocoderModeRow.m17AstarLabel),
+                    AstarOption(
+                        value: .codec2, title: VocoderModeRow.m17ReferenceLabel,
+                        isEnabled: vocoders.m17ReferenceAvailable),
+                ]),
+            help: "Which Codec 2 M17 uses"
+        )
         .padding(.top, 4)
         if vocoders.m17ChosenButMissing {
-            Label(
+            SettingsNote(
                 "The Codec 2 reference is chosen, but \(VocoderModeRow.m17ReferenceMissing) "
                     + "M17 is hidden from the network list until you choose astar Codec 2.",
-                systemImage: "exclamationmark.triangle.fill"
+                icon: .warningFill
             )
-            .font(.caption)
-            .foregroundStyle(.orange)
-            .fixedSize(horizontal: false, vertical: true)
+            .font(.astar(.caption))
+            .foregroundStyle(AstarColor.warnText)
         } else if !vocoders.m17ReferenceAvailable {
             Text(VocoderModeRow.m17ReferenceMissing.capitalizedFirst)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             Text(VocoderModeRow.m17Caption)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -204,29 +200,23 @@ private struct VocoderModesView: View {
     /// under it when the chosen vocoder could not be used.
     @ViewBuilder
     private var p25PickerRow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(VocoderModeRow.p25Title)
-                .font(.callout)
-            Spacer(minLength: 8)
-            Picker("P25 vocoder", selection: p25Choice) {
-                ForEach(vocoders.p25Options, id: \.self) { option in
-                    Text(
-                        option == .op25
-                            ? VocoderModeRow.p25Op25Label : VocoderModeRow.vocalsLabel
-                    )
-                    .tag(option)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .fixedSize()
-            .help("Which vocoder P25 uses")
-        }
+        choiceRow(
+            VocoderModeRow.p25Title,
+            picker: AstarPickerRow(
+                "P25 vocoder", selection: p25Choice,
+                options: vocoders.p25Options.map {
+                    AstarOption(
+                        value: $0,
+                        title: $0 == .op25
+                            ? VocoderModeRow.p25Op25Label : VocoderModeRow.vocalsLabel)
+                }),
+            help: "Which vocoder P25 uses"
+        )
         .padding(.top, 4)
         if vocoders.p25Vocoder == .vocals {
             Text(VocoderModeRow.vocalsCaption)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         p25NoticeLabel
@@ -239,27 +229,26 @@ private struct VocoderModesView: View {
             ? VocoderModeRow.p25Software : VocoderModeRow.p25NotInBuildLabel
         HStack(spacing: 10) {
             Text(VocoderModeRow.p25Title)
-                .font(.callout)
+                .font(.astar(.callout))
             Spacer(minLength: 8)
-            Label(label, systemImage: vocoders.p25Compiled ? "cpu" : "slash.circle")
-                .labelStyle(.titleAndIcon)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            SettingsNote(label, icon: vocoders.p25Compiled ? .cpu : .unavailable)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
         }
         .padding(.top, 4)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(VocoderModeRow.p25Title): \(label)")
         if !vocoders.p25Compiled {
             Text(VocoderModeRow.p25NotInBuild)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         if vocoders.p25ChosenButMissing {
             // A vocals choice saved by a build that had it: this build
             // cannot honour it, and the fixed row has no picker to clear it.
             Button("Use OP25 IMBE") { vocoders.setP25Vocoder(.op25) }
-                .controlSize(.small)
+                .astarButton(size: .small)
                 .help("P25 uses OP25's IMBE again; the vocals choice is cleared")
         }
         p25NoticeLabel
@@ -268,47 +257,44 @@ private struct VocoderModesView: View {
     @ViewBuilder
     private var p25NoticeLabel: some View {
         if let notice = session.p25VocoderNotice {
-            Label(notice, systemImage: "exclamationmark.triangle.fill")
-                .font(.caption)
-                .foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
+            SettingsNote(notice, icon: .warningFill)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarColor.warnText)
         }
     }
 
     @ViewBuilder
     private var dstarCaption: some View {
         if vocoders.vocalsChosenButMissing {
-            Label(
+            SettingsNote(
                 "vocals is chosen, but this build of astar doesn’t include it. "
                     + "D-Star won’t use it until you choose another vocoder.",
-                systemImage: "exclamationmark.triangle.fill"
+                icon: .warningFill
             )
-            .font(.caption)
-            .foregroundStyle(.orange)
-            .fixedSize(horizontal: false, vertical: true)
+            .font(.astar(.caption))
+            .foregroundStyle(AstarColor.warnText)
         } else if vocoders.dstarVocoder == .vocals {
             Text(VocoderModeRow.vocalsCaption + " It runs on this Mac; no stick is needed.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         } else if vocoders.softwareChosenButMissing {
-            Label(
+            SettingsNote(
                 "Software is chosen, but \(VocoderModeRow.softwareNotInBuild.lowercasedFirst) "
                     + "D-Star won’t connect until you choose the dongle.",
-                systemImage: "exclamationmark.triangle.fill"
+                icon: .warningFill
             )
-            .font(.caption)
-            .foregroundStyle(.orange)
-            .fixedSize(horizontal: false, vertical: true)
+            .font(.astar(.caption))
+            .foregroundStyle(AstarColor.warnText)
         } else if !vocoders.softwareVocoderCompiled {
             Text(VocoderModeRow.softwareNotInBuild + " D-Star uses a vocoder stick.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         } else if vocoders.dstarVocoder == .software {
             Text("D-Star runs its voice on this Mac. No vocoder stick is needed for it.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -346,46 +332,46 @@ struct TrustedVocoderRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             Circle()
-                .fill(connected ? Color.green : Color.secondary.opacity(0.35))
+                .fill(connected ? AstarColor.good : AstarColor.off)
                 .frame(width: 8, height: 8)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(title)
-                        .font(.callout)
+                        .font(.astar(.callout))
                         .lineLimit(1)
                     if let channels = stick.channelSummary {
                         Text(channels)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.secondary)
+                            .font(.astar(.caption2, .medium))
+                            .foregroundStyle(AstarTone.secondary)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
-                            .background(Color.secondary.opacity(0.12), in: Capsule())
+                            .background(AstarColor.badgeFaint, in: Capsule())
                             .help("A DVstick 33 has three vocoder channels. A call uses one of them.")
                     }
                     if report?.active == true {
                         Text("In use")
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(Color.accentColor)
+                            .font(.astar(.caption2, .medium))
+                            .foregroundStyle(AstarColor.accent)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
                             .background(
-                                Color.accentColor.opacity(0.14), in: Capsule())
+                                AstarColor.accent.opacity(0.14), in: Capsule())
                     }
                 }
                 HStack(spacing: 6) {
                     Text(stick.serial)
-                        .font(.caption.monospaced())
+                        .font(.astar(.caption, face: .mono))
                         .textSelection(.enabled)
                     if let prodid = stick.prodid {
                         Text(prodid)
-                            .font(.caption2.monospaced())
-                            .foregroundStyle(.tertiary)
+                            .font(.astar(.caption2, face: .mono))
+                            .foregroundStyle(AstarTone.tertiary)
                     }
                 }
                 Text(whereabouts)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if isXombe {
@@ -393,25 +379,25 @@ struct TrustedVocoderRow: View {
                         "Runs AMBE and AMBE+2 in its own firmware. Check the patent "
                             + "note on the Vocoders page."
                     )
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)
             if let remove {
                 Button(role: .destructive, action: remove) {
-                    Image(systemName: "trash").foregroundStyle(.red)
+                    AstarIconView(.trash).foregroundStyle(AstarColor.bad)
                 }
-                .buttonStyle(.borderless)
+                .astarIconButton()
                 .help("Remove this vocoder. astar will no longer open it.")
                 .accessibilityLabel("Remove \(stick.displayName) \(stick.serial)")
             }
         }
         .padding(8)
         .background(
-            Color.secondary.opacity(0.06),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            AstarColor.card,
+            in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous)
         )
         .contextMenu {
             if let remove { Button("Remove", role: .destructive, action: remove) }

@@ -74,7 +74,7 @@ final class NetworkYSFTests: XCTestCase {
     func testItCarriesItsOwnLabels() {
         XCTAssertEqual(Network.ysf.displayName, "Fusion")
         XCTAssertEqual(Network.ysf.badge, "YSF")
-        XCTAssertFalse(Network.ysf.symbol.isEmpty)
+        XCTAssertEqual(Network.ysf.icon, .ysf)
         XCTAssertFalse(Network.ysf.showsDialpad, "the dialpad is an AllStar concern")
     }
 

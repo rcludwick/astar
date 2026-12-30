@@ -60,10 +60,7 @@ private struct WizardAllStarPage: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(AllStarSignIn.tests, id: \.mode) { test in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(test.name)
-                            .font(.callout)
-                            .frame(width: 104, alignment: .leading)
+                    SettingsField(test.name) {
                         SettingsTestControl(
                             accessibilityLabel: "Test \(test.name) sign-in",
                             isRunning: model.allstarTests.isRunning(test.mode),
@@ -74,9 +71,9 @@ private struct WizardAllStarPage: View {
                     }
                 }
                 Text(testCaption)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -124,7 +121,7 @@ private struct WizardEchoLinkPage: View {
                 note: nil)
 
             WizardWarningBox(
-                systemImage: "lock.open",
+                icon: .unlocked,
                 text:
                     "EchoLink sends this password unencrypted. Use one you use nowhere "
                     + "else.")
@@ -133,8 +130,8 @@ private struct WizardEchoLinkPage: View {
                 "Continue saves it in the Keychain. astar doesn’t log in now: use Log in "
                     + "on the dial card when you want EchoLink."
             )
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.astar(.caption))
+            .foregroundStyle(AstarTone.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -180,8 +177,8 @@ private struct WizardDStarPage: View {
                 }
             }
             .background(
-                Color.secondary.opacity(0.06),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                AstarColor.card,
+                in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous))
 
             if DStarPage.startedOnSoftwareForNoDongle(facts: model.facts),
                 model.dstarDraft == .software
@@ -193,10 +190,10 @@ private struct WizardDStarPage: View {
                     )
                     .fixedSize(horizontal: false, vertical: true)
                 } icon: {
-                    Image(systemName: "info.circle")
+                    AstarIconView(.info)
                 }
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .font(.astar(.callout))
+                .foregroundStyle(AstarTone.secondary)
             }
         }
     }
@@ -226,14 +223,18 @@ private struct WizardDMRPage: View {
                     accessibilityLabel: "Your DMR radio ID", upperCase: false,
                     monospaced: true)
                 Text(radioIDCaption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("DMR network").font(.callout.weight(.medium))
-                Picker("DMR network", selection: $model.dmrSystem) {
+                Text("DMR network").font(.astar(.callout, .medium))
+                AstarMenuPicker(
+                    "Which DMR network the password is for", selection: $model.dmrSystem,
+                    chosen: choices.first { $0.slug == model.dmrSystem }.map(pickerLabel)
+                        ?? selectedName
+                ) {
                     ForEach(groupedChoices, id: \.0) { group, items in
                         Section(group) {
                             ForEach(items) { choice in
@@ -242,16 +243,13 @@ private struct WizardDMRPage: View {
                         }
                     }
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .accessibilityLabel("Which DMR network the password is for")
                 if !otherSaved.isEmpty {
                     Label(
                         "Also saved: \(otherSaved.joined(separator: ", ")).",
-                        systemImage: "key.fill"
+                        icon: .keyFill
                     )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -275,8 +273,8 @@ private struct WizardDMRPage: View {
                         if let address { model.runDMRTest(host: address.host, port: address.port) }
                     })
                 Text(testProblem ?? "Test logs in and straight out. Nothing is saved.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -358,8 +356,8 @@ private struct WizardNXDNPage: View {
                     label: "NXDN ID", text: $model.nxdnIDDraft,
                     accessibilityLabel: "Your NXDN ID", upperCase: false, monospaced: true)
                 Text(caption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -387,12 +385,12 @@ private struct WizardNeedsLine: View {
             Label {
                 Text(text).fixedSize(horizontal: false, vertical: true)
             } icon: {
-                Image(systemName: "checklist")
+                AstarIconView(.checklist)
             }
-            .font(.callout)
+            .font(.astar(.callout))
             if let link {
                 Link(link.0, destination: link.1)
-                    .font(.callout)
+                    .font(.astar(.callout))
                     .help(link.1.absoluteString)
                     .padding(.leading, 26)
             }
@@ -409,17 +407,17 @@ private struct WizardSignsInAs: View {
     var body: some View {
         if callsign.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Label(missing(), systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .foregroundStyle(.wizardWarn)
+                Label(missing(), icon: .warningFill)
+                    .font(.astar(.callout))
+                    .foregroundStyle(AstarColor.warnText)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Set your callsign") { model.go(to: .callsign) }
-                    .controlSize(.small)
+                    .astarButton(size: .small)
             }
         } else {
             Text("Signs in as \(callsign), your callsign.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .font(.astar(.callout))
+                .foregroundStyle(AstarTone.secondary)
         }
     }
 }
@@ -434,10 +432,8 @@ private struct WizardTextField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.callout.weight(.medium))
-            TextField("", text: $text)
-                .textFieldStyle(.roundedBorder)
-                .font(monospaced ? .body.monospaced() : .body)
+            Text(label).font(.astar(.callout, .medium))
+            AstarTextField("", text: $text, face: monospaced ? .mono : .standard)
                 .autocorrectionDisabled()
                 .accessibilityLabel(accessibilityLabel)
                 .onChange(of: text) { value in
@@ -462,37 +458,38 @@ struct WizardPasswordField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.callout.weight(.medium))
+            Text(label).font(.astar(.callout, .medium))
             if saved && !changing {
                 HStack(spacing: 8) {
-                    Label("Saved in the Keychain", systemImage: "key.fill")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                    Label("Saved in the Keychain", icon: .keyFill)
+                        .font(.astar(.callout))
+                        .foregroundStyle(AstarTone.secondary)
                     Spacer(minLength: 8)
                     Button("Change") { changing = true }
-                        .controlSize(.small)
+                        .astarButton(size: .small)
                         .accessibilityLabel("Change the \(label)")
                 }
                 .padding(.vertical, 2)
             } else {
-                SecureField(saved ? "New password" : "", text: $password)
-                    .textFieldStyle(.roundedBorder)
-                    .textContentType(.password)
-                    .privacySensitive()
-                    .accessibilityLabel(accessibilityLabel)
+                AstarTextField(
+                    saved ? "New password" : "", text: $password, isSecure: true
+                )
+                .textContentType(.password)
+                .privacySensitive()
+                .accessibilityLabel(accessibilityLabel)
                 if saved {
                     Button("Keep the saved password") {
                         password = ""
                         changing = false
                     }
-                    .linkButtonStyle()
-                    .font(.caption)
+                    .astarButton(.link)
+                    .font(.astar(.caption))
                 }
             }
             if let note {
                 Text(note)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -501,20 +498,21 @@ struct WizardPasswordField: View {
 
 /// An orange box with one warning in it.
 private struct WizardWarningBox: View {
-    let systemImage: String
+    let icon: AstarIcon
     let text: String
 
     var body: some View {
         Label {
             Text(text).fixedSize(horizontal: false, vertical: true)
         } icon: {
-            Image(systemName: systemImage).foregroundStyle(.wizardWarn)
+            // The words' shade: a thin icon in plain orange is lost on this box.
+            AstarIconView(icon).foregroundStyle(AstarColor.warnText)
         }
-        .font(.callout)
+        .font(.astar(.callout))
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            Color.orange.opacity(0.10),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            AstarColor.warn.opacity(0.10),
+            in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous))
     }
 }

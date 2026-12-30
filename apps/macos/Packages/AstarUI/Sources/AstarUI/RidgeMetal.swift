@@ -3,7 +3,9 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 // The 3D spectrum's ridges drawn by the GPU. Everything Metal is in this
-// file. A platform without it draws with the shapes in SpectrumRidges.swift.
+// file, except how the graph is drawn from another angle than the standard
+// one: that is in RidgeTurned.swift. A platform without Metal draws with the
+// shapes in SpectrumRidges.swift.
 #if canImport(Metal)
     import AstarCore
     import Metal
@@ -20,8 +22,16 @@
         static let shared = RidgeGPU()
 
         /// What the GPU draws with. `nil` until the try has succeeded, when it
-        /// failed, and for the rest of the run after a GPU error.
+        /// failed, and for the rest of the run once `RidgeLoss.gpu` is lost.
         private(set) var program: RidgeProgram?
+
+        /// Whether the try is over, however it went.
+        private(set) var isDecided = false
+
+        /// Whether the graphs can be drawn from another angle than the standard
+        /// one. All of them can, or none.
+        var canTurn: Bool { program?.turned != nil && !hasLostTurning }
+        private var hasLostTurning = false
 
         /// How the graphs that draw with it reach Metal.
         @ObservationIgnored let hooks: RidgeHooks
@@ -42,6 +52,7 @@
         func prepare() async {
             guard !tried else { return }
             tried = true
+            defer { isDecided = true }
             do {
                 let load = load
                 let program = try await Task.detached(priority: .userInitiated) {
@@ -56,16 +67,37 @@
             }
         }
 
-        /// The GPU reported `error`: use the shapes from now on. It is not
-        /// tried again, so a GPU that keeps failing cannot make the graph
+        /// The GPU reported `error`: do without what it `cost` from now on. It
+        /// is not tried again, so a GPU that keeps failing cannot make the graph
         /// flicker between the two.
-        func fail(_ error: Error) {
-            guard program != nil else { return }
-            program = nil
-            NSLog(
-                "[astar] 3D spectrum: drawn by the processor after a GPU error: %@",
-                String(describing: error))
+        func fail(_ error: Error, cost: RidgeLoss) {
+            switch cost {
+            case .turning:
+                // A frame that was on its way when turning was given up may
+                // fail too. That is the same loss, not another one.
+                guard canTurn else { return }
+                hasLostTurning = true
+                NSLog(
+                    "[astar] 3D spectrum: from the usual angle only after a GPU error: %@",
+                    String(describing: error))
+            case .gpu:
+                guard program != nil else { return }
+                program = nil
+                NSLog(
+                    "[astar] 3D spectrum: drawn by the processor after a GPU error: %@",
+                    String(describing: error))
+            }
         }
+    }
+
+    /// What has to be done without after a GPU error.
+    enum RidgeLoss {
+        /// A turned frame ended in an error. The standard angle needs much less
+        /// of the GPU, and is still drawn by it.
+        case turning
+        /// The GPU failed at the standard angle, or in a way that is not about
+        /// the angle, such as keeping the main thread waiting.
+        case gpu
     }
 
     /// The places where a graph on screen depends on what the GPU and the
@@ -114,7 +146,7 @@
         }
     }
 
-    /// The GPU itself, its queue of work and the compiled shader. All three
+    /// The GPU itself, its queue of work and the compiled shaders. All of them
     /// may be used from any thread, and none changes after `init`.
     final class RidgeProgram: @unchecked Sendable {
         enum Failure: Error {
@@ -133,10 +165,14 @@
         let device: MTLDevice
         let queue: MTLCommandQueue
         let pipeline: MTLRenderPipelineState
+        /// The same for a camera at another angle than the standard one. `nil`
+        /// when this GPU cannot do that. The standard angle doesn't need it.
+        let turned: RidgeTurnedProgram?
 
-        /// `source` is a parameter so that tests can break it.
+        /// The sources are parameters so that tests can break them.
         init(
-            device: MTLDevice? = RidgeProgram.preferredDevice(), source: String = ridgeShader
+            device: MTLDevice? = RidgeProgram.preferredDevice(), source: String = ridgeShader,
+            turnedSource: String = ridgeTurnedShader
         ) throws {
             guard let device else { throw Failure.noDevice }
             guard let queue = device.makeCommandQueue() else { throw Failure.noQueue }
@@ -144,6 +180,28 @@
             guard let vertex = library.makeFunction(name: "ridgeVertex"),
                 let fragment = library.makeFunction(name: "ridgeFragment")
             else { throw Failure.noFunction }
+            pipeline = try device.makeRenderPipelineState(
+                descriptor: Self.pipeline(vertex, fragment, isBlended: true))
+            turned = Self.turned(device: device, source: turnedSource)
+            queue.label = "astar 3D spectrum"
+            self.device = device
+            self.queue = queue
+        }
+
+        private static func turned(device: MTLDevice, source: String) -> RidgeTurnedProgram? {
+            do {
+                return try RidgeTurnedProgram(device: device, source: source)
+            } catch {
+                NSLog(
+                    "[astar] 3D spectrum: from the usual angle only: %@",
+                    String(describing: error))
+                return nil
+            }
+        }
+
+        static func pipeline(
+            _ vertex: MTLFunction, _ fragment: MTLFunction, isBlended: Bool
+        ) -> MTLRenderPipelineDescriptor {
             let descriptor = MTLRenderPipelineDescriptor()
             descriptor.vertexFunction = vertex
             descriptor.fragmentFunction = fragment
@@ -151,15 +209,12 @@
             // covers. The shader has multiplied the colours by that.
             let color = descriptor.colorAttachments[0]
             color?.pixelFormat = Self.pixelFormat
-            color?.isBlendingEnabled = true
+            color?.isBlendingEnabled = isBlended
             color?.sourceRGBBlendFactor = .one
             color?.sourceAlphaBlendFactor = .one
             color?.destinationRGBBlendFactor = .oneMinusSourceAlpha
             color?.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-            pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
-            queue.label = "astar 3D spectrum"
-            self.device = device
-            self.queue = queue
+            return descriptor
         }
 
         /// The low-power GPU on a Mac with two, which is plenty for this.
@@ -182,10 +237,12 @@
         var reduceMotion: Bool
         var scale: RidgeScale
         var colors: RidgeColors
+        /// The angle it is seen from.
+        var camera = RidgeCamera.standard
 
         /// Whether `other` differs in more than the sound.
         func looksDifferent(from other: RidgeDrawing) -> Bool {
-            scale != other.scale || colors != other.colors
+            scale != other.scale || colors != other.colors || camera != other.camera
         }
     }
 
@@ -216,11 +273,13 @@
     /// What a finished line is, its levels and when it was heard, goes to the
     /// GPU once, when the line is first drawn, into a slot of `store`. Where
     /// it stands follows from its age, and the shader works that out. So a
-    /// frame sends only the live line's levels and one `GPUFrame`, however
-    /// many lines there are: about 500 bytes, which Metal copies as the frame
-    /// is encoded. The one thing the processor could change under a frame
-    /// still being drawn is a slot, and a slot is written again only when
-    /// every frame that read it is done.
+    /// frame sends only the live line's levels, one `GPUFrame` and the colours,
+    /// however many lines there are: about 800 bytes, which Metal copies as the
+    /// frame is encoded. A turned one also sends where the camera is and the
+    /// colours already mixed, some of it to both shaders: about 1,900 bytes in
+    /// all. The one thing the processor could change under a frame still being
+    /// drawn is a slot, and a slot is written again only when every frame that
+    /// read it is done.
     @MainActor
     final class RidgePainter {
         let program: RidgeProgram
@@ -245,11 +304,26 @@
         private var frame = 0
         private var palette: (key: RidgeColors, colors: [SIMD4<Float>])?
         private let progress = RidgeFrameProgress()
+        /// Only while the view is turned.
+        private(set) var turnedTextures: RidgeTurnedTextures?
+        /// Whether those have to have memory of their own: the GPU ran out of
+        /// room for them without it.
+        private var needsMemory = false
 
         /// How many ridges have been sent to the GPU, for the tests.
         private(set) var uploads = 0
 
         init(program: RidgeProgram) { self.program = program }
+
+        /// Whether the last frame was drawn in the GPU's own small memory, in
+        /// which it can run out of room for all the triangles.
+        var drawsInTiles: Bool { turnedTextures?.isInTiles == true }
+
+        /// Give the turned view's textures real memory from now on.
+        func stopDrawingInTiles() {
+            needsMemory = true
+            if drawsInTiles { turnedTextures = nil }
+        }
 
         /// Frames given to the GPU and not finished.
         var framesInFlight: Int { frame - progress.finished }
@@ -264,19 +338,23 @@
         /// Encode one picture of `drawing` into `target`, at `scale` pixels to
         /// a point, over nothing: what no ridge covers stays transparent. The
         /// caller commits the result.
+        ///
+        /// At the standard angle the lines are drawn flat, one over the other,
+        /// and at any other as a solid body. `turned` is for the tests: it
+        /// chooses between the two whatever the angle.
         func encode(
-            _ drawing: RidgeDrawing, into target: MTLTexture, scale: CGFloat
+            _ drawing: RidgeDrawing, into target: MTLTexture, scale: CGFloat,
+            turned: Bool? = nil
         ) throws -> MTLCommandBuffer {
+            let isTurned = turned ?? !drawing.camera.isStandard
+            guard !isTurned || program.turned != nil else {
+                throw RidgeProgram.Failure.noFunction
+            }
             let moment = RidgeMoment(drawing.history, reduceMotion: drawing.reduceMotion)
             guard let commands = program.queue.makeCommandBuffer() else {
                 throw RidgeProgram.Failure.noMemory
             }
-            let pass = MTLRenderPassDescriptor()
-            pass.colorAttachments[0].texture = target
-            pass.colorAttachments[0].loadAction = .clear
-            pass.colorAttachments[0].clearColor = MTLClearColor(
-                red: 0, green: 0, blue: 0, alpha: 0)
-            pass.colorAttachments[0].storeAction = .store
+            let pass = try pass(into: target, isTurned: isTurned)
             // Before the encoder: this can throw, and an encoder that is let
             // go before it ends stops the app.
             let next = frame + 1
@@ -287,8 +365,9 @@
             }
             if let live = drawing.history.live {
                 encode(
-                    ridges, live, at: moment.now, drawing, with: encoder,
-                    size: CGSize(width: target.width, height: target.height), scale: scale)
+                    ridges, live, at: moment, drawing, with: encoder,
+                    size: CGSize(width: target.width, height: target.height), scale: scale,
+                    isTurned: isTurned)
             }
             encoder.endEncoding()
             frame = next
@@ -296,12 +375,37 @@
             return commands
         }
 
+        /// A pass that starts from nothing and leaves its picture in `target`.
+        /// Frames in flight keep textures that are let go here.
+        private func pass(
+            into target: MTLTexture, isTurned: Bool
+        ) throws -> MTLRenderPassDescriptor {
+            if isTurned {
+                if let turnedTextures, turnedTextures.fits(target) {
+                    return turnedTextures.pass(into: target)
+                }
+                let textures = try RidgeTurnedTextures(
+                    device: program.device, width: target.width, height: target.height,
+                    needsMemory: needsMemory)
+                turnedTextures = textures
+                return textures.pass(into: target)
+            }
+            turnedTextures = nil
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = target
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].clearColor = MTLClearColor(
+                red: 0, green: 0, blue: 0, alpha: 0)
+            pass.colorAttachments[0].storeAction = .store
+            return pass
+        }
+
         /// Draw `ridges`, back to front, and `live` over them, as they stand at
-        /// the time `now`.
+        /// `moment`.
         private func encode(
-            _ ridges: ArraySlice<SpectrumRidge>, _ live: SpectrumRidge, at now: Double,
+            _ ridges: ArraySlice<SpectrumRidge>, _ live: SpectrumRidge, at moment: RidgeMoment,
             _ drawing: RidgeDrawing, with encoder: MTLRenderCommandEncoder, size: CGSize,
-            scale: CGFloat
+            scale: CGFloat, isTurned: Bool
         ) {
             func box(depth: Double) -> SIMD4<Float> {
                 let box = RidgeGeometry.frame(depth: depth)
@@ -319,13 +423,12 @@
                 live: SIMD4(
                     Float(RidgeStyle.liveWidth * scale / 2), live.isTransmit ? 1 : 0, 0, 0),
                 clock: SIMD4(
-                    Self.turned(now), Float(drawing.history.seconds), Float(scale),
+                    Self.turned(moment.now), Float(drawing.history.seconds), Float(scale),
                     Float(RidgePalette.fullStrengthAt)),
                 lines: SIMD4(
                     UInt32((ridges.first?.id ?? 0) % slots.count), UInt32(ridges.count),
                     UInt32(slots.count), 0))
 
-            encoder.setRenderPipelineState(program.pipeline)
             encoder.setVertexBuffer(store, offset: 0, index: 0)
             Self.levels(of: live.bins).withUnsafeBytes {
                 encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 1)
@@ -336,6 +439,18 @@
             colors(for: drawing.colors).withUnsafeBytes {
                 encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 0)
             }
+            if isTurned, let turned = program.turned {
+                withUnsafeBytes(of: frame) {
+                    encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 2)
+                }
+                turned.draw(
+                    drawing.camera, count: ridges.count, fullCount: drawing.history.fullCount,
+                    emptyBack: moment.emptyBack,
+                    scale: scale, colors: colors(for: drawing.colors),
+                    strengths: style.strengths, with: encoder)
+                return
+            }
+            encoder.setRenderPipelineState(program.pipeline)
             // The GPU draws the lines of a call in their order, so back to
             // front holds.
             encoder.drawPrimitives(
@@ -520,8 +635,8 @@
         let program: RidgeProgram
         let drawing: RidgeDrawing
         let hooks: RidgeHooks
-        /// Called when the GPU could not draw.
-        let failed: @MainActor (Error) -> Void
+        /// Called when the GPU could not draw, with what that costs.
+        let failed: @MainActor (Error, RidgeLoss) -> Void
 
         @MainActor
         private func makeView() -> RidgeSurfaceView {
@@ -560,8 +675,8 @@
         private static let maxInFlight = 2
         /// Give up on the GPU when it has no drawable this often in a row, or
         /// once if asking took `longWait` seconds. Also when it took that long
-        /// to have the commands of a frame that is waited for. The main thread
-        /// stands still meanwhile, and push-to-talk with it.
+        /// to have the commands of a frame that is waited for, at any angle. The
+        /// main thread stands still meanwhile, and push-to-talk with it.
         private static let maxMisses = 3
         private static let longWait: CFTimeInterval = 0.5
         /// How long to wait before trying again after having none.
@@ -574,13 +689,15 @@
         /// Draws what is due, if the view can be seen by then.
         var redraw: @MainActor () -> Void
         private let hooks: RidgeHooks
-        private let failed: @MainActor (Error) -> Void
+        private let failed: @MainActor (Error, RidgeLoss) -> Void
         private var drawing: RidgeDrawing?
         private var isDue = false
         /// The next frame must appear together with the rest of the window:
         /// the size or the colours around it changed too.
         private var isTogether = true
-        private var hasFailed = false
+        /// What has been given up. Each is reported once, and nothing that
+        /// needs it is drawn again.
+        private var losses: Set<RidgeLoss> = []
         private let toShow = RidgeFramesToShow()
         private var lastFrame = 0
         private var misses = 0
@@ -590,7 +707,7 @@
 
         init(
             layer: CAMetalLayer, program: RidgeProgram, hooks: RidgeHooks = RidgeHooks(),
-            failed: @escaping @MainActor (Error) -> Void
+            failed: @escaping @MainActor (Error, RidgeLoss) -> Void
         ) {
             // The view replaces this once it can answer.
             redraw = {}
@@ -628,7 +745,7 @@
             // It would take one that is too large, and quietly use less.
             guard max(pixels.width, pixels.height) <= Self.maxPixels else {
                 if isVisible || hooks.drawsUnseen {
-                    frameFailed(RidgeProgram.Failure.tooLarge)
+                    frameFailed(RidgeProgram.Failure.tooLarge, cost: .gpu)
                 }
                 return
             }
@@ -651,9 +768,11 @@
             let size = layer.drawableSize
             // After a miss, only the retry asks again. One layout pass comes
             // here several times, and would use up every try at once.
-            guard isDue, !hasFailed, !isAfterMiss, let drawing,
-                size.width >= 1, size.height >= 1
+            guard isDue, !isAfterMiss, let drawing, size.width >= 1, size.height >= 1
             else { return }
+            // What a frame of this drawing costs if it ends in an error.
+            let cost = drawing.camera.isStandard ? RidgeLoss.gpu : .turning
+            guard !losses.contains(.gpu), !losses.contains(cost) else { return }
             guard painter.framesInFlight < Self.maxInFlight else {
                 // The GPU is behind. Draw the newest change when it catches
                 // up; this may be the last one for a while.
@@ -673,7 +792,8 @@
             guard let drawable = hooks.nextDrawable(layer) else {
                 misses += 1
                 if misses >= Self.maxMisses || hooks.now() - asked >= Self.longWait {
-                    frameFailed(RidgeProgram.Failure.noDrawable)
+                    // Nothing was drawn yet, so this is not about the angle.
+                    frameFailed(RidgeProgram.Failure.noDrawable, cost: .gpu)
                 } else {
                     redraw(after: Self.retryDelay)
                     isAfterMiss = true
@@ -686,8 +806,10 @@
                     drawing, into: drawable.texture, scale: layer.contentsScale)
                 lastFrame += 1
                 let frame = lastFrame
+                let isInTiles = painter.drawsInTiles
                 commands.addCompletedHandler { [weak self, errorOf = hooks.errorOf] commands in
-                    self?.frameFinished(frame, errorOf(commands))
+                    self?.frameFinished(
+                        frame, errorOf(commands), cost: cost, isInTiles: isInTiles)
                 }
                 if hooks.whenShown(drawable, { [toShow] in toShow.remove(frame) }) {
                     // Nothing has presented it yet, so it cannot be gone.
@@ -700,7 +822,12 @@
                     hooks.waitUntilScheduled(commands)
                     let isSlow = hooks.now() - asked >= Self.longWait
                     drawable.present()
-                    if isSlow { frameFailed(RidgeProgram.Failure.slowToSchedule) }
+                    if isSlow {
+                        // The angle may not be why. The next frame of the
+                        // standard one would be waited for too, and could hold
+                        // up push-to-talk a second time.
+                        frameFailed(RidgeProgram.Failure.slowToSchedule, cost: .gpu)
+                    }
                 } else {
                     hooks.present(drawable, commands)
                     commands.commit()
@@ -708,17 +835,34 @@
                 isDue = false
                 isTogether = false
             } catch {
-                frameFailed(error)
+                frameFailed(error, cost: cost)
             }
         }
 
         /// Called on a thread of Metal's when the GPU is done with a frame.
         /// Most frames end with nothing to do, so the main thread is not
         /// woken for them.
-        nonisolated private func frameFinished(_ frame: Int, _ error: Error?) {
+        ///
+        /// `cost` goes by the angle this frame was drawn at. The graph may be at
+        /// another one by now.
+        nonisolated private func frameFinished(
+            _ frame: Int, _ error: Error?, cost: RidgeLoss, isInTiles: Bool
+        ) {
             guard let error else { return }
             toShow.remove(frame)
-            Task { @MainActor in self.frameFailed(error) }
+            Task { @MainActor in
+                // A turned view has many triangles, and some iPhones have no
+                // room for them unless its textures have memory of their own.
+                // That is no reason to give up the GPU: draw it again with
+                // some. The frame after this one may fail in the same way
+                // before that, so what counts is how this one was drawn.
+                if isInTiles, (error as? MTLCommandBufferError)?.code == .memoryless {
+                    self.painter.stopDrawingInTiles()
+                    self.isDue = true
+                    return self.redraw(after: 0)
+                }
+                self.frameFailed(error, cost: cost)
+            }
         }
 
         /// Try again in `seconds`, instead of when that was last planned for.
@@ -738,7 +882,7 @@
             isAfterMiss = false
         }
 
-        private func frameFailed(_ error: Error) {
+        private func frameFailed(_ error: Error, cost: RidgeLoss) {
             #if !os(macOS)
                 // An iPhone app may not use the GPU once it is in the
                 // background. A frame caught by that says nothing about the
@@ -748,11 +892,10 @@
                     return redraw(after: Self.retryDelay)
                 }
             #endif
-            guard !hasFailed else { return }
-            hasFailed = true
+            guard !losses.contains(.gpu), losses.insert(cost).inserted else { return }
             // Later, because this may be in the middle of a view update, and
             // what it changes makes the views update again.
-            Task { @MainActor [failed] in failed(error) }
+            Task { @MainActor [failed] in failed(error, cost) }
         }
     }
 
@@ -764,7 +907,7 @@
 
             init(
                 program: RidgeProgram, hooks: RidgeHooks,
-                failed: @escaping @MainActor (Error) -> Void
+                failed: @escaping @MainActor (Error, RidgeLoss) -> Void
             ) {
                 super.init(frame: .zero)
                 driver = RidgeSurfaceDriver(
@@ -838,7 +981,7 @@
 
             init(
                 program: RidgeProgram, hooks: RidgeHooks,
-                failed: @escaping @MainActor (Error) -> Void
+                failed: @escaping @MainActor (Error, RidgeLoss) -> Void
             ) {
                 super.init(frame: .zero)
                 guard let layer = layer as? CAMetalLayer else {
@@ -902,6 +1045,76 @@
     /// a long call.
     private let ridgeClockTurn = 64.0
 
+    /// What `ridgeShader` and `ridgeTurnedShader` have in common.
+    let ridgeShaderParts = """
+        #include <metal_stdlib>
+        using namespace metal;
+
+        constant int points = \(RidgeGeometry.points);
+
+        struct Frame {
+            float4 front;  // left, width, baseline, height of the box
+            float4 back;
+            float4 view;  // width, height, the scale's floor and top
+            float4 style;  // half thickness front and back, strength too
+            float4 live;  // half thickness, 1 if sent
+            float4 clock;  // now, seconds, pixels to a point, full strength at
+            uint4 lines;  // first slot, how many, slots
+        };
+
+        // How far back a line heard at `time` stands: 0 at the front, 1 at
+        // the back.
+        static float depthOf(float time, constant Frame &frame) {
+            float age = frame.clock.x - time;
+            // Both times start again from 0 now and then, one before the
+            // other. With Reduce Motion a line may also stand a rounding
+            // error ahead of now.
+            if (age < -0.5 * \(ridgeClockTurn)) age += \(ridgeClockTurn);
+            if (age > 0.5 * \(ridgeClockTurn)) age -= \(ridgeClockTurn);
+            return saturate(age / frame.clock.y);
+        }
+
+        // How much of a pixel lies on the positive side of an edge that is
+        // `distance` pixels from its middle. SwiftUI's edges are a little
+        // sharper than one pixel wide. 1.25 came closest to them over all the
+        // pictures RidgeMetalTests compares.
+        static float past(float distance) { return saturate(distance * 1.25 + 0.5); }
+
+        // How much of the pixel at `at` the stretch from `a` to `b` covers.
+        // Its ends are round where it meets the next stretch, and cut straight
+        // at the ends of the line.
+        static float stretch(float2 at, float2 a, float2 b, float halfWidth,
+                             bool isFirst, bool isLast) {
+            float2 along = b - a;
+            float size = length(along);
+            if (size < 1e-4) return 0;
+            along /= size;
+            float2 from = at - a;
+            float place = dot(from, along);
+            float ends = 1;
+            if (isFirst) ends *= past(place);
+            if (isLast) ends *= past(size - place);
+            float nearest = clamp(place, isFirst ? -1e6 : 0, isLast ? 1e6 : size);
+            float distance = length(from - along * nearest);
+            return (past(distance + halfWidth) - past(distance - halfWidth)) * ends;
+        }
+
+        // From Oklab, a way of writing colours in which halfway looks halfway,
+        // to sRGB, with the numbers Björn Ottosson published for it.
+        static float3 srgb(float3 lab) {
+            float3 lms = float3(
+                lab.x + dot(lab.yz, float2(0.3963377774, 0.2158037573)),
+                lab.x - dot(lab.yz, float2(0.1055613458, 0.0638541728)),
+                lab.x - dot(lab.yz, float2(0.0894841775, 1.2914855480)));
+            lms = lms * lms * lms;
+            float3 c = saturate(float3(
+                dot(lms, float3(4.0767416621, -3.3077115913, 0.2309699292)),
+                dot(lms, float3(-1.2684380046, 2.6097574011, -0.3413193965)),
+                dot(lms, float3(-0.0041960863, -0.7034186147, 1.7076147010))));
+            return select(1.055 * pow(c, 1 / 2.4) - 0.055, c * 12.92, c <= 0.0031308);
+        }
+        """
+
     /// Compiled when the app runs, not when it is built, so that Xcode,
     /// `swift test` and every platform's build need nothing special for it.
     ///
@@ -917,20 +1130,22 @@
     /// Where a finished line stands comes from its age alone, as in
     /// `RidgeGeometry`, `RidgeStyle` and `RidgePalette.visibleFrom`.
     let ridgeShader = """
-        #include <metal_stdlib>
-        using namespace metal;
+        \(ridgeShaderParts)
 
-        constant int points = \(RidgeGeometry.points);
-
-        struct Frame {
-            float4 front;  // left, width, baseline, height of the box
-            float4 back;
-            float4 view;  // width, height, the scale's floor and top
-            float4 style;  // half thickness front and back, strength too
-            float4 live;  // half thickness, 1 if sent
-            float4 clock;  // now, seconds, pixels to a point, full strength at
-            uint4 lines;  // first slot, how many, slots
-        };
+        // SwiftUI mixes the colours of a gradient in Oklab. This is the way
+        // there, and `srgb` the way back.
+        static float3 oklab(float3 c) {
+            c = select(pow((c + 0.055) / 1.055, 2.4), c / 12.92, c <= 0.04045);
+            float3 lms = float3(
+                dot(c, float3(0.4122214708, 0.5363325363, 0.0514459929)),
+                dot(c, float3(0.2119034982, 0.6806995451, 0.1073969566)),
+                dot(c, float3(0.0883024619, 0.2817188376, 0.6299787005)));
+            lms = pow(lms, 1.0 / 3);
+            return float3(
+                dot(lms, float3(0.2104542553, 0.7936177850, -0.0040720468)),
+                dot(lms, float3(1.9779984951, -2.4285922050, 0.4505937099)),
+                dot(lms, float3(0.0259040371, 0.7827717662, -0.8086757660)));
+        }
 
         struct Strip {
             float4 position [[position]];
@@ -959,13 +1174,7 @@
 
             float depth = 0;
             if (!isLive) {
-                float age = frame.clock.x - ridge[points];
-                // Both times start again from 0 now and then, one before the
-                // other. With Reduce Motion a line may also stand a rounding
-                // error ahead of now.
-                if (age < -0.5 * \(ridgeClockTurn)) age += \(ridgeClockTurn);
-                if (age > 0.5 * \(ridgeClockTurn)) age -= \(ridgeClockTurn);
-                depth = saturate(age / frame.clock.y);
+                depth = depthOf(ridge[points], frame);
             }
             float4 box = mix(frame.front, frame.back, depth);
             float halfWidth = isLive ? frame.live.x : mix(frame.style.x, frame.style.y, depth);
@@ -1016,60 +1225,6 @@
             float full = frame.clock.w;
             out.fade = float2(min(full, (halfWidth + 0.5 * frame.clock.z) / box.w), full);
             return out;
-        }
-
-        // How much of a pixel lies on the positive side of an edge that is
-        // `distance` pixels from its middle. SwiftUI's edges are a little
-        // sharper than one pixel wide. 1.25 came closest to them over all the
-        // pictures RidgeMetalTests compares.
-        static float past(float distance) { return saturate(distance * 1.25 + 0.5); }
-
-        // How much of the pixel at `at` the stretch from `a` to `b` covers.
-        // Its ends are round where it meets the next stretch, and cut straight
-        // at the ends of the line.
-        static float stretch(float2 at, float2 a, float2 b, float halfWidth,
-                             bool isFirst, bool isLast) {
-            float2 along = b - a;
-            float size = length(along);
-            if (size < 1e-4) return 0;
-            along /= size;
-            float2 from = at - a;
-            float place = dot(from, along);
-            float ends = 1;
-            if (isFirst) ends *= past(place);
-            if (isLast) ends *= past(size - place);
-            float nearest = clamp(place, isFirst ? -1e6 : 0, isLast ? 1e6 : size);
-            float distance = length(from - along * nearest);
-            return (past(distance + halfWidth) - past(distance - halfWidth)) * ends;
-        }
-
-        // SwiftUI mixes the colours of a gradient in Oklab, a way of writing
-        // colours in which halfway looks halfway. These two go from sRGB to
-        // Oklab and back, with the numbers Björn Ottosson published for it.
-        static float3 oklab(float3 c) {
-            c = select(pow((c + 0.055) / 1.055, 2.4), c / 12.92, c <= 0.04045);
-            float3 lms = float3(
-                dot(c, float3(0.4122214708, 0.5363325363, 0.0514459929)),
-                dot(c, float3(0.2119034982, 0.6806995451, 0.1073969566)),
-                dot(c, float3(0.0883024619, 0.2817188376, 0.6299787005)));
-            lms = pow(lms, 1.0 / 3);
-            return float3(
-                dot(lms, float3(0.2104542553, 0.7936177850, -0.0040720468)),
-                dot(lms, float3(1.9779984951, -2.4285922050, 0.4505937099)),
-                dot(lms, float3(0.0259040371, 0.7827717662, -0.8086757660)));
-        }
-
-        static float3 srgb(float3 lab) {
-            float3 lms = float3(
-                lab.x + dot(lab.yz, float2(0.3963377774, 0.2158037573)),
-                lab.x - dot(lab.yz, float2(0.1055613458, 0.0638541728)),
-                lab.x - dot(lab.yz, float2(0.0894841775, 1.2914855480)));
-            lms = lms * lms * lms;
-            float3 c = saturate(float3(
-                dot(lms, float3(4.0767416621, -3.3077115913, 0.2309699292)),
-                dot(lms, float3(-1.2684380046, 2.6097574011, -0.3413193965)),
-                dot(lms, float3(-0.0041960863, -0.7034186147, 1.7076147010))));
-            return select(1.055 * pow(c, 1 / 2.4) - 0.055, c * 12.92, c <= 0.0031308);
         }
 
         fragment float4 ridgeFragment(Strip in [[stage_in]],

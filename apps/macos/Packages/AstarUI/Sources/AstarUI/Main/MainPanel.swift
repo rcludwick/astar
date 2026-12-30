@@ -94,6 +94,7 @@ public struct MainPanel: View {
     /// The setup wizard's state, kept by the app so the pane survives a
     /// trip away and back, and so the first launch can open it.
     @Environment(SetupWizardModel.self) var wizard
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     /// The operator dismissed the "a vocoder may be plugged in" hint. A
     /// convenience, remembered so it never nags after a "not now".
@@ -181,7 +182,7 @@ public struct MainPanel: View {
     @State var dtmfHistory: [String] = []
 
     /// The most recently pressed dialpad key, for the tap-flash animation.
-    @State var flashedKey: String?
+    @State var flash = DialpadFlash()
 
     /// The DMR picker's groups, cached.
     ///

@@ -54,26 +54,26 @@ public enum SettingsSectionID: String, CaseIterable, Hashable, Sendable {
         }
     }
 
-    /// The SF Symbol beside the title. Every one exists on macOS 14.
-    public var systemImage: String {
+    /// The icon beside the title.
+    public var icon: AstarIcon {
         switch self {
-        case .operatorIdentity: return "person.crop.circle"
-        case .account: return "key"
-        case .echolink: return "dot.radiowaves.left.and.right"
-        case .dmr: return "number.circle"
-        case .nxdn: return "number.square"
-        case .radioid: return "person.text.rectangle"
-        case .hardware: return "cpu"
-        case .vocoders: return "memorychip"
-        case .savedConfigs: return "square.stack.3d.up"
-        case .favorites: return "star"
-        case .micProfiles: return "mic"
-        case .transmit: return "timer"
-        case .reflectorDirectory: return "list.bullet.rectangle"
-        case .spectrum: return "waveform"
-        case .recording: return "record.circle"
-        case .sstv: return "photo.on.rectangle"
-        case .backup: return "archivebox"
+        case .operatorIdentity: return .profile
+        case .account: return .key
+        case .echolink: return .radioWaves
+        case .dmr: return .dmrSettings
+        case .nxdn: return .nxdnSettings
+        case .radioid: return .idCard
+        case .hardware: return .cpu
+        case .vocoders: return .memoryChip
+        case .savedConfigs: return .stack
+        case .favorites: return .star
+        case .micProfiles: return .microphone
+        case .transmit: return .timer
+        case .reflectorDirectory: return .directory
+        case .spectrum: return .waveform
+        case .recording: return .record
+        case .sstv: return .pictures
+        case .backup: return .backup
         }
     }
 

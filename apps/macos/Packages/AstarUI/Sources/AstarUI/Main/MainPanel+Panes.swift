@@ -13,24 +13,7 @@ import SwiftUI
 extension MainPanel {
     var devicesPane: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Button {
-                    navigation.goBack()
-                } label: {
-                    Label("Back", systemImage: "chevron.left")
-                        .labelStyle(.iconOnly)
-                        .frame(width: 22, height: 22)  // full hit area, no clip
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .keyboardShortcut("[", modifiers: .command)  // ⌘[ to go back
-                Text("Settings").font(.headline)
-                Spacer()
-                setUpAstarButton
-                SettingsExpandAllButton()
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            settingsHeader
             Divider()
             // A List (not a ScrollView) so Audio configs get native drag-to-
             // reorder via .onMove; they sit at the top.
@@ -81,6 +64,7 @@ extension MainPanel {
                     ConfigTransferView(directoryRevision: $directoryRevision)
                 }
                 .listStyle(.inset)
+                .astarCloseSections()
                 .scrollContentBackground(.hidden)  // let the window's blur show through
                 .environment(\.defaultMinListRowHeight, 4)
                 // "Open Hardware Settings…" and friends: scroll to the
@@ -101,6 +85,39 @@ extension MainPanel {
         .environment(settingsDisclosure)
     }
 
+    /// The Back chevron (⌘[) and the title that every pane's header starts with.
+    private func paneTitle(_ title: String) -> some View {
+        HStack(spacing: AstarSpace.gutter) {
+            PaneBackButton(label: "Back") { navigation.goBack() }
+                .keyboardShortcut("[", modifiers: .command)
+            Text(title).font(.astar(.headline))
+        }
+    }
+
+    /// On one line, or at large text with the buttons under the title.
+    var settingsHeader: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: AstarSpace.gutter) {
+                paneTitle("Settings").fixedSize()
+                Spacer()
+                settingsHeaderButtons.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                paneTitle("Settings")
+                settingsHeaderButtons
+            }
+        }
+        .padding(.horizontal, AstarSpace.paneH)
+        .padding(.vertical, PaneBackButton.headerEdge)
+    }
+
+    private var settingsHeaderButtons: some View {
+        HStack(spacing: AstarSpace.gutter) {
+            setUpAstarButton
+            SettingsExpandAllButton()
+        }
+    }
+
     /// **Set up astar…**, at the top of Settings. Off during a call or a
     /// dial, because the wizard would close again as soon as it opened.
     private var setUpAstarButton: some View {
@@ -109,7 +126,7 @@ extension MainPanel {
             wizard.open()
             navigation.show(.setupWizard)
         }
-        .controlSize(.small)
+        .astarButton(size: .small)
         .disabled(busy)
         .help(
             busy
@@ -125,7 +142,9 @@ extension MainPanel {
         guard let anchor = navigation.settingsAnchor else { return }
         let opened = settingsDisclosure.reveal(anchor)
         DispatchQueue.main.asyncAfter(deadline: .now() + (opened ? 0.05 : 0)) {
-            withAnimation(.easeInOut(duration: 0.25)) {
+            withAnimation(
+                AstarMotion.animation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)
+            ) {
                 proxy.scrollTo(anchor, anchor: .top)
             }
             navigation.settingsAnchor = nil
@@ -183,18 +202,8 @@ extension MainPanel {
     /// way. The analyzer's own controls carry no close button for that reason.
     var micAnalyzerPane: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Button {
-                    navigation.goBack()
-                } label: {
-                    Label("Back", systemImage: "chevron.left")
-                        .labelStyle(.iconOnly)
-                        .frame(width: 22, height: 22)  // full hit area, no clip
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .keyboardShortcut("[", modifiers: .command)  // ⌘[ to go back
-                Text("Mic Analyzer").font(.headline)
+            HStack(spacing: AstarSpace.gutter) {
+                paneTitle("Mic Analyzer")
                 Spacer()
                 // Lets an operator characterize several mics in one visit
                 // instead of backing out and re-entering the pane per mic.
@@ -205,8 +214,8 @@ extension MainPanel {
                         input: micAnalyzer.vm.selectedInput, seedsFromProfile: false)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, AstarSpace.paneH)
+            .padding(.vertical, PaneBackButton.headerEdge)
             Divider()
             // Scrolls like the other panes' lists do: at the window's 450 pt
             // minimum height the canvas, a three-row control fold and an error
@@ -256,17 +265,18 @@ extension MainPanel {
 
     /// Collapsible "Quick settings" box under the dialing section: the simple
     /// config (Setup chooser, devices, volume/mic gain, VOX/processing) tucked
-    /// behind a native `DisclosureGroup` so the main page stays compact until you
+    /// behind an `AstarDisclosure` so the main page stays compact until you
     /// need it. Expansion is remembered across launches (`ui.quickSettingsExpanded`).
     var quickSettings: some View {
-        DisclosureGroup(isExpanded: $quickSettingsExpanded) {
+        AstarDisclosure(isExpanded: $quickSettingsExpanded) {
             QuickConfigView(networkContext: selectedNetwork)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, AstarMetrics.disclosureTail)
         } label: {
-            Label("Quick settings", systemImage: "slider.horizontal.3")
-                .font(.callout.weight(.medium))
+            Label("Quick settings", icon: .sliders)
+                .font(.astar(.callout, .medium))
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.vertical, AstarMetrics.disclosureEdge)
     }
 }

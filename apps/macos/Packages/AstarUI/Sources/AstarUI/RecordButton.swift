@@ -24,23 +24,22 @@ struct RecordButton: View {
         let enabled = session.status == .answered
         Button(action: session.toggleRecording) {
             HStack(spacing: 5) {
-                Image(systemName: recording ? "record.circle.fill" : "record.circle")
-                    .foregroundStyle(recording ? Color.red : Color.secondary)
+                AstarIconView(recording ? .recording : .record)
+                    .foregroundStyle(recording ? AstarColor.bad : AstarColor.secondary)
                 if recording {
                     Text(RecordingClock.text(seconds: seconds))
                         .monospacedDigit()
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(AstarTone.primary)
                         .transition(.opacity)
                 }
             }
             .padding(.horizontal, 14)
-            .callControlChrome(fill: Color.secondary.opacity(0.18))
+            .callControlChrome(fill: AstarColor.control)
         }
-        .buttonStyle(.plain)
+        .callControlButton()
         .keyboardShortcut("r", modifiers: .command)
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.4)
-        .animation(.easeOut(duration: 0.12), value: recording)
+        .astarAnimation(.easeOut(duration: 0.12), value: recording)
         .help(recording ? "Stop recording (⌘R)" : "Record (⌘R)")
         .accessibilityLabel(
             RecordingClock.accessibilityLabel(recording: recording, seconds: seconds))

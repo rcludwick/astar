@@ -3,6 +3,7 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -17,20 +18,8 @@ import XCTest
 /// opens a socket or reaches the real preferences.
 final class SharedFavoritesTests: XCTestCase {
 
-    private var suites: [String] = []
-
-    override func tearDown() {
-        for name in suites { UserDefaults.standard.removePersistentDomain(forName: name) }
-        suites = []
-        super.tearDown()
-    }
-
     private func scratchDefaults() -> UserDefaults {
-        let name = "astar.tests.favorites.\(UUID().uuidString)"
-        suites.append(name)
-        let defaults = UserDefaults(suiteName: name)!
-        defaults.removePersistentDomain(forName: name)
-        return defaults
+        ScratchSuite("favorites").defaults
     }
 
     private let listJSON = #"""

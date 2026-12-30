@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -15,11 +16,8 @@ import XCTest
 /// an imported one must never be able to add to it.
 final class VocoderTrustSessionTests: XCTestCase {
 
-    private func scratchDefaults() -> (UserDefaults, String) {
-        let suite = "astar.tests.vocodertrust.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return (defaults, suite)
+    private func scratchDefaults() -> UserDefaults {
+        ScratchSuite("vocodertrust").defaults
     }
 
     private let dstarIndex = ReflectorIndex(entries: [
@@ -44,8 +42,7 @@ final class VocoderTrustSessionTests: XCTestCase {
     // MARK: - Session
 
     func testTheSessionReadsTheStoredTrustList() {
-        let (defaults, suite) = scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults()
         UserDefaultsVocoderTrustStore(defaults).save([
             TrustedVocoder(serial: "TESTSER1", prodid: "AMBE3000R", model: nil, lastSeen: nil)
         ])
@@ -54,8 +51,7 @@ final class VocoderTrustSessionTests: XCTestCase {
     }
 
     func testADVstick33ReachesTheStationWithItsTag() {
-        let (defaults, suite) = scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults()
         UserDefaultsVocoderTrustStore(defaults).save([
             TrustedVocoder(serial: "TESTSER1", prodid: "AMBE3000R", model: nil, lastSeen: nil),
             TrustedVocoder(serial: "TESTSER3", prodid: "AMBE3003F", model: nil, lastSeen: nil),
@@ -68,8 +64,7 @@ final class VocoderTrustSessionTests: XCTestCase {
     }
 
     func testApplyingTrustPushesItToTheStation() {
-        let (defaults, suite) = scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults()
         let fake = FakeStation()
         let session = CallSession(station: fake, userDefaults: defaults)
         session.applyVocoderTrust(["TESTSER1"])
@@ -78,8 +73,7 @@ final class VocoderTrustSessionTests: XCTestCase {
     }
 
     func testARebuiltStationGetsTheTrustListToo() {
-        let (defaults, suite) = scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults()
         let session = CallSession(station: FakeStation(), userDefaults: defaults)
         session.applyVocoderTrust(["TESTSER1"])
         let rebuilt = FakeStation()
@@ -91,8 +85,7 @@ final class VocoderTrustSessionTests: XCTestCase {
     /// rather than telling the operator to plug in a stick that may already
     /// be plugged in.
     func testDiallingWithNothingTrustedSaysWhereToAddOne() {
-        let (defaults, suite) = scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults()
         let fake = FakeStation()
         let session = CallSession(station: fake, userDefaults: defaults)
         session.operatorCallsign = "AJ7HR"
@@ -146,8 +139,7 @@ final class VocoderTrustSessionTests: XCTestCase {
     }
 
     func testASessionStartsWithTheSavedChoiceAndTellsTheEngine() {
-        let (defaults, suite) = scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults()
         UserDefaultsVocoderTrustStore(defaults).save([
             TrustedVocoder(serial: "TEST0001", prodid: "AMBE3000R", model: nil, lastSeen: nil)
         ])
@@ -166,8 +158,7 @@ final class VocoderTrustSessionTests: XCTestCase {
     }
 
     func testApplyingTrustTellsTheEngineTheChoiceAgain() {
-        let (defaults, suite) = scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults()
         let fake = FakeStation()
         let session = CallSession(station: fake, userDefaults: defaults)
         session.applyVocoderTrust(["TEST0001"])
@@ -195,8 +186,7 @@ final class VocoderTrustSessionTests: XCTestCase {
     }
 
     func testTheRealExportPathLeavesTheTrustListBehind() throws {
-        let (defaults, suite) = scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults()
         UserDefaultsVocoderTrustStore(defaults).save([
             TrustedVocoder(serial: "TESTSER1", prodid: "AMBE3000R", model: nil, lastSeen: nil)
         ])
@@ -215,8 +205,7 @@ final class VocoderTrustSessionTests: XCTestCase {
     /// A hand-edited file cannot widen the list: `vocoder.*` keys in any
     /// scalar slice are dropped on the way in.
     func testImportCannotPlantATrustList() throws {
-        let (defaults, suite) = scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults()
         let session = CallSession(
             station: FakeStation(), directoryStore: UserDefaultsNodeDirectoryStore(defaults),
             userDefaults: defaults)
@@ -238,8 +227,7 @@ final class VocoderTrustSessionTests: XCTestCase {
     }
 
     func testImportingTheV1FixtureLeavesTheTrustListAlone() throws {
-        let (defaults, suite) = scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults()
         let mine = [
             TrustedVocoder(serial: "TESTSER1", prodid: "AMBE3000R", model: nil, lastSeen: nil)
         ]

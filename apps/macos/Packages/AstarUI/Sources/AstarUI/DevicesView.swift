@@ -14,27 +14,28 @@ struct AudioOptionsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Audio options", systemImage: "slider.horizontal.3")
-                .font(.headline)
+            Label("Audio options", icon: .sliders)
+                .font(.astar(.headline))
                 .labelStyle(.titleAndIcon)
 
             VStack(alignment: .leading, spacing: 3) {
-                Toggle(
-                    isOn: Binding(
-                        get: { session.fullDuplex },
-                        set: { session.setFullDuplex($0) }
-                    )
-                ) {
-                    Label("Full duplex", systemImage: "headphones")
+                HStack(spacing: AstarSpace.gutter) {
+                    AstarIconView(.headphones).accessibilityHidden(true)
+                    AstarSwitch(
+                        "Full duplex",
+                        isOn: Binding(
+                            get: { session.fullDuplex },
+                            set: { session.setFullDuplex($0) }
+                        ))
                 }
-                .toggleStyle(.switch)
+                .fixedSize()
                 Text(
                     session.fullDuplex
                         ? "Headphones: transmit and receive at the same time."
                         : "Speaker (half-duplex): VOX won't key while receiving, so the far end can't feed back."
                 )
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
             }
         }

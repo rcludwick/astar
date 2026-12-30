@@ -3,6 +3,7 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
+import AstarTestSupport
 import Observation
 import XCTest
 
@@ -13,20 +14,8 @@ import XCTest
 /// nothing opens a socket.
 @MainActor
 final class DialerTests: XCTestCase {
-    private var suites: [String] = []
-
-    override func tearDown() {
-        for suite in suites { UserDefaults().removePersistentDomain(forName: suite) }
-        suites = []
-        super.tearDown()
-    }
-
     private func scratchDefaults() -> UserDefaults {
-        let suite = "astar.tests.dialer.\(UUID().uuidString)"
-        suites.append(suite)
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        ScratchSuite("dialer").defaults
     }
 
     private func makeDialer(

@@ -3,6 +3,7 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -3628,10 +3629,7 @@ final class CallSessionTests: XCTestCase {
     // MARK: - M17 callsign persistence + prefill (astar-c2e5/iax-f2b8 Task 8)
 
     private func scratchM17Defaults() -> UserDefaults {
-        let suite = "astar.tests.m17callsign.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        ScratchSuite("m17callsign").defaults
     }
 
     func testM17CallsignLoadsSavedValue() {

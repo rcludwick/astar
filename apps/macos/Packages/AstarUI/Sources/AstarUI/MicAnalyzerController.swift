@@ -63,8 +63,7 @@ public final class MicAnalyzerController {
     /// target), which is what makes it safe to call this from the "+" inside
     /// the pane itself.
     func startNew(input: String?, seedsFromProfile: Bool = true) {
-        vm.selectedInput = resolveSeed(input: input, seedsFromProfile: seedsFromProfile)
-        vm.clear()
+        vm.startAfresh(on: resolveSeed(input: input, seedsFromProfile: seedsFromProfile))
         vm.requestNameFocus()
         navigation?.show(.micAnalyzer)
     }

@@ -237,7 +237,7 @@ cbindgen:
     ./scripts/check-cbindgen.sh
     ./scripts/check-cbindgen-serial.sh
 
-# The fifteen merge invariants CI's `guard` stage enforces: no armed hardware /
+# The merge invariants CI's `guard` stage enforces: no armed hardware /
 # live-network opt-in, no git dependencies (ambe-thumbdv stays vendored, with
 # its licences), no invented install channel, an AGPL SPDX header on every
 # first-party rs/swift/sh/py file, no LGPL code in a default build (Codec 2
@@ -255,7 +255,10 @@ cbindgen:
 # astar-station's `sstv-tx`, which only the app's xcframework script, the
 # bench and the sender's own tests turn on; astar-sstv a leaf, no headerless
 # starts), and the xombe stick rules (no xombe code fetched or tracked, RATET
-# only for a xombe stick, 1200 baud refused, XOMBE_STICK_TESTS never armed).
+# only for a xombe stick, 1200 baud refused, XOMBE_STICK_TESTS never armed),
+# the app's look coming from AstarUI's Design/ and Controls/ and the
+# AstarIcon table, and no test or picture check naming a preferences suite
+# that would leave files in ~/Library/Preferences.
 # Each prints one line; run them before a push.
 guards:
     ./ci/guard-safety-env.sh
@@ -275,6 +278,8 @@ guards:
     ./ci/guard-sstv.sh
     ./ci/guard-xombe.sh
     ./ci/guard-binding-path.sh
+    ./ci/guard-ui-look.sh
+    ./ci/guard-test-defaults.sh
 
 # RFC audit verifier (tracker-free: ticket refs are format-checked, plus
 # archive membership when docs/issues-archive.jsonl is present locally).
@@ -340,9 +345,13 @@ app-shots-baseline:
 # baseline (beyond the limits in Tools/shots-tolerance.json, which names six
 # graph and banner pictures only), any missing or extra picture, or any change
 # check that did not change. Difference images land in apps/macos/build/shots/current/diff/.
-app-shots-check:
+# With an expect file, the pictures it names may move, or must; see the top of
+# Tools/compare-shots.py for its lines.
+app-shots-check expect="":
     #!/usr/bin/env bash
     set -euo pipefail
+    expect="{{expect}}"
+    [ -z "$expect" ] || [ -f "$expect" ] || { echo "!! no expect file at $expect" >&2; exit 1; }
     [ -d apps/macos/build/shots/baseline ] || { echo "!! no baseline: run just app-shots-baseline first" >&2; exit 1; }
     apps/macos/Tools/shots.sh apps/macos/build/shots/current
     py=""
@@ -357,7 +366,7 @@ app-shots-check:
     # The six graph and banner pictures may differ by a hair of
     # anti-aliasing (see the file); every other picture must match exactly.
     "$py" -I apps/macos/Tools/compare-shots.py apps/macos/build/shots/baseline apps/macos/build/shots/current \
-        --tolerance-file apps/macos/Tools/shots-tolerance.json
+        --tolerance-file apps/macos/Tools/shots-tolerance.json ${expect:+--expect "$expect"}
 
 # Draw every shared screen on the iPhone simulator (the iPhone 17, or the
 # device named by ASTAR_IOS_SIM) and put each beside the Mac's picture:
@@ -381,9 +390,12 @@ phone-shots-baseline:
 # Render the iPhone pictures again and fail on any pixel that differs from the
 # baseline: zero tolerance, iPhone pictures only. Differences land in
 # apps/macos/build/phone-shots/current/phone/diff/.
-phone-shots-check:
+# Takes an expect file as app-shots-check does.
+phone-shots-check expect="":
     #!/usr/bin/env bash
     set -euo pipefail
+    expect="{{expect}}"
+    [ -z "$expect" ] || [ -f "$expect" ] || { echo "!! no expect file at $expect" >&2; exit 1; }
     [ -d apps/macos/build/phone-shots/baseline/phone ] || { echo "!! no baseline: run just phone-shots-baseline first" >&2; exit 1; }
     apps/macos/Tools/phone-shots.sh --phone-only apps/macos/build/phone-shots/current
     py=""
@@ -393,8 +405,20 @@ phone-shots-check:
         fi
     done
     [ -n "$py" ] || { echo "!! no python3 with Pillow found (pip install pillow)" >&2; exit 1; }
+    # The comparison's own tests first, as app-shots-check does.
+    "$py" -I apps/macos/Tools/test_compare_shots.py
     "$py" -I apps/macos/Tools/test_phone_shots_page.py -q
-    "$py" -I apps/macos/Tools/compare-shots.py apps/macos/build/phone-shots/baseline/phone apps/macos/build/phone-shots/current/phone
+    "$py" -I apps/macos/Tools/compare-shots.py apps/macos/build/phone-shots/baseline/phone apps/macos/build/phone-shots/current/phone \
+        ${expect:+--expect "$expect"}
+
+# Write <out>/index.html, the page astar's own look is approved from: the
+# controls, each screen in <before> beside the one of the same name in <after>,
+# the words' colours and the icons. Two more folders add the iPhone's pictures:
+# just look-page <before> <after> <out> <phone before> <phone after>.
+# Copies the pictures into <out>; opens nothing.
+look-page before after out *phone:
+    /usr/bin/python3 -I apps/macos/Tools/test_look_page.py -q
+    /usr/bin/python3 -I apps/macos/Tools/look-page.py {{before}} {{after}} {{out}} {{phone}}
 
 # Run the AstarCore and AstarUI unit tests on the Mac (plain SwiftPM — no Xcode
 # project needed). AstarUI's tests are the shared views' own: AppObjectsTests,
@@ -662,7 +686,7 @@ mutants-ble-ptt:
 # The everyday Rust gate, every check at once: fmt, clippy, tests, header drift, feature checks, guards.
 [parallel]
 ci: (ci-step "fmt-check") (ci-step "clippy") (ci-step "test-ci") (ci-step "cbindgen") (ci-step "version-check") (ci-step "release-test") (ci-step "deploy-verify-test") (ci-step "public-check") (ci-step "dns-check") (ci-step "auth-check") (ci-step "http-check") (ci-step "gsm-check") (ci-step "soft-ambe-check") (ci-step "imbe-check") (ci-step "p25-check") (ci-step "picture-ffi-check") (ci-step "ci-guards")
-    @echo "✓ ci: fmt + clippy + test + cbindgen + version-check + release-test + deploy-verify-test + public-check + dns-check + auth-check + http-check + gsm-check + soft-ambe-check + imbe-check + p25-check + picture-ffi-check + codec2-licensing-guard + discord-guard + tiny-http-guard + echolink-guard + packet-log-guard + netrec-guard + ble-ptt-guard + sstv-guard + p25-imbe-guard + binding-path-guard + vocals-guard passed"
+    @echo "✓ ci: fmt + clippy + test + cbindgen + version-check + release-test + deploy-verify-test + public-check + dns-check + auth-check + http-check + gsm-check + soft-ambe-check + imbe-check + p25-check + picture-ffi-check + codec2-licensing-guard + discord-guard + tiny-http-guard + echolink-guard + packet-log-guard + netrec-guard + ble-ptt-guard + sstv-guard + p25-imbe-guard + binding-path-guard + ui-look-guard + test-defaults-guard + vocals-guard passed"
 
 # One `just ci` check, run quietly (see ci/ci-step.sh).
 [private]
@@ -683,6 +707,10 @@ ci-guards:
     ./ci/guard-xombe.sh --self-test
     ./ci/guard-xombe.sh
     ./ci/guard-binding-path.sh
+    ./ci/guard-ui-look.sh --self-test
+    ./ci/guard-ui-look.sh
+    ./ci/guard-test-defaults.sh --self-test
+    ./ci/guard-test-defaults.sh
     ./ci/guard-p25-imbe.sh
     ./ci/guard-vocals.sh --self-test
     ./ci/guard-vocals.sh

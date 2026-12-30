@@ -2,25 +2,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
 
 final class SetupStoreTests: XCTestCase {
-    private let suite = "astar.tests.setups"
     private var defaults: UserDefaults!
     private var store: UserDefaultsSetupStore!
 
     override func setUp() {
         super.setUp()
-        defaults = UserDefaults(suiteName: suite)
-        defaults.removePersistentDomain(forName: suite)
+        defaults = ScratchSuite("setups").defaults
         store = UserDefaultsSetupStore(defaults)
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
-        super.tearDown()
     }
 
     private func setup(

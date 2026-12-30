@@ -26,106 +26,79 @@ struct RecordingSettingsView: View {
         @Bindable var session = session
         SettingsSection(.recording) {
             VStack(alignment: .leading, spacing: 10) {
-                Picker("Layout", selection: $session.recordingSettings.layout) {
-                    Text("Stereo — Them left, you right").tag(RecordingLayout.stereo)
-                    Text("Two mono files").tag(RecordingLayout.twoMono)
-                    Text("Mixed").tag(RecordingLayout.mixed)
+                LabelledRow {
+                    Text("Layout")
+                } control: {
+                    AstarPickerRow(
+                        "Layout", selection: $session.recordingSettings.layout,
+                        options: [
+                            AstarOption(value: .stereo, title: "Stereo — Them left, you right"),
+                            AstarOption(value: .twoMono, title: "Two mono files"),
+                            AstarOption(value: .mixed, title: "Mixed"),
+                        ])
                 }
-                .pickerStyle(.menu)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Toggle("Always record", isOn: $session.recordingSettings.alwaysRecord)
+                    AstarSwitch("Always record", isOn: $session.recordingSettings.alwaysRecord)
                     Text("Starts when a connection is answered and stops at hang-up.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption))
+                        .foregroundStyle(AstarTone.secondary)
                 }
 
                 folderRow
             }
-            .font(.callout)
+            .font(.astar(.callout))
             .listRowSeparator(.hidden)
 
             // Codec frames and packet logs are for decoder and network
             // work, not for listening back, so they sit one click further
-            // in. Each is its own row of the Settings `List`: a
-            // `DisclosureGroup` inside one row toggled, but the row kept
-            // its folded height, so nothing appeared beneath it.
-            advancedHeader
-                .listRowSeparator(.hidden)
+            // in, each in its own row of the Settings `List`.
+            SettingsAdvancedRow(
+                isExpanded: $advancedExpanded, help: "Show codec frames and Debug mode")
             if advancedExpanded {
                 VStack(alignment: .leading, spacing: 2) {
-                    Toggle(
+                    AstarSwitch(
                         "Save codec frames",
                         isOn: $session.recordingSettings.saveCodecFrames)
                     Text(
                         "On digital networks, also keep the raw voice frames, under captured/."
                     )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 }
-                .font(.callout)
-                .padding(.leading, 18)
+                .font(.astar(.callout))
+                .settingsAdvancedIndent()
                 .listRowSeparator(.hidden)
 
                 Group { packetLogRows }
-                    .font(.callout)
-                    .padding(.leading, 18)
+                    .font(.astar(.callout))
+                    .settingsAdvancedIndent()
                     .listRowSeparator(.hidden)
             }
         }
     }
 
-    /// The "Advanced" disclosure row: a triangle and a label, the whole
-    /// width clickable, drawn like the section headers above it.
-    private var advancedHeader: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.18)) { advancedExpanded.toggle() }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(advancedExpanded ? 90 : 0))
-                    .frame(width: 12)
-                Text("Advanced")
-                Spacer(minLength: 8)
-            }
-            .font(.callout)
-            .frame(minHeight: 20)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(
-            advancedExpanded ? "Hide the advanced settings" : "Show codec frames and Debug mode"
-        )
-        .accessibilityLabel("Advanced")
-        .accessibilityValue(advancedExpanded ? "expanded" : "collapsed")
-        .accessibilityHint(
-            advancedExpanded ? "Hides the advanced settings" : "Shows the advanced settings")
-    }
-
-    /// The packet log switch and, while it is on, its folder and size cap.
-    /// Each is its own `List` row, for the same reason as Advanced: a row
-    /// does not grow when Debug mode adds lines inside it.
+    /// The packet log switch and, while it is on, its folder and size cap,
+    /// each its own `List` row as in `SettingsAdvancedRow`.
     @ViewBuilder private var packetLogRows: some View {
         @Bindable var session = session
         VStack(alignment: .leading, spacing: 2) {
-            Toggle(
+            AstarSwitch(
                 "Debug mode",
                 isOn: $session.recordingSettings.debugMode)
             Text(
                 "Adds a capture button beside Record. Press it during a call to write the packets received on that call to a file Wireshark can open, until you press it again or the call ends. These files hold other people’s voices. Oldest files are deleted past the limit."
             )
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.astar(.caption))
+            .foregroundStyle(AstarTone.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
         if session.recordingSettings.debugMode {
             VStack(alignment: .leading, spacing: 2) {
-                folderLine(
-                    session.recordingSettings.packetLogFolder,
+                SettingsFolderRow(
                     label: "Packet logs folder",
+                    folder: session.recordingSettings.packetLogFolder,
                     choose: {
                         chooseFolder(
                             \.packetLogFolder,
@@ -139,30 +112,30 @@ struct RecordingSettingsView: View {
                     })
                 if let packetLogFolderError {
                     Text(packetLogFolderError)
-                        .font(.caption)
-                        .foregroundStyle(.red)
+                        .font(.astar(.caption))
+                        .foregroundStyle(AstarColor.badText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Picker(
-                "Keep at most",
-                selection: $session.recordingSettings.packetLogMaxBytes
-            ) {
-                ForEach(RecordingSettings.packetLogLimits, id: \.self) { bytes in
-                    Text(Self.sizeLabel(bytes)).tag(bytes)
-                }
+            LabelledRow {
+                Text("Keep at most")
+            } control: {
+                AstarPickerRow(
+                    "Keep at most", selection: $session.recordingSettings.packetLogMaxBytes,
+                    options: RecordingSettings.packetLogLimits.map {
+                        AstarOption(value: $0, title: Self.sizeLabel($0))
+                    })
             }
-            .pickerStyle(.menu)
             if session.packetLogUsedBytes > 0 {
                 Text("Using \(session.packetLogUsedBytes / 1_000_000) MB")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .monospacedDigit()
             }
             if let error = session.packetLogError {
                 Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarColor.badText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -173,14 +146,11 @@ struct RecordingSettingsView: View {
             ? "\(bytes / 1_000_000_000) GB" : "\(bytes / 1_000_000) MB"
     }
 
-    /// The folder's Finder name, with Choose… and Show in Finder beside it.
-    /// The full path is the row's tooltip and its VoiceOver value, since
-    /// the display name alone does not say where the folder lives.
     private var folderRow: some View {
         let folder = session.recordingSettings.folder
         return VStack(alignment: .leading, spacing: 2) {
-            folderLine(
-                folder, label: "Recordings folder",
+            SettingsFolderRow(
+                label: "Recordings folder", folder: folder,
                 choose: {
                     chooseFolder(
                         \.folder, message: "Choose where astar saves its recordings.",
@@ -189,34 +159,10 @@ struct RecordingSettingsView: View {
                 show: { showInFinder(folder, error: $folderError) })
             if let folderError {
                 Text(folderError)
-                    .font(.caption)
-                    .foregroundStyle(.red)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarColor.badText)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        }
-    }
-
-    private func folderLine(
-        _ folder: URL, label: String, choose: @escaping () -> Void,
-        show: @escaping () -> Void
-    ) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "folder")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            Text(FileManager.default.displayName(atPath: folder.path))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help(folder.path)
-                .accessibilityLabel(label)
-                .accessibilityValue(folder.path)
-            Spacer(minLength: 8)
-            Button("Choose…", action: choose)
-                .controlSize(.small)
-                .disabled(!FilePanels.canPick)
-            Button("Show in Finder", action: show)
-                .controlSize(.small)
-                .disabled(!FilePanels.canPick)
         }
     }
 

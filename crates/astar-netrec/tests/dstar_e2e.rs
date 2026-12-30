@@ -21,7 +21,7 @@ use astar_station::DstarVocoder;
 mod common;
 mod dstar_common;
 use common::{SILENCE_RMS, Scratch, assert_two_talkers, record, rms, tone_frame, wait_for};
-use dstar_common::{Talker, dstar_net, loopback, recorder_linked};
+use dstar_common::{Talker, dstar_net, loopback, over, recorder_linked};
 
 #[test]
 fn dstar_two_talkers_end_to_end() {
@@ -29,15 +29,17 @@ fn dstar_two_talkers_end_to_end() {
     let addr = reflector.local_addr();
     let handle = reflector.run();
     let scratch = Scratch::new("dstar-two");
+    let from_control = over(0x0001, "NC0NTL", 3);
+    let from_guest = over(0x0002, "KX0AAA", 2);
 
     let run = record(scratch.path(), &dstar_net(addr), 20, |session| {
         recorder_linked(&handle);
         let control = Talker::link(addr, "NC0NTL");
         let guest = Talker::link(addr, "KX0AAA");
         session.at(2.0);
-        control.talk(0x0001, "NC0NTL", 3);
+        control.talk(&from_control);
         session.at(7.0);
-        guest.talk(0x0002, "KX0AAA", 2);
+        guest.talk(&from_guest);
     });
     handle.shutdown();
 
@@ -61,12 +63,14 @@ fn dstar_drop_and_rejoin_keeps_recording() {
     let addr = first.local_addr();
     let first = first.run();
     let scratch = Scratch::new("dstar-rejoin");
+    let from_control = over(0x0001, "NC0NTL", 2);
+    let from_guest = over(0x0002, "KX0AAA", 2);
 
     let run = record(scratch.path(), &dstar_net(addr), WINDOW, |session| {
         recorder_linked(&first);
         let control = Talker::link(addr, "NC0NTL");
         session.at(1.0);
-        control.talk(0x0001, "NC0NTL", 2);
+        control.talk(&from_control);
         session.at(4.0);
         first.shutdown();
         session.at(6.0);
@@ -76,7 +80,7 @@ fn dstar_drop_and_rejoin_keeps_recording() {
             "the recorder linked again"
         );
         let guest = Talker::link(addr, "KX0AAA");
-        guest.talk(0x0002, "KX0AAA", 2);
+        guest.talk(&from_guest);
         // Held open so the session's tail still has a reflector to leave.
         session.at(44.0);
         second.shutdown();

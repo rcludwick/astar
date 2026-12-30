@@ -235,7 +235,7 @@ final class BluetoothPTTScenarioReplayTests: XCTestCase {
 
             let station = FakeStation()
             station.snapshotToReturn = answeredSnapshot()
-            let defaults = bluetoothScratchDefaults(cleanup: self)
+            let defaults = bluetoothScratchDefaults()
             let session = hermeticSession(station, defaults: defaults)
             session.poll()
             let clock = TestClock()

@@ -34,40 +34,39 @@ struct ReflectorSettingsView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(freshnessLine)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.astar(.caption))
+                            .foregroundStyle(AstarTone.secondary)
                         Text(cadenceLine)
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                            .font(.astar(.caption2))
+                            .foregroundStyle(AstarTone.tertiary)
                     }
                     Spacer(minLength: 8)
                     syncButton
                 }
                 if let outcome {
                     Text(outcome)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption2))
+                        .foregroundStyle(AstarTone.secondary)
                 }
                 // A failure is a quiet line here, never a modal: the last
                 // good copy is still loaded and still dialable, so nothing
                 // is blocked and nothing needs acknowledging.
                 if let error = reflectors.lastSyncError {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    SettingsNote(error, icon: .warning)
+                        .font(.astar(.caption2))
+                        .foregroundStyle(AstarTone.secondary)
                         .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let attribution = reflectors.attribution {
                     Text(attribution)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .font(.astar(.caption2))
+                        .foregroundStyle(AstarTone.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Divider().padding(.vertical, 4)
                 AllStarSettingsBlock()
             }
-            .font(.callout)
+            .font(.astar(.callout))
             .listRowSeparator(.hidden)
         }
     }
@@ -77,7 +76,7 @@ struct ReflectorSettingsView: View {
         let line = ReflectorDirectoryStatus.countsLine(reflectors.feed.counts)
         if line.isEmpty {
             Text("No reflectors loaded")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(AstarTone.secondary)
         } else {
             Text(line)
                 .fixedSize(horizontal: false, vertical: true)
@@ -96,7 +95,7 @@ struct ReflectorSettingsView: View {
                 Text("Sync Now")
             }
         }
-        .controlSize(.small)
+        .astarButton(size: .small)
         .disabled(syncing)
         .accessibilityLabel("Sync Now")
         .accessibilityValue(syncing ? "syncing" : "")
@@ -149,7 +148,7 @@ private struct AllStarSettingsBlock: View {
             let count = allstar.index.count
             if count == 0 {
                 Text("No AllStar nodes loaded")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AstarTone.secondary)
             } else {
                 Text("\(count.formatted()) AllStar nodes")
                     .accessibilityLabel("AllStar directory contents")
@@ -163,14 +162,14 @@ private struct AllStarSettingsBlock: View {
                             isBundled: allstar.origin == .bundled,
                             now: Date())
                     )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     Text(
                         ReflectorDirectoryStatus.automaticLine(
                             nextDue: allstar.nextAutomaticSync, now: Date())
                     )
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.tertiary)
                 }
                 Spacer(minLength: 8)
                 Button {
@@ -182,27 +181,26 @@ private struct AllStarSettingsBlock: View {
                         Text("Sync Now")
                     }
                 }
-                .controlSize(.small)
+                .astarButton(size: .small)
                 .disabled(syncing)
                 .accessibilityLabel("Sync AllStar nodes now")
                 .accessibilityValue(syncing ? "syncing" : "")
             }
             if let outcome {
                 Text(outcome)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.secondary)
             }
             if let error = allstar.lastSyncError {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                SettingsNote(error, icon: .warning)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.secondary)
                     .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             if !allstar.feed.attribution.isEmpty {
                 Text(allstar.feed.attribution)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

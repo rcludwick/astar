@@ -3,6 +3,7 @@ import AstarStation
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -48,10 +49,7 @@ private final class CountingDmrStore: DmrPasswordStore {
 
 final class AccountSavingTests: XCTestCase {
     private func freshDefaults() -> UserDefaults {
-        let name = "AccountSavingTests-\(UUID().uuidString)"
-        let d = UserDefaults(suiteName: name)!
-        d.removePersistentDomain(forName: name)
-        return d
+        ScratchSuite("accountsaving").defaults
     }
 
     private func session(

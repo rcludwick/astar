@@ -48,13 +48,43 @@
             let plain = window()
             let withSheet = window(sheet: window())
             func taken(_ windows: [NSWindow], _ responder: NSResponder? = nil) -> Bool {
-                SpaceKeyGuard.spaceIsTaken(firstResponder: responder, windows: windows)
+                SpaceKeyGuard.spaceIsTaken(
+                    firstResponder: responder, window: windows.first, windows: windows)
             }
             XCTAssertFalse(taken([]))
             XCTAssertFalse(taken([plain]))
             XCTAssertTrue(taken([withSheet]))
             XCTAssertTrue(taken([plain, withSheet]))
             XCTAssertTrue(taken([plain], NSTextView()), "typing still counts")
+        }
+
+        /// A claim ends when it is let go, when its control is in no window,
+        /// and when the control is gone without having said so.
+        @MainActor
+        func testASpaceClaimCannotOutliveItsControl() {
+            let (here, elsewhere) = (window(), window())
+            func picking() -> Bool { SpaceKeyGuard.spaceIsPicking(in: here) }
+            var claim: SpaceClaim? = SpaceClaim()
+            claim?.window = here
+            XCTAssertFalse(picking())
+            claim?.isHeld = true
+            XCTAssertTrue(picking())
+            XCTAssertFalse(SpaceKeyGuard.spaceIsPicking(in: elsewhere))
+            XCTAssertFalse(SpaceKeyGuard.spaceIsPicking(in: nil))
+            claim?.window = nil
+            XCTAssertFalse(picking())
+            claim?.window = here
+            claim?.isHeld = false
+            XCTAssertFalse(picking())
+
+            let other = SpaceClaim()
+            other.window = here
+            other.isHeld = true
+            claim?.isHeld = true
+            other.isHeld = false
+            XCTAssertTrue(picking(), "another's end is not this one's")
+            autoreleasepool { claim = nil }
+            XCTAssertFalse(picking())
         }
 
         /// The whole route, on a call where Space would otherwise key, or
@@ -69,7 +99,7 @@
                 PTTButtonPresentation.spaceAction(
                     isKeyUp: keyUp, isRepeat: isRepeat, keyed: keyed,
                     typing: SpaceKeyGuard.spaceIsTaken(
-                        firstResponder: NSView(),
+                        firstResponder: NSView(), window: nil,
                         windows: [window(sheet: sheet ? window() : nil)]),
                     answered: true, voxEnabled: vox, canTransmit: true, manualPressStops: vox)
             }

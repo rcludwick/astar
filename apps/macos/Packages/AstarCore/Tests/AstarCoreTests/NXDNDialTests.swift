@@ -114,7 +114,7 @@ final class NetworkNXDNTests: XCTestCase {
     func testItCarriesItsOwnLabels() {
         XCTAssertEqual(Network.nxdn.displayName, "NXDN")
         XCTAssertEqual(Network.nxdn.badge, "NXDN")
-        XCTAssertFalse(Network.nxdn.symbol.isEmpty)
+        XCTAssertEqual(Network.nxdn.icon, .nxdn)
         XCTAssertFalse(Network.nxdn.showsDialpad, "the dialpad is an AllStar concern")
         XCTAssertTrue(Network.nxdn.isDigitalVoice, "the last-heard line applies")
     }

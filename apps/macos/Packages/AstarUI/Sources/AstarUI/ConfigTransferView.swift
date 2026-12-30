@@ -10,7 +10,7 @@ import SwiftUI
 ///
 /// Export is section-by-section rather than all-or-nothing, because the same
 /// feature serves two different jobs: a personal backup of one Mac, and a
-/// rig you hand to someone else. The checkboxes are what let one file format
+/// rig you hand to someone else. The switches are what let one file format
 /// do both — most obviously for **Callsign**, which is the field that decides
 /// whether a file identifies you.
 ///
@@ -42,11 +42,19 @@ struct ConfigTransferView: View {
     @State private var failure: String?
 
     /// The decoded file waiting on the import chooser, and the sections
-    /// ticked in it. Held rather than applied straight away so you can take
+    /// switched on in it. Held rather than applied straight away so you can take
     /// just the node directory out of a full backup without its devices.
     @State private var pending: ConfigArchive?
     @State private var pendingName = ""
     @State private var chosenForImport: Set<ConfigSection> = []
+
+    /// `pending` is a file already read. The app reads one when Import… is
+    /// pressed; tests hand one over, because they cannot work the open panel.
+    init(directoryRevision: Binding<Int>, pending: ConfigArchive? = nil) {
+        _directoryRevision = directoryRevision
+        _pending = State(initialValue: pending)
+        _chosenForImport = State(initialValue: pending?.presentSections ?? [])
+    }
 
     var body: some View {
         SettingsSection(.backup) {
@@ -57,25 +65,24 @@ struct ConfigTransferView: View {
                         .disabled(!FilePanels.canPick)
                     Spacer()
                 }
+                .astarButton()
                 Text(
                     "Saves your configs, devices and settings to a file. "
                         + "Your AllStarLink account is never included — it stays in the Keychain."
                 )
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
                 if let status {
-                    Label(status, systemImage: "checkmark.circle.fill")
-                        .font(.caption2)
-                        .foregroundStyle(.green)
-                        .fixedSize(horizontal: false, vertical: true)
+                    SettingsNote(status, icon: .success)
+                        .font(.astar(.caption2))
+                        .foregroundStyle(AstarColor.goodText)
                 }
                 if let failure {
-                    Label(failure, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
+                    SettingsNote(failure, icon: .warningFill)
+                        .font(.astar(.caption2))
+                        .foregroundStyle(AstarColor.warnText)
                 }
             }
             // The sheet hangs off THIS view, not off the Section.
@@ -99,47 +106,61 @@ struct ConfigTransferView: View {
 
     // MARK: - Export
 
-    private var exportSheet: some View {
+    /// Not private: the picture check draws it, and cannot open the sheet.
+    var exportSheet: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Export configuration").font(.headline)
+            Text("Export configuration").font(.astar(.headline))
             Text("Choose what to include.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
 
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(ConfigSection.allCases, id: \.self) { section in
-                    Toggle(isOn: binding(for: section)) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(section.title)
-                            Text(section.detail)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .checkboxToggleStyle()
+                    sectionSwitch(section.title, section, isOn: binding(for: section))
                 }
             }
 
-            Label(
+            SettingsNote(
                 "Your AllStarLink username, node and password are never exported, "
                     + "and nor are the vocoder sticks this Mac trusts.",
-                systemImage: "lock.fill"
+                icon: .lockedFill
             )
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            .font(.astar(.caption2))
+            .foregroundStyle(AstarTone.secondary)
 
             HStack {
                 Spacer()
                 Button("Cancel") { sheet = nil }
+                    .astarButton()
                     .keyboardShortcut(.cancelAction)
                 Button("Export…", action: runExport)
+                    .astarButton(.prominent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(chosen.isEmpty || !FilePanels.canPick)
             }
         }
         .padding(20)
         .frame(width: 380)
+    }
+
+    /// One part of a configuration to take or leave, and what is in it. The
+    /// words under the switch belong to it: VoiceOver reads them with its
+    /// title, since one of them warns that the file will name you, and a press
+    /// on them works it.
+    private func sectionSwitch(
+        _ title: String, _ section: ConfigSection, isOn: Binding<Bool>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            AstarSwitch(title, isOn: isOn)
+                .accessibilityLabel("\(title), \(section.detail)")
+            Text(section.detail)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentShape(Rectangle())
+                .onTapGesture { isOn.wrappedValue.toggle() }
+                .accessibilityHidden(true)
+        }
     }
 
     private func binding(for section: ConfigSection) -> Binding<Bool> {
@@ -188,7 +209,7 @@ struct ConfigTransferView: View {
                 return
             }
             pendingName = url.lastPathComponent
-            // Default to everything the file has; untick to take a subset.
+            // Default to everything the file has; switch some off for a subset.
             chosenForImport = archive.presentSections
             pending = archive
             sheet = .importChooser
@@ -197,46 +218,39 @@ struct ConfigTransferView: View {
         }
     }
 
-    private var importSheet: some View {
+    /// Not private: tests read it, and cannot open the sheet.
+    var importSheet: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Import configuration").font(.headline)
+            Text("Import configuration").font(.astar(.headline))
             Text(pendingName)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
             Text("Choose what to bring in. Anything you leave off is untouched.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: 10) {
                 // Only what this file actually holds — offering a section it
-                // lacks would be a checkbox that does nothing.
+                // lacks would be a switch that does nothing.
                 ForEach(
                     ConfigSection.allCases.filter {
                         pending?.presentSections.contains($0) == true
                     }, id: \.self
                 ) { section in
-                    Toggle(isOn: importBinding(for: section)) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(sectionLabel(section))
-                            Text(section.detail)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .checkboxToggleStyle()
+                    sectionSwitch(
+                        sectionLabel(section), section, isOn: importBinding(for: section))
                 }
             }
 
-            Label(
+            SettingsNote(
                 "Importing adds and updates. Nothing already on this Mac is deleted.",
-                systemImage: "arrow.triangle.merge"
+                icon: .merge
             )
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            .font(.astar(.caption2))
+            .foregroundStyle(AstarTone.secondary)
 
             HStack {
                 Spacer()
@@ -244,8 +258,10 @@ struct ConfigTransferView: View {
                     sheet = nil
                     pending = nil
                 }
+                .astarButton()
                 .keyboardShortcut(.cancelAction)
                 Button("Import", action: applyPending)
+                    .astarButton(.prominent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(chosenForImport.isEmpty)
             }

@@ -152,7 +152,7 @@ struct AstarApp: App {
         lazy var deviceMonitor = AudioDeviceMonitor(session: session)
         lazy var micAnalyzer = MicAnalyzerController(session: session, navigation: navigation)
         // Which pane the main window shows. Owned here because BOTH the popover's
-        // footer button and the main menu's Settings… item drive it (astar-1f7d).
+        // gear buttons and the main menu's Settings… item drive it (astar-1f7d).
         let navigation = AppNavigation()
         /// The setup wizard's state. Built on first use, after the session,
         /// the vocoder list and the dialer it reads.

@@ -30,27 +30,30 @@ struct SstvSettingsView: View {
         SettingsSection(.sstv) {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Toggle("Decode SSTV pictures", isOn: $session.sstvSettings.enabled)
+                    AstarSwitch("Decode SSTV pictures", isOn: $session.sstvSettings.enabled)
                     Text(
                         "Saves pictures sent as SSTV on AllStar and EchoLink. M17 and D-Star voice codecs can’t carry them."
                     )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    folderLine
+                    SettingsFolderRow(
+                        label: "SSTV pictures folder", folder: session.sstvSettings.folder,
+                        choose: chooseFolder,
+                        show: { showInFinder(session.sstvSettings.folder) })
                     if let folderError {
                         Text(folderError)
-                            .font(.caption)
-                            .foregroundStyle(.red)
+                            .font(.astar(.caption))
+                            .foregroundStyle(AstarColor.badText)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let error = session.sstvError {
                         Text(error)
-                            .font(.caption)
-                            .foregroundStyle(.red)
+                            .font(.astar(.caption))
+                            .foregroundStyle(AstarColor.badText)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -58,91 +61,41 @@ struct SstvSettingsView: View {
                 Button {
                     navigation.showSstvGallery()
                 } label: {
-                    Label("Show Pictures", systemImage: "photo.on.rectangle.angled")
+                    HStack(spacing: 4) {
+                        AstarIconView(.gallery).accessibilityHidden(true)
+                        Text("Show Pictures")
+                    }
                 }
-                .controlSize(.small)
+                .astarButton(size: .small)
                 .help("Open the window of every picture received")
             }
-            .font(.callout)
+            .font(.astar(.callout))
             .listRowSeparator(.hidden)
 
             // Sending is all there is under Advanced, so a build without
             // the sender has no Advanced either. The header and what it
-            // opens are separate rows of the Settings `List`, as in
-            // Recording: one row would keep its folded height.
+            // opens are separate rows of the Settings `List`, as in Recording.
             if session.pictureSendingCompiled
                 && Self.showsSendPictureRow(sendPictureCapable: PlatformCapabilities.sendPicture)
             {
-                advancedHeader
-                    .listRowSeparator(.hidden)
+                SettingsAdvancedRow(
+                    isExpanded: $advancedExpanded, help: "Show the Send Picture switch")
                 if advancedExpanded {
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Toggle("Show Send Picture", isOn: $session.sstvSettings.sendShown)
-                            ExperimentalBadge()
-                        }
+                        AstarSwitch("Show Send Picture", isOn: $session.sstvSettings.sendShown)
+                        ExperimentalBadge()
                         Text(
                             "Adds a Send Picture button during AllStarLink and EchoLink calls. Sending keys your transmitter for the whole picture, which can be over two minutes. It is experimental: new, and little used on real nodes yet."
                         )
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption))
+                        .foregroundStyle(AstarTone.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     }
-                    .font(.callout)
-                    .padding(.leading, 18)
+                    .font(.astar(.callout))
+                    .settingsAdvancedIndent()
                     .listRowSeparator(.hidden)
                 }
             }
-        }
-    }
-
-    /// The "Advanced" row, drawn like the one in Recording.
-    private var advancedHeader: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.18)) { advancedExpanded.toggle() }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(advancedExpanded ? 90 : 0))
-                    .frame(width: 12)
-                Text("Advanced")
-                Spacer(minLength: 8)
-            }
-            .font(.callout)
-            .frame(minHeight: 20)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(advancedExpanded ? "Hide the advanced settings" : "Show the Send Picture switch")
-        .accessibilityLabel("Advanced")
-        .accessibilityValue(advancedExpanded ? "expanded" : "collapsed")
-        .accessibilityHint(
-            advancedExpanded ? "Hides the advanced settings" : "Shows the advanced settings")
-    }
-
-    /// The folder's Finder name, with Choose… and Show in Finder beside
-    /// it. The full path is the tooltip and the VoiceOver value.
-    private var folderLine: some View {
-        let folder = session.sstvSettings.folder
-        return HStack(spacing: 8) {
-            Image(systemName: "folder")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            Text(FileManager.default.displayName(atPath: folder.path))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help(folder.path)
-                .accessibilityLabel("SSTV pictures folder")
-                .accessibilityValue(folder.path)
-            Spacer(minLength: 8)
-            Button("Choose…", action: chooseFolder)
-                .controlSize(.small)
-                .disabled(!FilePanels.canPick)
-            Button("Show in Finder") { showInFinder(folder) }
-                .controlSize(.small)
-                .disabled(!FilePanels.canPick)
         }
     }
 

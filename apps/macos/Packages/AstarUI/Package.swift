@@ -29,7 +29,10 @@ let package = Package(
         ),
         .testTarget(
             name: "AstarUITests",
-            dependencies: ["AstarUI"]
+            dependencies: [
+                "AstarUI",
+                .product(name: "AstarTestSupport", package: "AstarCore"),
+            ]
         ),
     ]
 )

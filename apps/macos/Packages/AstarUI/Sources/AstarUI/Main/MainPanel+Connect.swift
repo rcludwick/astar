@@ -11,56 +11,61 @@ import SwiftUI
 #endif
 
 extension MainPanel {
-    /// The network picker in one of its two shapes; `connectControls` picks
+    /// The network picker in one of its shapes; `connectControls` picks
     /// whichever fits the row.
     ///
-    /// A network that ships in testing (P25) carries the words in the
-    /// pop-up's item, where there is room for them, and in its spoken
-    /// name in both shapes. A segment has room for neither a second line
-    /// nor a capsule, so the segmented shape shows the tag beside the
+    /// A network that ships in testing (P25) carries the words in its
+    /// spoken name in every shape. A segment has room for neither a second
+    /// line nor a capsule, so the segmented shapes show the tag under the
     /// picker instead, while that network is selected — see
     /// `inTestingDialNote`.
-    private func networkPicker<S: PickerStyle>(_ style: S, inMenu: Bool = false)
-        -> some View
-    {
-        Picker("Network", selection: networkSelection) {
-            ForEach(availableNetworks, id: \.rawValue) { network in
-                Label(
-                    inMenu && network.isInTesting
-                        ? "\(network.displayName) (in testing)" : network.displayName,
-                    systemImage: network.symbol
-                )
-                .tag(network.rawValue)
-                .accessibilityLabel(
-                    network.isInTesting
-                        ? "\(network.displayName), in testing" : network.displayName)
-            }
+    private func networkOptions(inRow: Bool = false) -> [AstarOption<String>] {
+        availableNetworks.map { network in
+            let name = network.displayName
+            return AstarOption(
+                value: network.rawValue,
+                title: inRow && network.isInTesting ? "\(name) (in testing)" : name,
+                icon: network.icon,
+                spoken: network.isInTesting ? "\(name), in testing" : nil)
         }
-        .pickerStyle(style)
-        .labelsHidden()
-        .accessibilityLabel("Network")
     }
+
+    private func networkSegments(_ size: AstarButtonStyle.Size) -> some View {
+        AstarSegmented(
+            "Network", selection: networkSelection, options: networkOptions(), size: size)
+    }
+
+    /// The third shape, for a row too narrow for either segmented one. It has
+    /// room for the words "in testing", so they are in the option's title.
+    private var networkRow: some View {
+        AstarPickerRow(
+            "Network", selection: networkSelection, options: networkOptions(inRow: true))
+    }
+
+    /// Between the dial field, its icons and Connect. Closer on the iPhone, or
+    /// the field is too short for its prompt.
+    private static let dialRowGap: CGFloat = AstarMetrics.touchTarget > 0 ? 6 : 8
 
     var connectControls: some View {
         @Bindable var dialer = dialer
-        return VStack(alignment: .leading, spacing: 6) {
+        // The iPhone's controls bring the room between them, a finger's reach.
+        return VStack(alignment: .leading, spacing: AstarMetrics.touchTarget > 0 ? 0 : 6) {
             // Network picker (astar-9b3e): latent until a second network is
             // available — hidden entirely today so the dial form is
             // pixel-identical to pre-9b3e.
             if availableNetworks.count > 1 {
-                // Six segments need about 390 pt on macOS 27 (its segmented
-                // controls are roomier than 26's), which is more than the
-                // window's 310 pt minimum — and the ScrollView this sits in
-                // clips a row it cannot fit rather than pushing the window
-                // wider, so a fixed control had both edges cut off. Fold
-                // instead: the regular control where it fits, the small one
-                // where that fits, and a popup below that. Every network
-                // stays reachable at every width; only the presentation
-                // changes.
+                // On the Mac all eight networks need 632 pt as regular
+                // segments and 544 pt as small ones; six need 474 and 408. The
+                // window can be 310 pt wide, 48 of them margins, and the
+                // ScrollView this sits in clips a row it cannot fit rather
+                // than pushing the window wider. So it folds: the regular
+                // segments where they fit, the small ones where those fit,
+                // and a picker row below that. Every network stays reachable
+                // at every width; only the presentation changes.
                 ViewThatFits(in: .horizontal) {
-                    networkPicker(.segmented)
-                    networkPicker(.segmented).controlSize(.small)
-                    networkPicker(.menu, inMenu: true)
+                    networkSegments(.regular)
+                    networkSegments(.small)
+                    networkRow
                 }
             }
             // What a network in testing is and is not, said where it is
@@ -88,9 +93,8 @@ extension MainPanel {
             // Dialpad turnstile's key taps append into it (astar-b74d). One
             // smart field (astar-427f): digits dial a node through the
             // registrar; a host or host:port dials that address directly.
-            HStack(spacing: 8) {
-                TextField(selectedNetwork.dialPlaceholder, text: $dialer.target)
-                    .textFieldStyle(.roundedBorder)
+            HStack(spacing: Self.dialRowGap) {
+                AstarTextField(selectedNetwork.dialPlaceholder, text: $dialer.target)
                     .onSubmit(connect)
                     .disabled(needsCredentials)
                     // astar-a9c3 F20: the placeholder doubles as VO's name for
@@ -122,7 +126,7 @@ extension MainPanel {
                         Text("Connect")
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .astarButton(.prominent, size: .besideField)
                 // astar-a9c3 F10: while connecting, the label swaps to a bare
                 // ProgressView — keep a stable name/state instead of an
                 // unnamed spinner.
@@ -157,8 +161,8 @@ extension MainPanel {
             // caption instead, so nothing extra shows here for it.
             if needsCredentials {
                 Text("Add your AllStarLink account in Settings to connect.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     // Same fade/slide as the M17 callsign field above.
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -179,8 +183,8 @@ extension MainPanel {
             // to do is name where it goes.
             if needsDMRRadioIDToConnect {
                 Text("Enter your DMR radio ID in Settings to connect via DMR.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -191,8 +195,8 @@ extension MainPanel {
                 let hint = DialTarget.bareAddressHint(dialer.target)
             {
                 Text(hint)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -204,8 +208,8 @@ extension MainPanel {
             if let resolvedReflectorLine {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(resolvedReflectorLine)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption))
+                        .foregroundStyle(AstarTone.secondary)
                         .accessibilityLabel("Resolved reflector")
                         .accessibilityValue(resolvedReflectorLine)
                     // The letter, offered where the gap is. Without this
@@ -221,7 +225,7 @@ extension MainPanel {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, AstarMetrics.touchTarget > 0 ? 6 : 10)
         .popover(isPresented: $showFavoriteEditor, arrowEdge: .bottom) { favoriteEditor }
     }
 
@@ -271,8 +275,7 @@ extension MainPanel {
     /// own published value is the cleaner seam from a view.
     private var m17CallsignField: some View {
         VStack(alignment: .leading, spacing: 2) {
-            TextField("Your callsign", text: $callsignDraft)
-                .textFieldStyle(.roundedBorder)
+            AstarTextField("Your callsign", text: $callsignDraft)
                 .onAppear { callsignDraft = session.operatorCallsign }
                 .onChange(of: callsignDraft) { value in
                     let upper = value.uppercased()
@@ -295,8 +298,8 @@ extension MainPanel {
                     : "\(selectedNetwork.displayName) transmits your callsign — "
                         + "set it once here or in Settings."
             )
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+            .font(.astar(.caption2))
+            .foregroundStyle(AstarTone.secondary)
         }
     }
 
@@ -318,15 +321,14 @@ extension MainPanel {
         HStack(spacing: 8) {
             dmrSystemMenu
             dmrTalkgroupField
-            Picker("", selection: dmrTimeslotBinding) {
-                Text("TS1").tag(UInt8(1))
-                Text("TS2").tag(UInt8(2))
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(width: 96)
-            .accessibilityLabel("Timeslot")
-            .help("Which of the master's two timeslots to join. TS2 is the hotspot convention.")
+            AstarSegmented(
+                "Timeslot", selection: dmrTimeslotBinding,
+                options: [
+                    AstarOption(value: 1, title: "TS1"), AstarOption(value: 2, title: "TS2"),
+                ],
+                help: "Which of the master's two timeslots to join. TS2 is the hotspot convention."
+            )
+            .fixedSize()
         }
     }
 
@@ -348,12 +350,17 @@ extension MainPanel {
                 }
             }
         } label: {
-            Text(dmrSystemLabel)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            HStack(spacing: AstarMetrics.touchTarget > 0 ? 4 : 6) {
+                Text(dmrSystemLabel)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                menuArrow
+            }
+            // Into the button's own padding on the iPhone, for more of the name.
+            .padding(.horizontal, AstarMetrics.touchTarget > 0 ? -7 : 0)
         }
-        .menuStyle(.borderlessButton)
-        .frame(maxWidth: 140)
+        .astarMenu(size: .besideField)
+        .frame(maxWidth: 170, alignment: .leading)
         .disabled(dmrGroupsCache.isEmpty)
         .accessibilityLabel("DMR network")
         .accessibilityValue(dmrSystemLabel)
@@ -364,6 +371,19 @@ extension MainPanel {
                 : "Pick the network and master to log in to. Each issues its own password.")
     }
 
+    /// Says that a button opens a menu.
+    private var menuArrow: some View {
+        AstarIconView(.chevronDown)
+            .font(.astar(.caption2, .semibold))
+            .foregroundStyle(AstarColor.pickerArrow)
+            .accessibilityHidden(true)
+    }
+
+    /// Between the talkgroup field and its list icon.
+    private static let talkgroupGap: CGFloat = 4
+    /// nil leaves it to the icon, which on the iPhone grows with the text.
+    private static let talkgroupIconWidth: CGFloat? = AstarMetrics.touchTarget > 0 ? nil : 22
+
     /// The talkgroup: typed, and picked from a list where one exists.
     ///
     /// Typing the number is the normal case and a complete one — it is how
@@ -373,9 +393,8 @@ extension MainPanel {
     /// (more than `DmrTalkgroupPicker.searchThreshold`) is a popover with
     /// a search field.
     private var dmrTalkgroupField: some View {
-        HStack(spacing: 4) {
-            TextField("Talkgroup", text: dmrTalkgroupBinding)
-                .textFieldStyle(.roundedBorder)
+        HStack(spacing: Self.talkgroupGap) {
+            AstarTextField("Talkgroup", text: dmrTalkgroupBinding)
                 .frame(width: 84)
                 .accessibilityLabel("Talkgroup")
             if let slug = dmrCurrentSlug {
@@ -401,10 +420,10 @@ extension MainPanel {
             Button {
                 dmrTalkgroupSearchOpen = true
             } label: {
-                Image(systemName: "list.bullet")
+                AstarIconView(.list)
             }
-            .buttonStyle(.borderless)
-            .frame(width: 22)
+            .astarIconButton(gap: Self.talkgroupGap)
+            .frame(width: Self.talkgroupIconWidth)
             .accessibilityLabel("Choose a talkgroup")
             .accessibilityValue("\(count) talkgroups")
             .help(help)
@@ -433,11 +452,10 @@ extension MainPanel {
                     Text(verbatim: credit)
                 }
             } label: {
-                Image(systemName: "list.bullet")
+                AstarIconView(.list)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .frame(width: 22)
+            .astarIconMenu(gap: Self.talkgroupGap)
+            .frame(width: Self.talkgroupIconWidth)
             .accessibilityLabel("Choose a talkgroup")
             .accessibilityValue("\(count) talkgroups")
             .help(help)
@@ -632,8 +650,8 @@ extension MainPanel {
     private func echolinkDialProblemLine(_ problem: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(problem)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             Button(action: session.echolinkRefreshStations) {
@@ -644,7 +662,7 @@ extension MainPanel {
                 case .idle: Text("Refresh List")
                 }
             }
-            .controlSize(.small)
+            .astarButton(size: .small)
             .disabled(session.echolinkRefresh != .idle)
             .help("Fetch a fresh station list from the EchoLink directory")
         }
@@ -673,27 +691,27 @@ extension MainPanel {
             Button {
                 navigation.pane = .echolinkStations
             } label: {
-                Image(systemName: "magnifyingglass")
+                AstarIconView(.search)
             }
-            .buttonStyle(.borderless)
+            .astarIconButton(gap: Self.dialRowGap)
             .help("Browse the EchoLink station list")
             .accessibilityLabel("Browse the EchoLink station list")
         } else if selectedNetwork == .allstar {
             Button {
                 navigation.pane = .reflectors
             } label: {
-                Image(systemName: "magnifyingglass")
+                AstarIconView(.search)
             }
-            .buttonStyle(.borderless)
+            .astarIconButton(gap: Self.dialRowGap)
             .help("Search the AllStar node directory")
             .accessibilityLabel("Search the AllStar node directory")
         } else if selectedNetwork.reflectorNetwork != nil {
             Button {
                 navigation.pane = .reflectors
             } label: {
-                Image(systemName: "magnifyingglass")
+                AstarIconView(.search)
             }
-            .buttonStyle(.borderless)
+            .astarIconButton(gap: Self.dialRowGap)
             .disabled(needsCredentials)
             .help(reflectorSearchLabel)
             // Icon-only: `.help` is a hover tooltip, not the a11y label.
@@ -722,18 +740,21 @@ extension MainPanel {
                     // it is a thing the operator did, shown back to them,
                     // and still their choice to repeat.
                     if letter == remembered {
-                        Label("Module \(String(letter))", systemImage: "clock.arrow.circlepath")
+                        Label("Module \(String(letter))", icon: .recent)
                     } else {
                         Text("Module \(String(letter))")
                     }
                 }
             }
         } label: {
-            Text("Set module")
+            HStack(spacing: 4) {
+                Text("Set module")
+                menuArrow
+            }
         }
-        .menuStyle(.borderlessButton)
+        .astarMenu(size: .small)
         .fixedSize()
-        .font(.caption)
+        .font(.astar(.caption))
         .disabled(options.isEmpty)
         .accessibilityLabel("Set module")
         .accessibilityHint(
@@ -780,10 +801,9 @@ extension MainPanel {
                 }
             }
         } label: {
-            Image(systemName: "list.bullet")
+            AstarIconView(.list)
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
+        .astarIconMenu(gap: Self.dialRowGap)
         .fixedSize()
         .help("Saved nodes — favorites and recents on every network")
         // astar-a9c3 F4: icon-only; `.help` is a hover tooltip, not the a11y
@@ -806,7 +826,7 @@ extension MainPanel {
             // the field it is about to fill.
             dialer.select(entry)
         } label: {
-            Label(text, systemImage: entry.network.symbol)
+            Label(text, icon: entry.network.icon)
         }
         .disabled(!available)
         .accessibilityLabel(
@@ -846,10 +866,10 @@ extension MainPanel {
                 showFavoriteEditor = true
             }
         } label: {
-            Image(systemName: fieldIsFavorite ? "star.fill" : "star")
-                .foregroundStyle(fieldIsFavorite ? Color.yellow : Color.secondary)
+            AstarIconView(fieldIsFavorite ? .starFill : .star)
+                .foregroundStyle(fieldIsFavorite ? AstarColor.favorite : AstarColor.secondary)
         }
-        .buttonStyle(.plain)
+        .astarIconButton(gap: Self.dialRowGap)
         .disabled(trimmedNode.isEmpty)
         .help(fieldIsFavorite ? "Remove from favorites" : "Add to favorites")
         // astar-a9c3 F4: icon-only (star/star.fill), state conveyed by fill +
@@ -863,16 +883,16 @@ extension MainPanel {
     private var favoriteEditor: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Save \(selectedNetwork.displayName) favorite for \(favoriteTarget)")
-                .font(.callout.weight(.medium))
-            TextField("Label (callsign or name)", text: $favoriteLabel)
-                .textFieldStyle(.roundedBorder)
+                .font(.astar(.callout, .medium))
+            AstarTextField("Label (callsign or name)", text: $favoriteLabel)
                 .frame(width: 220)
                 .onSubmit(saveFavorite)
             HStack {
                 Spacer()
                 Button("Cancel") { showFavoriteEditor = false }
+                    .astarButton()
                 Button("Save", action: saveFavorite)
-                    .buttonStyle(.borderedProminent)
+                    .astarButton(.prominent)
                     .disabled(trimmedNode.isEmpty)
             }
         }
@@ -896,27 +916,26 @@ extension MainPanel {
     /// device could just as well be a radio cable.
     var vocoderHint: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "memorychip")
-                .foregroundStyle(.secondary)
+            AstarIconView(.memoryChip)
+                .foregroundStyle(AstarTone.secondary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Using a vocoder stick? Set it up in Hardware Settings to use D-Star, Fusion, NXDN and DMR.")
-                    .font(.caption)
+                    .font(.astar(.caption))
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Open Hardware Settings…") { navigation.showSettings(at: .hardware) }
-                    .controlSize(.small)
+                    .astarButton(size: .small)
             }
             Spacer(minLength: 4)
             Button {
                 vocoderHintDismissed = true
             } label: {
-                Image(systemName: "xmark")
-                    .font(.caption2.weight(.semibold))
+                AstarIconView(.close)
+                    .font(.astar(.caption2, .semibold))
                     .frame(width: 18, height: 18)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
+            .astarIconButton()
             .help("Don’t show this again")
             .accessibilityLabel("Dismiss vocoder hint")
         }
@@ -961,16 +980,16 @@ extension MainPanel {
                 dialer.target = target
                 connect()
             } label: {
-                Label("Reconnect to \(target)", systemImage: "arrow.clockwise")
+                Label("Reconnect to \(target)", icon: .refresh)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
+            .astarButton(size: .small)
             .disabled(!session.p25Available || session.isConnecting)
             .help("Dial \(target) on P25 again")
             .accessibilityLabel("Reconnect")
             .accessibilityValue(target)
         }
-        .controlSize(.small)
         .padding(.horizontal, 6)
     }
 

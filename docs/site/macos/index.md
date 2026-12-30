@@ -59,7 +59,8 @@ The running version is displayed in the popover footer.
 
 ## Settings navigation
 
-Open Settings from the sliders button in the popover footer or with ⌘,.
+Open Settings with the gear button at the top right of the window, the one at the
+bottom left, or ⌘,.
 Settings is a vertical list of collapsible sections: Audio configs, Mic
 Profiles, Transmit, Operator, AllStarLink, EchoLink, DMR, NXDN, Hardware,
 Vocoders, Favorites, Reflector directory, Spectrum, Recording, SSTV, and Backup.

@@ -19,7 +19,7 @@ struct SettingsTestControl: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Button("Test", action: action)
-                .buttonStyle(.bordered)
+                .astarButton()
                 .disabled(!isEnabled)
                 .help(help)
                 .accessibilityLabel(accessibilityLabel)
@@ -32,14 +32,14 @@ struct SettingsTestControl: View {
             }
             if let result {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Image(systemName: result.passed ? "checkmark.circle.fill" : "xmark.circle.fill")
-                        .foregroundStyle(result.passed ? .green : .red)
+                    AstarIconView(result.passed ? .success : .cancelFill)
+                        .foregroundStyle(result.passed ? AstarColor.good : AstarColor.bad)
                         .accessibilityHidden(true)
                     Text(result.text)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AstarTone.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .font(.caption)
+                .font(.astar(.caption))
                 .accessibilityElement(children: .combine)
             }
             Spacer(minLength: 0)

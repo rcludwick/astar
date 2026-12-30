@@ -22,7 +22,7 @@ Switch **Sync RadioID database** on. The first download starts at once; you do n
 
 Once sync is on, these controls appear:
 
-- **Check for updates** is a menu with **Daily**, **Weekly** and **Monthly**. Monthly means every 30 days.
+- **Check for updates** shows how often astar looks for a newer copy. Click the button beside it, which shows the current choice, and a list opens with **Daily**, **Weekly** and **Monthly**. Monthly means every 30 days.
 - A counts line, such as "1,234 DMR and 567 NXDN operators", or "Nothing downloaded" before the first copy arrives.
 - A "Last synced" line, such as "Never synced" or how long ago the last copy arrived.
 - **Sync Now**, which downloads again right away.

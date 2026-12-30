@@ -26,6 +26,9 @@ public struct ShotState {
     /// Who draws it. Both, unless the screen is one a phone does not have
     /// (serial, Send Picture) or the state is only a phone's.
     public var platforms: Set<ShotPlatform> = [.mac, .phone]
+    /// A page of astar's controls beside the stock ones rather than a screen
+    /// of the app, so a page of screens can leave it out.
+    public var isGallery = false
     /// Set for a state drawn at a size of its own on the iPhone.
     var phoneSizeOverride: CGSize?
     /// The size in points the iPhone's picture is drawn at: an iPhone 17's
@@ -46,6 +49,14 @@ public struct ShotState {
         var copy = self
         copy.phoneSizeOverride = CGSize(
             width: ShotCatalog.phoneSize.width, height: ShotCatalog.phoneTallHeight)
+        return copy
+    }
+
+    /// This state, tall enough on an iPhone for Settings → Spectrum: it is
+    /// near the end of the list, and `phoneTallHeight` cuts off its last row.
+    var tallEnoughForSpectrum: ShotState {
+        var copy = self
+        copy.phoneSizeOverride = CGSize(width: ShotCatalog.phoneSize.width, height: 1800)
         return copy
     }
 
@@ -89,6 +100,8 @@ public enum ShotCatalog {
     /// `MainPanel`; heights are tall enough to show every row the state
     /// opens.
     static let mainSize = CGSize(width: 470, height: 760)
+    /// The Mac window at its narrowest.
+    static let narrowSize = CGSize(width: 310, height: 760)
     static let settingsSize = CGSize(width: 390, height: 1400)
     static let analyzerSize = CGSize(width: 480, height: 720)
     /// An iPhone 17 upright and on its side, in points.
@@ -172,6 +185,19 @@ public enum ShotCatalog {
          ]}
         """
 
+    /// `threeReflectorFeed` and a P25 reflector.
+    static let fourReflectorFeed =
+        threeReflectorFeed
+        .replacingOccurrences(of: "\"count\": 3", with: "\"count\": 4")
+        .replacingOccurrences(
+            of: "\"reflectors\": [",
+            with: """
+                "reflectors": [
+                  {"id": "10200", "name": "Picture Check P25", "network": "p25",
+                   "country": "GB", "source": "dvref",
+                   "dial": {"kind": "p25", "host": "p25.invalid", "port": 41000}},
+                """)
+
     static let emptyAllStarFeed = """
         {"api_version": "v1", "attribution": "Fixed AllStar data for the picture check.",
          "client_refresh_days": 7, "count": 0, "generated": "2026-01-01", "nodes": []}
@@ -208,7 +234,6 @@ public enum ShotCatalog {
     static let clashingInput = ShotStation.inputs[1]
 
     static let serialSize = CGSize(width: 420, height: 520)
-    static let signInSize = CGSize(width: 420, height: 360)
     static let signInTestedSize = CGSize(width: 390, height: 420)
     static let dmrTestedSize = CGSize(width: 390, height: 340)
 
@@ -436,6 +461,164 @@ public enum ShotCatalog {
                 call(env)
             }.map(\.tallOnPhone)
             + both("p25-receiving") { p25Receiving($0) }
+            + networkRow
+    }
+
+    /// Every network on offer in a window too narrow for segments, so that the
+    /// network picker is a row: closed, and with its list open.
+    static var networkRow: [ShotState] {
+        both("main-networks", size: narrowSize, everyNetwork)
+            + [(ColorScheme.light, "light"), (.dark, "dark")].map { scheme, suffix in
+                ShotState(
+                    name: "main-networks-open-\(suffix)", scheme: scheme, size: narrowSize,
+                    setup: everyNetwork,
+                    view: { env in
+                        AnyView(
+                            popover(env).environment(
+                                \.astarShownState, AstarShownState(opensPickers: true)))
+                    })
+            }
+    }
+
+    @MainActor
+    private static func everyNetwork(_ env: ShotEnvironment) {
+        var snap = ShotStation.idle
+        snap.dstarAvailable = true
+        snap.ysfAvailable = true
+        snap.nxdnAvailable = true
+        snap.dmrAvailable = true
+        snap.p25Available = true
+        env.station.snapshot = snap
+        env.session.poll()
+        env.dialer.networkRaw = Network.p25.rawValue
+    }
+
+    /// Made-up EchoLink stations, one of each status: numbers no real node
+    /// has, and the placeholder callsign.
+    static let echolinkMadeUpStations = [
+        EchoLinkStationEntry(
+            call: "*PICTURE*", description: "Conference for the picture check", node: 9_990_001,
+            kind: .conference, status: .online),
+        EchoLinkStationEntry(
+            call: callsign, description: "Picture check, at the desk", node: 9_990_002,
+            kind: .user, status: .busy),
+        EchoLinkStationEntry(
+            call: "\(callsign)-R", description: "Picture check repeater", node: 9_990_003,
+            kind: .repeater, status: .unknown),
+    ]
+
+    /// Tall enough for Quick settings with every row it can show.
+    static let quickSettingsSize = CGSize(width: mainSize.width, height: 1400)
+    static let quickSettingsPhoneSize = CGSize(width: phoneSize.width, height: 1750)
+
+    /// Quick settings with two microphones of one name, and that name chosen:
+    /// astar can open neither, so the picker is ringed and marked. Then the
+    /// warning where it has the least room: the Mac window at its narrowest,
+    /// and large text. (A real iPhone lists no devices, so it never warns; its
+    /// picture is here for the large text.)
+    static var sameNameDevices: [ShotState] {
+        func state(
+            _ name: String, size: CGSize = mainSize, textSize: DynamicTypeSize = .large
+        ) -> ShotState {
+            ShotState(
+                name: name, scheme: .light, size: size,
+                setup: { env in
+                    env.defaults.set(true, forKey: "ui.quickSettingsExpanded")
+                    env.defaults.set(clashingInput, forKey: "audio.input")
+                    env.deviceSource.plugIn(input: clashingInput)
+                },
+                view: { AnyView(popover($0).environment(\.dynamicTypeSize, textSize)) }
+            ).tallOnPhone
+        }
+        return [
+            state("quick-settings-same-name-light"),
+            state("quick-settings-same-name-narrow-light", size: narrowSize).only([.mac]),
+            state("quick-settings-same-name-large-light", textSize: .accessibility3)
+                .only([.phone]),
+        ]
+    }
+
+    /// The screens with the most controls on them, and the two searches.
+    static var openPanes: [ShotState] {
+        both("quick-settings-open", size: quickSettingsSize) { env in
+            env.defaults.set(true, forKey: "ui.quickSettingsExpanded")
+            call(env)
+            env.session.setVoxEnabled(true)
+        }.map { state in
+            // `tallOnPhone` stops short of the VOX card.
+            var state = state
+            state.phoneSizeOverride = quickSettingsPhoneSize
+            return state
+        }
+            + sameNameDevices
+            + both("config-card-open", size: settingsSize) { env in
+                savedHeadset(env)
+                env.setups.focusNewID = headsetSetup.id
+            }
+            + both("reflectors-open") { env in
+                // The pane searches once, as it opens, so it opens after
+                // the sync. With no AllStar nodes to prefer it lists every
+                // network's reflectors.
+                env.reflectorFetcher.payload = Data(threeReflectorFeed.utf8)
+                env.allstarFetcher.payload = Data(emptyAllStarFeed.utf8)
+                env.track {
+                    _ = try? await env.allstar.sync(trigger: .manual)
+                    _ = try? await env.reflectors.sync(trigger: .manual)
+                    env.navigation.pane = .reflectors
+                }
+            }
+            + both("echolink-stations") { env in
+                env.station.echolinkList = echolinkMadeUpStations
+                echolinkLoggedIn(env)
+                env.navigation.pane = .echolinkStations
+            }
+    }
+
+    /// The search pane with every network in its filter: P25's "In testing"
+    /// makes that menu its widest. AllStar nodes have a list of their own.
+    static var everyNetworkSearch: [ShotState] {
+        func search(
+            _ name: String, size: CGSize = mainSize, echolink: Bool = true,
+            preferred: DirectorySearchNetwork? = nil, textSize: DynamicTypeSize = .large
+        ) -> [ShotState] {
+            [(ColorScheme.light, "light"), (.dark, "dark")].map { scheme, suffix in
+                ShotState(
+                    name: "\(name)-\(suffix)", scheme: scheme, size: size,
+                    setup: { env in
+                        env.station.snapshot.p25Available = true
+                        env.session.poll()
+                        if echolink {
+                            env.station.echolinkList = echolinkMadeUpStations
+                            echolinkLoggedIn(env)
+                        }
+                        env.reflectorFetcher.payload = Data(fourReflectorFeed.utf8)
+                        env.allstarFetcher.payload = Data(threeAllStarFeed.utf8)
+                        env.track {
+                            _ = try? await env.allstar.sync(trigger: .manual)
+                            _ = try? await env.reflectors.sync(trigger: .manual)
+                            // The pane searches as it opens.
+                            env.navigation.pane = .reflectors
+                        }
+                    },
+                    view: { _ in
+                        AnyView(
+                            EveryNetworkSearch(preferred: preferred)
+                                .environment(\.dynamicTypeSize, textSize))
+                    })
+            }
+        }
+        let narrow =
+            search("reflectors-every-network-310", size: narrowSize)
+            + search("reflectors-p25-310", size: narrowSize, echolink: false)
+        let large =
+            search("reflectors-every-network-large", textSize: .accessibility3)
+            + search("reflectors-allstar-large", preferred: .allstar, textSize: .accessibility3)
+        return search("reflectors-every-network") + narrow.map { $0.only([.mac]) }
+            + large.filter { $0.scheme == .light }.map { state in
+                var state = state.only([.phone])
+                state.phoneSizeOverride = CGSize(width: phoneSize.width, height: 1900)
+                return state
+            }
     }
 
     /// One picture per Settings section, that section open and the rest
@@ -443,14 +626,15 @@ public enum ShotCatalog {
     /// here. Then the vocoder pickers as a build with vocals shows them.
     static var settings: [ShotState] {
         SettingsSectionID.allCases.flatMap { id in
-            both("settings-\(id.rawValue)", size: settingsSize) { env in
+            let states = both("settings-\(id.rawValue)", size: settingsSize) { env in
                 openSettings(env, expanded: id)
             }
+            return id == .spectrum ? states.map(\.tallEnoughForSpectrum) : states
         }
             + both("settings-spectrum-rainbow", size: settingsSize) { env in
                 env.defaults.set(RidgeColors.rainbow.rawValue, forKey: RidgeColors.key)
                 openSettings(env, expanded: .spectrum)
-            }
+            }.map(\.tallEnoughForSpectrum)
             + spectrumSettingsFits
             + both("settings-radioid-off", size: settingsSize) {
                 radioIDSettings($0, on: false)
@@ -491,10 +675,99 @@ public enum ShotCatalog {
             }
     }
 
-    /// The AllStarLink account with Advanced open, showing the sign-in
-    /// method. Drawn on its own, not in Settings: inside the Settings
-    /// `List` the Advanced disclosure draws folded whatever its state
-    /// (backlog `astar-signinadv`), so the picker would not be seen.
+    /// The favorite with a talk timer of its own, and the default one on.
+    @MainActor
+    static func customTalkTimer(_ env: ShotEnvironment) {
+        env.defaults.set(true, forKey: TalkTimerDefaults.enabledKey)
+        for entry in env.session.directoryFavorites() {
+            env.session.directorySetTalkTimer(id: entry.id, enabled: true, seconds: 180)
+        }
+    }
+
+    /// Settings on a phone at an accessibility text size: every section's
+    /// header, then some of them open.
+    static var largeTextSettings: [ShotState] {
+        func large(
+            _ name: String, _ open: Set<SettingsSectionID>,
+            _ setup: @escaping @MainActor (ShotEnvironment) -> Void = { _ in }
+        ) -> ShotState {
+            var state = ShotState(
+                name: name, scheme: .light, size: phoneSize,
+                setup: { env in
+                    setup(env)
+                    for id in SettingsSectionID.allCases {
+                        env.settingsDisclosure.setExpanded(id, open.contains(id))
+                    }
+                    env.navigation.pane = .settings
+                },
+                view: { AnyView(popover($0).environment(\.dynamicTypeSize, .accessibility3)) })
+            state.platforms = [.phone]
+            state.phoneSizeOverride = CGSize(width: phoneSize.width, height: 2700)
+            return state
+        }
+        return [
+            large("settings-folded-large-light", []),
+            large("settings-logins-large-light", [.echolink, .dmr], savedPasswords),
+            large("settings-favorites-large-light", [.favorites, .recording], customTalkTimer),
+        ]
+    }
+
+    /// A page of the wizard with fields and a search pane, on a phone at an
+    /// accessibility text size.
+    static var largeTextPanes: [ShotState] {
+        (setupWizard + openPanes)
+            .filter { ["wizard-allstar-light", "reflectors-open-light"].contains($0.name) }
+            .map { usual in
+                var state = ShotState(
+                    name: usual.name.replacingOccurrences(of: "-light", with: "-large-light"),
+                    scheme: usual.scheme, size: usual.size, setup: usual.setup,
+                    view: {
+                        AnyView(usual.view($0).environment(\.dynamicTypeSize, .accessibility3))
+                    })
+                state.platforms = [.phone]
+                state.phoneSizeOverride = CGSize(width: phoneSize.width, height: 1500)
+                return state
+            }
+    }
+
+    /// Parts of Settings that take a press to reach: a favorite with its own
+    /// talk timer, a Bluetooth button's part of a config, and Export's sheet.
+    static var settingsExtras: [ShotState] {
+        both("settings-favorites-custom", size: settingsSize) { env in
+            customTalkTimer(env)
+            openSettings(env, expanded: .favorites)
+        }.filter { $0.name.hasSuffix("-light") }
+            + both("config-card-bluetooth", size: settingsSize) { env in
+                // Before the config is applied, which attaches the button: one
+                // that is not confirmed by then stays "not set up".
+                bluetoothSearching(env)
+                var setup = headsetSetup
+                setup.bluetoothPTT = BluetoothPTTSpec(deviceID: bluetoothDeviceID)
+                env.setups.update(setup)
+                env.setups.apply(id: setup.id)
+                env.setups.focusNewID = setup.id
+                env.bluetooth.centralAdapterChanged(.on)
+                bluetoothConnect(env)
+                openSettings(env, expanded: .savedConfigs)
+            }.map {
+                var state = $0
+                state.phoneSizeOverride = CGSize(width: phoneSize.width, height: 2000)
+                return state
+            }
+            + [(ColorScheme.light, "light"), (.dark, "dark")].map { scheme, suffix in
+                ShotState(
+                    name: "config-export-\(suffix)", scheme: scheme,
+                    size: CGSize(width: 390, height: 480), setup: { _ in },
+                    view: { _ in
+                        AnyView(
+                            ConfigTransferView(directoryRevision: .constant(0)).exportSheet
+                                .background(Color.windowBackground))
+                    })
+            }
+    }
+
+    /// The AllStarLink account in Settings with Advanced open, showing the
+    /// sign-in method.
     static var signIn: [ShotState] {
         [
             signInState("sign-in-method-light", .light),
@@ -507,19 +780,13 @@ public enum ShotCatalog {
         _ setup: @escaping @MainActor (ShotEnvironment) -> Void = { _ in }
     ) -> ShotState {
         ShotState(
-            name: name, scheme: scheme, size: signInSize,
+            name: name, scheme: scheme, size: settingsSize,
             setup: { env in
                 env.signInAdvancedOpen = true
+                openSettings(env, expanded: .account)
                 setup(env)
             },
-            view: { _ in
-                AnyView(
-                    CredentialsView()
-                        .padding(16)
-                        .frame(
-                            width: signInSize.width, height: signInSize.height,
-                            alignment: .topLeading))
-            })
+            view: { popover($0) })
     }
 
     /// An AllStarLink account and a TGIF password, saved, so Settings
@@ -603,7 +870,10 @@ public enum ShotCatalog {
                                 results: ["tgif": .dmrLogin(.success(outcome))]))
                     }
                     .listStyle(.inset)
-                    .frame(width: dmrTestedSize.width, height: dmrTestedSize.height))
+                    // The iPhone's taller controls would push the result out.
+                    .frame(
+                        width: dmrTestedSize.width,
+                        height: AstarMetrics.touchTarget > 0 ? 600 : dmrTestedSize.height))
             })
     }
 
@@ -737,6 +1007,10 @@ public enum ShotCatalog {
 
     static var setupWizard: [ShotState] {
         wizardBoth("wizard-callsign") { openWizard($0) }
+            + wizardBoth("wizard-callsign-empty") { env in
+                openWizard(env)
+                env.wizard.callsignDraft = ""
+            }
             + wizardBoth("wizard-sound-builtin") { wizardAtSound($0, .builtIn) }
             + wizardBoth("wizard-sound-uci150") { env in
                 env.pretendUCI150PluggedIn()
@@ -866,14 +1140,20 @@ public enum ShotCatalog {
         env.session.poll()
     }
 
+    /// Logged in to EchoLink, with whoever `ShotStation` lists.
+    @MainActor
+    static func echolinkLoggedIn(_ env: ShotEnvironment) {
+        env.station.echolink = EchoLinkState(login: .loggedIn, callsign: callsign)
+        env.station.snapshot.echolinkLoggedIn = true
+        env.session.poll()
+    }
+
     /// On an EchoLink call to the test server's number, which reaches
     /// only `ShotStation`.
     @MainActor
     static func sendOfferedOnEchoLink(_ env: ShotEnvironment) {
         env.session.sstvSettings.sendShown = true
-        env.station.echolink = EchoLinkState(login: .loggedIn, callsign: callsign)
-        env.station.snapshot.echolinkLoggedIn = true
-        env.session.poll()
+        echolinkLoggedIn(env)
         try? env.session.connect(node: "9999", network: .echolink)
         var snap = ShotStation.answered
         snap.echolinkLoggedIn = true
@@ -997,8 +1277,10 @@ public enum ShotCatalog {
 
     /// Every state, for every platform.
     public static var all: [ShotState] {
-        mainPanel + settings + signIn + settingsTests + micAnalyzer + sendPicture
-            + setupWizard + dmrTalkgroups + phoneOnly
+        mainPanel + openPanes + everyNetworkSearch + settings + settingsExtras
+            + largeTextSettings + signIn + settingsTests + micAnalyzer + sendPicture
+            + setupWizard + largeTextPanes + dmrTalkgroups + phoneOnly + [largeTextSpectrum]
+            + tightAudio + ControlGallery.states
     }
 
     /// The states the Mac draws.
@@ -1010,6 +1292,75 @@ public enum ShotCatalog {
     /// The change checks the iPhone runs.
     public static var phoneChangeChecks: [ShotChangeCheck] {
         changeChecks.filter { $0.platforms.contains(.phone) }
+    }
+
+    /// The call spectrum with text at an accessibility size, where the 2D / 3D
+    /// switch has the least room beside the trace. The Mac has no such setting.
+    static var largeTextSpectrum: ShotState {
+        ShotState(
+            name: "levels-open-large-light", scheme: .light, size: mainSize,
+            setup: { env in
+                env.defaults.set(true, forKey: "ui.spectrumExpanded")
+                receiving(env)
+            },
+            view: { AnyView(popover($0).environment(\.dynamicTypeSize, .accessibility3)) }
+        ).tallOnPhone.only([.phone])
+    }
+
+    /// The headset config, applied, with every row it can show: a mic profile,
+    /// a monitor and VOX on. An `input` that is not plugged in keeps it from
+    /// being put to use.
+    @MainActor
+    static func everyAudioRow(_ env: ShotEnvironment, input: String = ShotStation.inputs[1]) {
+        env.session.saveMicProfile(
+            MicProfile(
+                id: "shots-mic", name: "Shack mic", deviceName: ShotStation.inputs[1],
+                characterizationJSON: "{}"))
+        var setup = headsetSetup
+        setup.inputDevice = input
+        setup.micProfileID = "shots-mic"
+        setup.monitorDevice = ShotStation.outputs[1]
+        setup.voxEnabled = true
+        env.setups.update(setup)
+        env.setups.apply(id: setup.id)
+        env.setups.focusNewID = setup.id
+    }
+
+    /// Quick settings and a config's card where they have the least room: in the
+    /// Mac window at its narrowest, and on a phone at an accessibility text size.
+    /// The phone's Quick settings is drawn without the main panel, whose other
+    /// rows are wider than the screen at that size.
+    static var tightAudio: [ShotState] {
+        let narrow = CGSize(width: narrowSize.width, height: settingsSize.height)
+        let quickSettings: @MainActor (ShotEnvironment) -> Void = { env in
+            env.defaults.set(true, forKey: "ui.quickSettingsExpanded")
+            everyAudioRow(env)
+        }
+        let card: @MainActor (ShotEnvironment) -> Void = { env in
+            everyAudioRow(env, input: "Old Headset")
+            openSettings(env, expanded: .savedConfigs)
+        }
+        var large = [
+            ShotState(
+                name: "quick-settings-large-light", scheme: .light, size: phoneSize,
+                setup: quickSettings,
+                view: { _ in
+                    AnyView(
+                        ScrollView { QuickConfigView(networkContext: .allstar).padding(10) }
+                            .background(Color.windowBackground)
+                            .environment(\.dynamicTypeSize, .accessibility3))
+                }),
+            ShotState(
+                name: "config-card-open-large-light", scheme: .light, size: phoneSize,
+                setup: card,
+                view: { AnyView(popover($0).environment(\.dynamicTypeSize, .accessibility3)) }),
+        ]
+        for index in large.indices {
+            large[index].platforms = [.phone]
+            large[index].phoneSizeOverride = CGSize(width: phoneSize.width, height: 2600)
+        }
+        return both("quick-settings-open-310", size: narrow, quickSettings).map { $0.only([.mac]) }
+            + both("config-card-open-310", size: narrow, card).map { $0.only([.mac]) } + large
     }
 
     /// Pictures only a phone has. `phone-landscape` is a call being received
@@ -1389,5 +1740,21 @@ public enum ShotCatalog {
                 env.navigation.pane = .reflectors
             },
             view: { popover($0) })
+    }
+}
+
+/// The search pane with the network it opens on; nil lists every reflector.
+private struct EveryNetworkSearch: View {
+    let preferred: DirectorySearchNetwork?
+    @Environment(AppNavigation.self) private var navigation
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if navigation.pane == .reflectors {
+                ReflectorSearchPane(preferredNetwork: preferred, onBack: {}, onSelect: { _, _ in })
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color.windowBackground)
     }
 }

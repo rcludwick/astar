@@ -738,12 +738,12 @@ public final class VocoderSettings {
 
 // MARK: - Presentation
 
-/// A headline, detail and symbol for an enrolment outcome. Pure, so the
+/// A headline, detail and icon for an enrolment outcome. Pure, so the
 /// wording is pinned by tests rather than buried in a view.
 public struct VocoderOutcomeSummary: Equatable {
     public let title: String
     public let detail: String
-    public let systemImage: String
+    public let icon: AstarIcon
     public let isSuccess: Bool
     /// A line under the detail for a multi-channel stick (a DVstick 33);
     /// `nil` for every other outcome.
@@ -760,25 +760,25 @@ public struct VocoderOutcomeSummary: Equatable {
         switch outcome.result {
         case .trusted:
             title = is3003 ? "DVstick 33 added" : "Vocoder added"
-            systemImage = "checkmark.circle.fill"
+            icon = .success
         case .unsupported:
             title = "This vocoder chip isn’t supported"
-            systemImage = "xmark.octagon"
+            icon = .failed
         case .wrongDevice:
             title = "Not a supported vocoder"
-            systemImage = "xmark.octagon"
+            icon = .failed
         case .noAnswer:
             title = "Not a vocoder"
-            systemImage = "exclamationmark.triangle.fill"
+            icon = .warningFill
         case .openFailed:
             title = "Couldn’t open the device"
-            systemImage = "exclamationmark.triangle.fill"
+            icon = .warningFill
         case .notFound:
             title = "Device not found"
-            systemImage = "questionmark.circle"
+            icon = .question
         case .notCompiled:
             title = "No vocoder support"
-            systemImage = "xmark.octagon"
+            icon = .failed
         }
     }
 }

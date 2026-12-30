@@ -16,7 +16,7 @@ AllStarLink does not show a magnifying glass because AllStar nodes are not in th
 
 Type in the search field at the top. A reflector matches case-insensitively on its name, number, legacy name, description, country, or sponsor. For example, typing `836` or `XRF836` finds `XLX836`.
 
-The **network filter** menu in the top-right corner defaults to the currently selected network and lists only networks present in the directory. Select **All networks** to search across all networks at once. Each result row displays a network label to distinguish mixed results.
+The **network filter** sits beside the search field, or under it when the window is narrow. It starts at the network you have selected. Click it and a list opens with the networks present in the directory. Select **All networks** to search across all networks at once. Each result row displays a network label to distinguish mixed results.
 
 Reflectors for networks that astar cannot currently dial (such as P25 in builds without P25 support) still appear grayed out with a line explaining why, keeping the full directory searchable.
 

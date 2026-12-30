@@ -3,6 +3,7 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -25,21 +26,14 @@ final class VocoderAutoTrustTests: XCTestCase {
     private var store: InMemoryVocoderTrustStore!
     private var enroller: FakeVocoderEnroller!
     private var defaults: UserDefaults!
-    private var suite = ""
     private var pushed: [[String]] = []
 
     override func setUp() {
         super.setUp()
         store = InMemoryVocoderTrustStore()
         enroller = FakeVocoderEnroller()
-        suite = "VocoderAutoTrustTests-\(UUID())"
-        defaults = UserDefaults(suiteName: suite)
+        defaults = ScratchSuite("vocoderautotrust").defaults
         pushed = []
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
-        super.tearDown()
     }
 
     private func model() -> VocoderSettings {

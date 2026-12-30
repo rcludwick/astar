@@ -23,24 +23,23 @@ struct PacketCaptureButton: View {
             let enabled = session.packetCapturePressable
             Button(action: session.togglePacketCapture) {
                 HStack(spacing: 5) {
-                    Image(systemName: capturing ? "ladybug.fill" : "ladybug")
-                        .foregroundStyle(capturing ? Color.orange : Color.secondary)
+                    AstarIconView(capturing ? .debugFill : .debug)
+                        .foregroundStyle(capturing ? AstarColor.warn : AstarColor.secondary)
                     if capturing {
                         Text(PacketCaptureCopy.title)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(AstarTone.primary)
                             .transition(.opacity)
                     }
                 }
                 .padding(.horizontal, 14)
                 .callControlChrome(
-                    fill: capturing ? Color.orange.opacity(0.18) : Color.secondary.opacity(0.18)
+                    fill: capturing ? AstarColor.warn.opacity(0.18) : AstarColor.control
                 )
             }
-            .buttonStyle(.plain)
+            .callControlButton()
             .keyboardShortcut("r", modifiers: [.command, .shift])
             .disabled(!enabled)
-            .opacity(enabled ? 1 : 0.4)
-            .animation(.easeOut(duration: 0.12), value: capturing)
+            .astarAnimation(.easeOut(duration: 0.12), value: capturing)
             .help(PacketCaptureCopy.help(capturing: capturing))
             .accessibilityLabel(PacketCaptureCopy.accessibilityLabel)
             .accessibilityValue(PacketCaptureCopy.accessibilityValue(capturing: capturing))

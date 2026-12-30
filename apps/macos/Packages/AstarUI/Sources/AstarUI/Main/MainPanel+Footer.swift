@@ -20,15 +20,29 @@ extension MainPanel {
                 .resizable()
                 .frame(width: 34, height: 34)
             VStack(alignment: .leading, spacing: 1) {
-                Text("astar").font(.headline)
+                Text("astar").font(.astar(.headline))
                 Text("AllStarLink client")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
             }
             Spacer()
+            settingsButton
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
+    }
+
+    /// The gear that opens Settings. It is in the header, where it is easy to
+    /// see, and in the footer, where it has always been.
+    private var settingsButton: some View {
+        Button {
+            navigation.showsSettings = true
+        } label: {
+            AstarIconView(.settings)
+        }
+        .astarIconButton()
+        .help("Settings")
+        .accessibilityLabel("Settings")
     }
 
     /// Marketing version of the *running* bundle, read once from
@@ -68,16 +82,7 @@ extension MainPanel {
 
     var footer: some View {
         HStack(spacing: 12) {
-            Button {
-                navigation.showsSettings = true
-            } label: {
-                Image(systemName: "slider.horizontal.3")
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
-            .help("Audio settings")
-            // astar-a9c3 F4: icon-only (slider.horizontal.3).
-            .accessibilityLabel("Audio settings")
+            settingsButton
             // The running build's version, so a user can say what they're on
             // without digging through Get Info — and copy it into a bug report
             // (textSelection). Leading-aligned next to the settings button with
@@ -87,9 +92,9 @@ extension MainPanel {
             // would drift off-centre or collide. fixedSize + lineLimit(1) keep it
             // from ever truncating; the Spacer absorbs the slack instead.
             Text(Self.versionLabel)
-                .font(.caption2)
+                .font(.astar(.caption2))
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(AstarTone.secondary)
                 .lineLimit(1)
                 .fixedSize()
                 .textSelection(.enabled)
@@ -102,8 +107,7 @@ extension MainPanel {
                 } label: {
                     Text("Quit astar")
                 }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
+                .astarButton(.quiet)
                 .keyboardShortcut("q")
             #endif
         }
@@ -119,8 +123,8 @@ extension MainPanel {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             InTestingTag(network: selectedNetwork)
             Text(inTestingDialCaption)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)

@@ -131,6 +131,18 @@ New views go in `apps/macos/Packages/AstarUI` and must build for the iPhone
 (`just ios-build`, part of `just ci-full`). Mac-only code inside a shared view
 stays behind `#if os(macOS)` and says why.
 
+Views there use astar's own look: controls from AstarUI's `Controls/`, colours
+from `AstarColor`, type from `Font.astar` and icons from `AstarIcon`. Stock
+controls stay only where they work hardware just a Mac has: a serial interface
+or a vocoder stick. (The iPhone lists Settings → Hardware too, but with no stick
+it shows none of them.) `ci/guard-ui-look.sh` names those files, and catches
+stock controls anywhere else, loose icon names and system font styles. It misses
+most colours, so check those by eye.
+When a change is meant to move pictures, list them in a file and pass it to
+`just app-shots-check <file>` or `just phone-shots-check <file>`; its format is
+at the top of `apps/macos/Tools/compare-shots.py`. `just look-page` puts before
+and after side by side on one page.
+
 After changing any `extern "C"` fn / `#[repr(C)]` type, run `just cbindgen`; the
 committed `astar.h` / `astarserial.h` must not drift.
 

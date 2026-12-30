@@ -75,36 +75,55 @@ impl Talker {
             .expect("send");
     }
 
-    /// Talk as `callsign` for `secs` seconds of a 1 kHz tone, encoded by the
-    /// software vocoder and paced to real time against the clock.
-    pub fn talk(&self, stream_id: u16, callsign: &str, secs: u16) {
-        let (mut vocoder, backend) = open_ambe(Some(AmbeBackend::Software), &VocoderTrust::none())
-            .expect("the software vocoder");
-        assert_eq!(backend, AmbeBackend::Software);
-        self.send(&DsvtPacket::Header {
-            stream_id,
-            header: RfHeader {
-                flags: [0x00, 0x00, 0x00],
-                rpt2: *b"XRF757 G",
-                rpt1: *b"XRF757 A",
-                ur: *b"CQCQCQ  ",
-                my: field8(callsign),
-                suffix: *b"    ",
-            },
-        });
-        let frames = secs * 50;
+    /// Send one over, paced to real time against the clock.
+    pub fn talk(&self, over: &Over) {
+        self.send(&over.header);
         let began = Instant::now();
-        let mut n = 0u32;
-        for k in 0..frames {
-            self.send(&DsvtPacket::Voice {
-                stream_id,
-                seq: u8::try_from(k % SUPERFRAME).expect("a superframe index"),
-                end: k + 1 == frames,
-                ambe: vocoder.encode(&tone_frame(&mut n)),
-                slow_data: [0x00, 0x00, 0x00],
-            });
-            let due = began + Duration::from_millis(20 * (u64::from(k) + 1));
+        for (k, voice) in (1u32..).zip(&over.voice) {
+            self.send(voice);
+            let due = began + Duration::from_millis(20) * k;
             thread::sleep(due.saturating_duration_since(Instant::now()));
         }
     }
+}
+
+/// One over, ready to send.
+pub struct Over {
+    header: DsvtPacket,
+    voice: Vec<DsvtPacket>,
+}
+
+/// `secs` seconds of a 1 kHz tone from `callsign`, encoded by the software
+/// vocoder.
+///
+/// Make it before it is due. The client gives a stream up after 400 ms
+/// without a frame, so a talker that is still encoding as it sends has its
+/// over cut up whenever a busy machine holds the vocoder back.
+pub fn over(stream_id: u16, callsign: &str, secs: u16) -> Over {
+    let (mut vocoder, backend) = open_ambe(Some(AmbeBackend::Software), &VocoderTrust::none())
+        .expect("the software vocoder");
+    assert_eq!(backend, AmbeBackend::Software);
+    let header = DsvtPacket::Header {
+        stream_id,
+        header: RfHeader {
+            flags: [0x00, 0x00, 0x00],
+            rpt2: *b"XRF757 G",
+            rpt1: *b"XRF757 A",
+            ur: *b"CQCQCQ  ",
+            my: field8(callsign),
+            suffix: *b"    ",
+        },
+    };
+    let frames = secs * 50;
+    let mut n = 0u32;
+    let voice = (0..frames)
+        .map(|k| DsvtPacket::Voice {
+            stream_id,
+            seq: u8::try_from(k % SUPERFRAME).expect("a superframe index"),
+            end: k + 1 == frames,
+            ambe: vocoder.encode(&tone_frame(&mut n)),
+            slow_data: [0x00, 0x00, 0x00],
+        })
+        .collect();
+    Over { header, voice }
 }

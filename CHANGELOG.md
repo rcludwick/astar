@@ -13,6 +13,47 @@ pre-release to the patch number, which sorts wrongly: `0.1.10beta` is newer
 than `0.1.9beta` and a string comparison says the opposite. Shipped versions
 are left as they were spelled.
 
+## 0.1.37-beta — 2026-12-29
+
+The Mac app gets a new look, you can drag the 3D spectrum to see it from another
+angle, and a gear in the main window opens Settings.
+
+### Added
+
+- **Drag the 3D spectrum to look at it from another angle.** Drag left or right to
+  turn it, up to 45 degrees each way. Drag down to look from higher up, until you are
+  straight above and it reads like a waterfall. Double-click the graph, or click the
+  small arrow in its corner, to go back to the usual angle. astar remembers where you
+  left it, and the mic analyzer's 3D graph turns with it. This needs a graphics chip
+  astar can draw with. See
+  [Looking from another angle](https://rcludwick.github.io/astar/macos/spectrum/#looking-from-another-angle).
+- **A gear opens Settings.** There is one at the top right of the main window, and
+  one at the bottom left in place of the sliders button. ⌘, still works too.
+
+### Changed
+
+- **The 3D graph fills its space.** The frequency scale sits right under the floor,
+  close to the bottom of the graph, and the drawing is taller. The mic analyzer's 3D
+  graph has the same change.
+- **Most switches, sliders, buttons, text fields and pickers have a new look.** Most
+  pickers now open their list in the page, right under the row, instead of in a
+  pop-up menu.
+- **Status words are easier to read in light mode.** Green, orange and red text is
+  darker. Dots, meters and fills keep their colors.
+- **The mic analyzer marks a microphone whose name is shared.** astar can't tell two
+  microphones with the same name apart, so it can't open either by name. The analyzer
+  now shows a red outline and a triangle, and VoiceOver says so.
+
+### Fixed
+
+- **Advanced opens again** in Settings → AllStarLink, where you choose the sign-in
+  method.
+- **The mic analyzer keeps the microphone you opened it with** while astar is still
+  looking for devices.
+- **A received SSTV picture keeps its packets on a very busy Mac.** If decoding a
+  picture took about a minute longer than usual, the picture was saved without the
+  network packets it came from.
+
 ## 0.1.36-beta — 2026-12-27
 
 The call spectrum gets a 3D view, and so does the mic analyzer. The microphone is

@@ -3,6 +3,7 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -17,10 +18,7 @@ import XCTest
 final class CallSessionYSFDialTests: XCTestCase {
 
     private func scratchDefaults() -> UserDefaults {
-        let suite = "astar.tests.ysfdial.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        ScratchSuite("ysfdial").defaults
     }
 
     /// Shapes from the published feed: a reflector on the common port, one on

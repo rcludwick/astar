@@ -42,8 +42,8 @@ struct WizardSoundStep: View {
                 }
             }
             .background(
-                Color.secondary.opacity(0.06),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                AstarColor.card,
+                in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous))
 
             if model.micAccess == .granted {
                 // A new microphone starts with "works" unproven again.
@@ -125,7 +125,7 @@ struct WizardSoundStep: View {
                         Link("Where to get one", destination: AboutLinks.uci150ProductURL)
                     }
                 }
-                .font(.callout)
+                .font(.astar(.callout))
                 .help(AboutLinks.uci150ProductURL.absoluteString)
                 if model.soundKind == .uci150 && model.uci150Detected {
                     uci150Details
@@ -140,8 +140,8 @@ struct WizardSoundStep: View {
             "macOS calls its sound card “\(SoundStep.uci150AudioName)”, and so do some "
                 + "radios. Talk into the radio’s microphone and check the level bar moves."
         )
-        .font(.caption)
-        .foregroundStyle(.secondary)
+        .font(.astar(.caption))
+        .foregroundStyle(AstarTone.secondary)
         .fixedSize(horizontal: false, vertical: true)
         WizardDevicePickers(
             input: Binding(
@@ -151,14 +151,14 @@ struct WizardSoundStep: View {
         if model.uci150Confirmed {
             Label(
                 "Confirmed. Continue saves it and turns on its push-to-talk.",
-                systemImage: "checkmark.circle.fill"
+                icon: .success
             )
-            .font(.caption)
-            .foregroundStyle(.wizardGood)
+            .font(.astar(.caption))
+            .foregroundStyle(AstarColor.goodText)
             .fixedSize(horizontal: false, vertical: true)
         } else {
             Button("This is my UCI150") { model.confirmUCI150() }
-                .controlSize(.small)
+                .astarButton(size: .small)
                 .help(
                     "The USB check can’t tell a UCI150 from a radio programming cable. "
                         + "astar uses it only once you confirm.")
@@ -184,14 +184,14 @@ struct WizardSoundStep: View {
                     Button {
                         model.playTestTone()
                     } label: {
-                        Label("Play a sound", systemImage: "speaker.wave.2")
+                        Label("Play a sound", icon: .speakerOn)
                     }
-                    .controlSize(.small)
+                    .astarButton(size: .small)
                     .help("A short, quiet tone on the speakers you chose")
                     if model.toneFailed {
                         Text("Couldn’t play on those speakers. Check they are plugged in.")
-                            .font(.caption)
-                            .foregroundStyle(.wizardWarn)
+                            .font(.astar(.caption))
+                            .foregroundStyle(AstarColor.warnText)
                     }
                 }
             }
@@ -200,16 +200,16 @@ struct WizardSoundStep: View {
                 "No test sound for this speaker: it looks like a radio interface, "
                     + "so its output goes to your radio, which could send it on the air."
             )
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.astar(.caption))
+            .foregroundStyle(AstarTone.secondary)
             .fixedSize(horizontal: false, vertical: true)
         } else if model.soundKind == .uci150 {
             Text(
                 "No test sound for the UCI150: its speaker output goes to your radio, "
                     + "which could send it on the air."
             )
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.astar(.caption))
+            .foregroundStyle(AstarTone.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -229,26 +229,27 @@ private struct WizardMicrophoneAccessNote: View {
                 Text(text)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
-                Image(systemName: model.micAccess == .refused ? "mic.slash" : "mic")
-                    .foregroundStyle(model.micAccess == .refused ? .orange : .accentColor)
+                AstarIconView(model.micAccess == .refused ? .microphoneOff : .microphone)
+                    .foregroundStyle(
+                        model.micAccess == .refused ? AstarColor.warn : AstarColor.accent)
             }
-            .font(.callout)
+            .font(.astar(.callout))
             if model.micAccess == .refused {
                 Button("Open System Settings") {
                     openURL(MicrophoneAccess.privacyURL)
                 }
-                .controlSize(.small)
+                .astarButton(size: .small)
             } else {
                 Button("Allow the Microphone") { model.askForMicrophone() }
-                    .controlSize(.small)
+                    .astarButton(size: .small)
                     .help("macOS asks you once")
             }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            (model.micAccess == .refused ? Color.orange : Color.accentColor).opacity(0.08),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            (model.micAccess == .refused ? AstarColor.warn : AstarColor.accent).opacity(0.08),
+            in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous))
     }
 
     private var text: String {
@@ -294,48 +295,46 @@ struct WizardChoiceRow<Extra: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             Button(action: select) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
-                        .foregroundStyle(isSelected ? Color.accentColor : .secondary)
-                        .font(.body)
+                    AstarIconView(isSelected ? .radioSelected : .circle)
+                        .foregroundStyle(isSelected ? AstarColor.accent : AstarColor.secondary)
+                        .font(.astar(.body))
                         .frame(width: 16)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(title).font(.body.weight(.medium))
+                            Text(title).font(.astar(.body, .medium))
                             Spacer(minLength: 4)
                             if let badge { badgeView(badge) }
                         }
                         Text(detail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.astar(.caption))
+                            .foregroundStyle(AstarTone.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .astarRowButton()
             .disabled(!isEnabled)
-            .opacity(isEnabled ? 1 : 0.55)
             .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             extra()
                 .padding(.leading, 26)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 9)
+        .padding(.vertical, AstarRowEdge.card)
     }
 
     @ViewBuilder
     private func badgeView(_ badge: WizardChoiceBadge) -> some View {
         switch badge {
         case .pluggedIn:
-            Label("Plugged in", systemImage: "checkmark.circle.fill")
+            Label("Plugged in", icon: .success)
                 .labelStyle(.titleAndIcon)
-                .font(.caption)
-                .foregroundStyle(.wizardGood)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarColor.goodText)
         case .notFound:
             Text("Not found")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
         }
     }
 }
@@ -348,6 +347,8 @@ private struct WizardDevicePickers: View {
     let inputs: [String]
     let outputs: [String]
     @Environment(AudioDeviceMonitor.self) private var deviceMonitor
+    @Environment(\.dynamicTypeSize) private var textSize
+    @ScaledMetric(relativeTo: .caption) private var labelWidth: CGFloat = 70
 
     var body: some View {
         if deviceMonitor.choosesDevices {
@@ -355,7 +356,6 @@ private struct WizardDevicePickers: View {
                 row("Microphone", selection: $input, names: inputs)
                 row("Speaker", selection: $output, names: outputs)
             }
-            .controlSize(.small)
         } else {
             PhoneDevicesCaption()
         }
@@ -364,21 +364,20 @@ private struct WizardDevicePickers: View {
     private func row(_ label: String, selection: Binding<String>, names: [String])
         -> some View
     {
-        HStack(spacing: 8) {
+        LabelledRow {
             Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(width: 70, alignment: .leading)
-            Picker(label, selection: selection) {
-                if selection.wrappedValue.isEmpty { Text("Choose…").tag("") }
-                ForEach(names, id: \.self) { Text($0).tag($0) }
-                // A saved name that is not plugged in still shows.
-                if !selection.wrappedValue.isEmpty && !names.contains(selection.wrappedValue) {
-                    Text("\(selection.wrappedValue) (not connected)")
-                        .tag(selection.wrappedValue)
-                }
-            }
-            .labelsHidden()
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
+                .frame(width: textSize.isAccessibilitySize ? nil : labelWidth, alignment: .leading)
+        } control: {
+            // With nothing chosen yet it says "Choose…".
+            AstarPickerRow(
+                label, selection: selection,
+                options: AstarOption.namedDevices(
+                    names, chosen: selection.wrappedValue, listed: deviceMonitor.hasListed)
+            )
+            // Smaller, for a device's name to fit on one line.
+            .font(.astar(.subheadline))
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -400,22 +399,22 @@ private struct WizardLevelBar: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Text("Say something")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.callout))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize()
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(.quaternary)
+                        Capsule().fill(AstarColor.track)
                         Capsule()
-                            .fill(Color.green.opacity(0.85))
+                            .fill(AstarColor.good.opacity(0.85))
                             .frame(width: fraction(level) * geo.size.width)
                     }
                 }
                 .frame(height: 7)
             }
             Text(works ? "Microphone works" : "The bar moves when you speak.")
-                .font(.caption)
-                .foregroundStyle(works ? Color.wizardGood : Color.secondary)
+                .font(.astar(.caption))
+                .foregroundStyle(works ? AstarColor.goodText : AstarColor.secondary)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Microphone level")

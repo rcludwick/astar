@@ -30,6 +30,9 @@ public final class AudioDeviceMonitor {
     private(set) var inputs: [String] = []
     /// Playback (output/speaker) device names.
     private(set) var outputs: [String] = []
+    /// Whether the first enumeration has landed. Empty lists alone cannot say:
+    /// a Mac mini with no microphone has no inputs for good.
+    private(set) var hasListed = false
     /// Whether the SELECTED capture device can be opened right now.
     /// `nil` until the first probe, and while a call is up.
     private(set) var inputReadiness: DeviceReadiness?
@@ -159,6 +162,7 @@ public final class AudioDeviceMonitor {
             let (ins, outs) = self.source.devices()
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                if !self.hasListed { self.hasListed = true }
                 if self.inputs != ins { self.inputs = ins }
                 if self.outputs != outs {
                     self.outputs = outs
@@ -283,10 +287,9 @@ protocol AudioDeviceSource: Sendable {
                 mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
         }
 
-        /// The first device matching `want` with streams in this direction —
-        /// "first" because that is what the engine's own name lookup does, so
-        /// an ambiguous name resolves here exactly as it will at dial time
-        /// (astar-9d41).
+        /// The first device named `want` with streams in this direction. Which
+        /// one does not matter when two share the name: the engine then opens
+        /// neither (astar-9d41), and the views mark the name themselves.
         private static func device(named want: String?, input: Bool) -> AudioDeviceID? {
             guard let want else { return defaultDevice(input: input) }
             var a = addr(kAudioHardwarePropertyDevices)

@@ -52,6 +52,30 @@ enum Spectrum3DFloorPref {
     static func spoken(_ floor: Double) -> String { "\(Int(floor)) decibels" }
 }
 
+/// The angle the 3D spectrum was last turned to, in degrees, for both panes.
+/// Stored like `Spectrum3DFloorPref`. Nothing is stored for a graph that was
+/// never turned, or was reset: it is drawn at the standard angle.
+enum SpectrumCameraPref {
+    static let elevationKey = "ui.spectrum3DElevation"
+    static let turnKey = "ui.spectrum3DTurn"
+
+    /// What is stored as an angle that can be drawn. An imported file can hold
+    /// any number.
+    static func camera(elevation: Double?, turn: Double?) -> RidgeCamera {
+        RidgeCamera(
+            nearestElevation: elevation ?? RidgeCamera.standard.elevation,
+            turn: turn ?? RidgeCamera.standard.turn)
+    }
+
+    /// `value` as the preferences read it, or nothing where the key holds
+    /// `text` that is not a number: they read that as 0. Swift takes "nan" and
+    /// "inf" for numbers, and they don't.
+    static func number(_ value: Double?, storedAs text: String?) -> Double? {
+        if let text, Double(text)?.isFinite != true { return nil }
+        return value
+    }
+}
+
 /// The app-global "3D colors" preference: what the colours of the 3D
 /// spectrum tell you. Stored by name, like `Spectrum3DFloorPref`; a name
 /// astar doesn't know reads as `signal`, the default.

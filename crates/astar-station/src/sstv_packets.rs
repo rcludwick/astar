@@ -285,10 +285,10 @@ impl Ring {
     /// nothing in the ring that ended or have been quiet past
     /// [`CALL_IDLE`].
     fn evict(&mut self, now: Instant) {
-        // A pin whose picture never said it ended stops holding anything
-        // once its cap is well past.
-        self.pins
-            .retain(|p| p.job.is_some() || p.cap + HISTORY > now);
+        // A pin is never dropped for its age: every picture that starts also
+        // ends (the sink sees to that even when the decoder panics), only on
+        // a starved machine the decode can end minutes late. Until then what
+        // it holds is bounded by the ring's caps.
         let held_from = self.pins.iter().map(|p| p.from).min();
         let old = now.checked_sub(HISTORY);
         self.trim(|front| {
@@ -813,6 +813,32 @@ mod tests {
         drop(k);
         drop(tx);
         assert_eq!(done.iter().filter(|kept| *kept).count(), 20);
+    }
+
+    /// On a starved machine the live decode can end minutes after the
+    /// picture's audio did. Its packets are still there when it does.
+    #[test]
+    fn a_picture_still_being_decoded_keeps_its_packets_however_long_it_takes() {
+        let mut ring = Ring::default();
+        let (t, rx) = packet_tap_channel(8, 8);
+        let slot = PacketSlot::default();
+        slot.set(Some(t));
+        let mut call = tap(&slot);
+        let t0 = Instant::now();
+        call.capture_at(t0, addr(4570), b"a");
+        for ev in rx.try_iter() {
+            ring.take(ev);
+        }
+        let cap = t0 + Duration::from_secs(64);
+        ring.pins.push(Pin {
+            seq: 1,
+            from: t0,
+            cap,
+            job: None,
+        });
+        ring.evict(cap + Duration::from_secs(10 * 60));
+        assert_eq!(ring.pins.len(), 1, "still held for");
+        assert_eq!(ring.packets.len(), 1, "and its packet with it");
     }
 
     /// A call whose `End` never came (the channel was full) is let go once

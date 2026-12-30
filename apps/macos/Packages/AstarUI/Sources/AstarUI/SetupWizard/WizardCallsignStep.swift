@@ -19,9 +19,8 @@ struct WizardCallsignStep: View {
                     "The callsign on your amateur radio licence. M17, D-Star, System "
                     + "Fusion and NXDN send it on the air, and it is your AllStarLink login.")
 
-            TextField("Callsign", text: $model.callsignDraft)
-                .textFieldStyle(.roundedBorder)
-                .font(.title3.monospaced())
+            AstarTextField("Callsign", text: $model.callsignDraft)
+                .font(.astar(.title3, face: .mono))
                 .autocorrectionDisabled()
                 .focused($fieldFocused)
                 // Callsigns go out upper case; correcting as you type
@@ -38,10 +37,10 @@ struct WizardCallsignStep: View {
                         + "If you skip this, each network that needs a callsign says so on "
                         + "its own page.")
             } icon: {
-                Image(systemName: "info.circle")
+                AstarIconView(.info)
             }
-            .font(.callout)
-            .foregroundStyle(.secondary)
+            .font(.astar(.callout))
+            .foregroundStyle(AstarTone.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
         .onAppear { fieldFocused = true }

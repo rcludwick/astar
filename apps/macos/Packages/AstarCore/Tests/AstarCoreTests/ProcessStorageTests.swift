@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -15,12 +16,11 @@ final class ProcessStorageTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "astar.tests.processstorage.\(UUID().uuidString)"
+        suiteName = ScratchSuite("processstorage").name
     }
 
     override func tearDown() {
         ProcessStorage.reset()
-        UserDefaults().removePersistentDomain(forName: suiteName)
         super.tearDown()
     }
 
@@ -33,6 +33,7 @@ final class ProcessStorageTests: XCTestCase {
 
     @MainActor
     func testIsolateRedirectsDefaultStores() {
+        // suite-guard-ok: suiteName is a ScratchSuite name, a temporary path
         let suite = ProcessStorage.isolate(suiteName: suiteName)
         XCTAssertEqual(ProcessStorage.defaultsSuiteName, suiteName)
         XCTAssertTrue(ProcessStorage.defaults === suite)
@@ -45,6 +46,7 @@ final class ProcessStorageTests: XCTestCase {
     }
 
     func testIsolateKeepsKeychainItemsInMemory() throws {
+        // suite-guard-ok: suiteName is a ScratchSuite name, a temporary path
         ProcessStorage.isolate(suiteName: suiteName)
         XCTAssertTrue(ProcessStorage.keychainIsInMemory)
 

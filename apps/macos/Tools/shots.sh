@@ -78,13 +78,9 @@ codesign --force --sign - --entitlements astar.entitlements "$APP" >/dev/null 2>
   { echo "!! signing the picture copy failed" >&2; exit 1; }
 BIN="$APP/Contents/MacOS/astar"
 
-# Each picture's preferences suite is deleted as it finishes; the preferences
-# daemon can leave the emptied file behind, so sweep those too.
-# The daemon writes asynchronously, so a sweep at exit can miss a file it
-# writes a moment later; sweep before starting too, to catch the last run's.
-sweep() { rm -f "$HOME"/Library/Preferences/astar.shots.*.plist; }
-sweep
-trap sweep EXIT
+# Each picture's preferences suite is named by a path in the temporary folder
+# (see ShotEnvironment), so nothing lands in ~/Library/Preferences and there
+# is nothing to sweep there.
 
 echo ">> render-mode self-test"
 if ! "$BIN" --render-shots-selftest 2>/dev/null; then

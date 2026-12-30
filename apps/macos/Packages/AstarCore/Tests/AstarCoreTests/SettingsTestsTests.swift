@@ -3,6 +3,7 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -17,10 +18,7 @@ final class SettingsTestsTests: XCTestCase {
     private let secret = "not-a-real-password"
 
     private func scratchDefaults() -> UserDefaults {
-        let suite = "astar.tests.settingstests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        ScratchSuite("settingstests").defaults
     }
 
     private func snapshot(_ status: IaxStatus) -> CallSnapshot {

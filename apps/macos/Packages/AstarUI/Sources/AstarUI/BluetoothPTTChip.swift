@@ -34,10 +34,10 @@ struct BluetoothPTTChip: View {
             Label {
                 Text(text)
             } icon: {
-                Image(systemName: symbolName)
-                    .foregroundStyle(pressedOffAir ? Color.accentColor : toneColor)
+                AstarIconView(icon)
+                    .foregroundStyle(pressedOffAir ? AstarColor.accent : toneColor)
             }
-            .font(.caption)
+            .font(.astar(.caption))
             .foregroundStyle(toneColor)
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -59,8 +59,8 @@ struct BluetoothPTTChip: View {
     private var pressedOffAir: Bool { bluetooth.rawPressed && !session.ptt }
 
     /// The filled form makes a refused or latched press visible.
-    private var symbolName: String {
-        pressedOffAir ? "button.horizontal.top.press.fill" : "button.horizontal.top.press"
+    private var icon: AstarIcon {
+        pressedOffAir ? .bluetoothButtonFill : .bluetoothButton
     }
 
     private var toneColor: Color {
@@ -68,9 +68,9 @@ struct BluetoothPTTChip: View {
             status: bluetooth.status, transmitBlocked: session.transmitBlocked,
             pressRefused: bluetooth.pressRefused, pressDialed: bluetooth.pressDialed)
         {
-        case .ready: return .green
-        case .secondary: return .secondary
-        case .warning: return .orange
+        case .ready: return AstarColor.goodText
+        case .secondary: return AstarColor.secondary
+        case .warning: return AstarColor.warnText
         }
     }
 

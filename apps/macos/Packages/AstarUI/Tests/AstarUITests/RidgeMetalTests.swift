@@ -125,10 +125,34 @@ final class RidgeRendererTests: XCTestCase {
         func testAnErrorEndsItForTheRestOfTheRun() async throws {
             _ = try program()
             let gpu = await gpu { try RidgeProgram() }
-            gpu.fail(MTLCommandBufferError(.timeout))
+            gpu.fail(MTLCommandBufferError(.timeout), cost: .gpu)
             XCTAssertNil(gpu.program)
+            XCTAssertFalse(gpu.canTurn)
             await gpu.prepare()
             XCTAssertNil(gpu.program, "never tried again")
+        }
+
+        /// However often a turned frame fails, the usual angle keeps its GPU.
+        func testAnErrorOfATurnedFrameEndsTheTurningOnly() async throws {
+            _ = try program()
+            let gpu = await gpu { try RidgeProgram() }
+            XCTAssertTrue(gpu.canTurn)
+            for _ in 1...2 {
+                gpu.fail(MTLCommandBufferError(.timeout), cost: .turning)
+                XCTAssertFalse(gpu.canTurn)
+                XCTAssertNotNil(gpu.program)
+            }
+            await gpu.prepare()
+            XCTAssertFalse(gpu.canTurn, "never tried again")
+            gpu.fail(MTLCommandBufferError(.timeout), cost: .gpu)
+            XCTAssertNil(gpu.program)
+        }
+
+        func testWithoutItsTurnedShaderAGPUCannotTurn() async throws {
+            _ = try program()
+            let gpu = await gpu { try RidgeProgram(turnedSource: "this is not a shader") }
+            XCTAssertNotNil(gpu.program)
+            XCTAssertFalse(gpu.canTurn)
         }
 
         private final class Tries: @unchecked Sendable {
@@ -692,29 +716,11 @@ final class RidgeRendererTests: XCTestCase {
         ) throws {
             let program = try program()
             for scale in [1, 2] {
-                var history = ShotCatalog.history(seconds: seconds, framesPerSecond: rate) {
-                    _ in (bins, false)
-                }
-                var made = Int(history.now * rate)
-                var last: Picture?
-                for poll in 1...10 {
-                    let due = Int((seconds + Double(poll) / 30) * rate) + 5
-                    history.append(
-                        Array(repeating: bins, count: max(0, due - made)), isTransmit: false,
-                        elapsed: 1.0 / 30)
-                    made = max(made, due)
-                    let picture = try Picture(
-                        gpu: RidgeDrawing(
-                            history: history, reduceMotion: false, scale: ridgeScale,
-                            colors: .signal),
-                        size: size, scale: scale, program: program)
-                    if let last {
-                        XCTAssertLessThan(
-                            picture.meanDifference(from: last).max(), limit,
-                            "\(rate)/s, \(seconds) s, \(scale)x, frame \(poll)")
-                    }
-                    last = picture
-                }
+                XCTAssertLessThan(
+                    try RidgeShimmer.most(
+                        of: bins, rate: rate, seconds: seconds, size: size, on: ridgeScale,
+                        camera: .standard, scale: scale, program: program),
+                    limit, "\(rate)/s, \(seconds) s, \(scale)x")
             }
         }
 
@@ -785,9 +791,15 @@ final class RidgeRendererTests: XCTestCase {
         private func driver(
             _ screen: Screen? = nil, _ failed: @escaping @MainActor (Error) -> Void = { _ in }
         ) throws -> RidgeSurfaceDriver {
+            try self.driver(screen, lost: { error, _ in failed(error) })
+        }
+
+        private func driver(
+            _ screen: Screen?, lost: @escaping @MainActor (Error, RidgeLoss) -> Void
+        ) throws -> RidgeSurfaceDriver {
             let driver = try RidgeSurfaceDriver(
                 layer: CAMetalLayer(), program: program(),
-                hooks: (screen ?? Screen()).hooks, failed: failed)
+                hooks: (screen ?? Screen()).hooks, failed: lost)
             driver.redraw = { [weak driver] in driver?.drawIfDue(isVisible: true) }
             return driver
         }
@@ -1127,6 +1139,243 @@ final class RidgeRendererTests: XCTestCase {
             XCTAssertEqual(screen.frames, frames)
         }
 
+        private func turned(_ readings: Int = 0) -> RidgeDrawing {
+            var drawing = speech(readings)
+            drawing.camera = RidgeCamera(elevation: 50, turn: 10)
+            return drawing
+        }
+
+        /// Two turned frames are on their way together, and both fail. The graph
+        /// is at the usual angle again when that is heard. A frame counts by how
+        /// it was drawn, so this is one loss, and it is not the GPU.
+        func testATurnedFrameThatFailsLateDoesNotCostTheGPU() async throws {
+            let screen = Screen()
+            var losses: [RidgeLoss] = []
+            let driver = try driver(screen, lost: { losses.append($1) })
+            driver.fit(Self.small, scale: 1, isVisible: true)
+            driver.show(turned(0), isVisible: true)
+            waitForGPU(driver)
+            await pause(20)
+
+            let gate = try XCTUnwrap(driver.painter.program.device.makeSharedEvent())
+            defer { gate.signaledValue = 1 }
+            screen.gate = gate
+            screen.fault.fail(2, with: MTLCommandBufferError(.timeout))
+            driver.show(turned(1), isVisible: true)
+            driver.show(turned(2), isVisible: true)
+            XCTAssertEqual(driver.painter.framesInFlight, 2)
+            screen.gate = nil
+            gate.signaledValue = 1
+            // This holds the main thread, so the driver hears of neither yet.
+            waitForGPU(driver)
+            driver.show(speech(2), isVisible: true)
+            XCTAssertEqual(screen.frames, 4)
+            XCTAssertEqual(losses, [])
+
+            await wait { !losses.isEmpty }
+            await pause(50)
+            XCTAssertEqual(losses, [.turning])
+            driver.show(turned(2), isVisible: true)
+            XCTAssertEqual(screen.frames, 4, "nothing turned is drawn any more")
+            driver.show(speech(3), isVisible: true)
+            waitForGPU(driver)
+            XCTAssertEqual(screen.frames, 5, "the usual angle is")
+
+            // And a failure there is still the end of it.
+            screen.fault.fail(1, with: MTLCommandBufferError(.timeout))
+            driver.show(speech(4), isVisible: true)
+            await wait { losses.count > 1 }
+            XCTAssertEqual(losses, [.turning, .gpu])
+            driver.show(speech(5), isVisible: true)
+            driver.show(turned(5), isVisible: true)
+            XCTAssertEqual(screen.frames, 6)
+        }
+
+        /// The other way round: a frame at the usual angle fails when the graph
+        /// has been turned since. That is the GPU's failure.
+        func testAUsualFrameThatFailsLateCostsTheGPU() async throws {
+            let screen = Screen()
+            var losses: [RidgeLoss] = []
+            let driver = try driver(screen, lost: { losses.append($1) })
+            driver.fit(Self.small, scale: 1, isVisible: true)
+            screen.fault.fail(1, with: MTLCommandBufferError(.timeout))
+            driver.show(speech(), isVisible: true)
+            waitForGPU(driver)
+            driver.show(turned(), isVisible: true)
+            XCTAssertEqual(screen.frames, 2)
+            XCTAssertEqual(losses, [])
+            await wait { !losses.isEmpty }
+            XCTAssertEqual(losses, [.gpu])
+        }
+
+        /// A long wait holds up push-to-talk. The usual angle's next frame would
+        /// be waited for too, so it is not tried: one long wait is all there is.
+        func testASlowTurnedFrameIsTheOnlyLongWait() async throws {
+            let screen = Screen()
+            screen.time = 100
+            screen.schedulingTakes = 0.5
+            var losses: [RidgeLoss] = []
+            let driver = try driver(screen, lost: { losses.append($1) })
+            driver.fit(Self.small, scale: 1, isVisible: true)
+            driver.show(turned(), isVisible: true)
+            XCTAssertEqual(screen.waits, 1)
+            // The usual angle, both before and after the loss is heard of.
+            driver.show(speech(1), isVisible: true)
+            await wait { !losses.isEmpty }
+            driver.show(speech(2), isVisible: true)
+            await pause(50)
+            XCTAssertEqual(screen.waits, 1)
+            XCTAssertEqual(screen.frames, 1)
+            XCTAssertEqual(losses, [.gpu])
+        }
+
+        /// What a failure costs when no finished frame reports it. None of these
+        /// is about the angle, so each costs the GPU.
+        func testWhatEachFailureCosts() async throws {
+            func loss(
+                _ drawing: RidgeDrawing, width: Double = 200, _ prepare: (Screen) -> Void
+            ) async throws -> [RidgeLoss] {
+                let screen = Screen()
+                screen.time = 100
+                prepare(screen)
+                var losses: [RidgeLoss] = []
+                let driver = try driver(screen, lost: { losses.append($1) })
+                driver.show(drawing, isVisible: true)
+                driver.fit(CGSize(width: width, height: 100), scale: 1, isVisible: true)
+                await wait { !losses.isEmpty }
+                return losses
+            }
+            func noDrawable(_ screen: Screen) {
+                screen.refusals = 1
+                screen.refusalTakes = 0.5
+            }
+            let tooLarge = try await loss(turned(), width: 16385) { _ in }
+            XCTAssertEqual(tooLarge, [.gpu], "too large at every angle")
+            let refused = try await loss(turned(), noDrawable)
+            XCTAssertEqual(refused, [.gpu], "no frame yet to be turned")
+            let slow = try await loss(speech()) { $0.schedulingTakes = 0.5 }
+            XCTAssertEqual(slow, [.gpu])
+            let slowTurned = try await loss(turned()) { $0.schedulingTakes = 0.5 }
+            XCTAssertEqual(slowTurned, [.gpu], "the usual angle may be as slow")
+        }
+
+        /// Asked to turn without the shader for it, the painter says so.
+        func testTurningWithoutItsShaderIsAnError() throws {
+            _ = try program()
+            let program = try RidgeProgram(turnedSource: "this is not a shader")
+            let target = try Picture.target(on: program.device, width: 200, height: 100)
+            let painter = RidgePainter(program: program)
+            XCTAssertThrowsError(try painter.encode(turned(), into: target, scale: 1))
+            XCTAssertNoThrow(try painter.encode(speech(), into: target, scale: 1).commit())
+        }
+
+        /// The GPU may have no room for a turned view's triangles as long as its
+        /// textures have no memory. Then they get some, and the frame is drawn
+        /// again, even if no other change comes.
+        func testRunningOutOfRoomInTheTilesIsTriedAgain() async throws {
+            let program = try program()
+            guard
+                try RidgeTurnedTextures(device: program.device, width: 8, height: 8).isInTiles
+            else { throw XCTSkip("this GPU's textures have memory anyway") }
+            let screen = Screen()
+            screen.fault.error = MTLCommandBufferError(.memoryless)
+            var errors = 0
+            let driver = try driver(screen) { _ in errors += 1 }
+            driver.redraw = { [weak driver] in
+                // Only the first try fails.
+                screen.fault.error = nil
+                driver?.drawIfDue(isVisible: true)
+            }
+            driver.fit(Self.small, scale: 1, isVisible: true)
+            var turned = speech()
+            turned.camera = RidgeCamera(elevation: 50, turn: 10)
+            driver.show(turned, isVisible: true)
+            XCTAssertTrue(driver.painter.drawsInTiles)
+            await wait { screen.frames == 2 }
+            waitForGPU(driver)
+            await pause(20)
+            XCTAssertEqual(screen.frames, 2, "drawn again by itself")
+            XCTAssertEqual(errors, 0)
+            XCTAssertNotNil(driver.painter.turnedTextures)
+            XCTAssertFalse(driver.painter.drawsInTiles)
+
+            // It stays that way when the view was back in between.
+            driver.show(speech(1), isVisible: true)
+            turned = speech(2)
+            turned.camera = RidgeCamera(elevation: 50, turn: 10)
+            driver.show(turned, isVisible: true)
+            waitForGPU(driver)
+            await wait { driver.painter.turnedTextures != nil }
+            XCTAssertNotNil(driver.painter.turnedTextures)
+            XCTAssertFalse(driver.painter.drawsInTiles)
+        }
+
+        /// Two frames may be on their way when the first one fails, and the
+        /// second one, drawn before anyone knew, fails in the same way. That
+        /// is not a second, worse failure: what they showed is drawn again, and
+        /// then it is over.
+        func testTwoFramesThatRunOutOfRoomAreBothDrawnAgain() async throws {
+            let screen = Screen()
+            var errors = 0
+            let driver = try driver(screen) { _ in errors += 1 }
+            driver.fit(Self.small, scale: 1, isVisible: true)
+            driver.show(turned(0), isVisible: true)
+            guard driver.painter.drawsInTiles else {
+                throw XCTSkip("this GPU's textures have memory anyway")
+            }
+            waitForGPU(driver)
+            await pause(20)
+
+            // Neither of the next two ends before both are on their way.
+            let gate = try XCTUnwrap(driver.painter.program.device.makeSharedEvent())
+            defer { gate.signaledValue = 1 }
+            screen.gate = gate
+            screen.fault.fail(2, with: MTLCommandBufferError(.memoryless))
+            driver.show(turned(1), isVisible: true)
+            driver.show(turned(2), isVisible: true)
+            XCTAssertEqual(driver.painter.framesInFlight, 2)
+            XCTAssertEqual(screen.frames, 3)
+            XCTAssertTrue(driver.painter.drawsInTiles)
+            screen.gate = nil
+            gate.signaledValue = 1
+
+            await wait { screen.frames > 3 }
+            await pause(200)
+            waitForGPU(driver)
+            // Once for both, or once for each if the first was drawn again
+            // before the second one's error came.
+            XCTAssertTrue((4...5).contains(screen.frames), "\(screen.frames) frames")
+            XCTAssertEqual(errors, 0)
+            XCTAssertNotNil(driver.painter.turnedTextures)
+            XCTAssertFalse(driver.painter.drawsInTiles)
+            // And it goes on drawing.
+            let frames = screen.frames
+            driver.show(turned(3), isVisible: true)
+            await wait { screen.frames > frames }
+            XCTAssertEqual(screen.frames, frames + 1)
+            XCTAssertEqual(errors, 0)
+        }
+
+        /// With memory, or at the standard angle, which needs no textures, that
+        /// error is one like any other.
+        func testRunningOutOfRoomWithMemoryIsAnError() async throws {
+            for elevation in [20.0, 50] {
+                let screen = Screen()
+                screen.fault.error = MTLCommandBufferError(.memoryless)
+                var errors = 0
+                let driver = try driver(screen) { _ in errors += 1 }
+                driver.redraw = { [weak driver] in driver?.drawIfDue(isVisible: true) }
+                driver.fit(Self.small, scale: 1, isVisible: true)
+                var drawing = speech()
+                drawing.camera = RidgeCamera(elevation: elevation)
+                driver.show(drawing, isVisible: true)
+                await wait { errors > 0 }
+                await pause(20)
+                XCTAssertEqual(errors, 1)
+                XCTAssertLessThanOrEqual(screen.frames, 2)
+            }
+        }
+
         #if os(macOS)
             /// Only the iPhone refuses an app in the background. A Mac that
             /// says this has something wrong with it.
@@ -1246,6 +1495,53 @@ final class RidgeRendererTests: XCTestCase {
             XCTAssertGreaterThan(try host.picture().colorfulPixels, without + 1000)
         }
 
+        /// The surface, the floor, the labels and the marks are all drawn at
+        /// the one angle, and go back to the standard one together when the
+        /// GPU fails, first the turned frame and then the usual one.
+        func testEverythingFollowsTheCameraAndComesBackTogether() async throws {
+            _ = try program()
+            let turned = RidgeCamera(elevation: 40, turn: 30)
+            let screen = Screen()
+            screen.showsAnyWindow = true
+            let gpu = RidgeGPU(hooks: screen.hooks)
+            let fixed = SpectrumFixedHistory(ShotCatalog.micHistory)
+            var seen: [RidgeCamera] = []
+            func graph(_ gpu: RidgeGPU?, _ camera: RidgeCamera?) -> some View {
+                SpectrumRidges(
+                    history: SpectrumHistory(), topHz: 3900, scale: .microphone, colors: .signal
+                ) { projection in
+                    let _ = seen.append(projection.camera)
+                    MicRidgeMarks(
+                        projection: projection, topHz: 3900, peaks: ShotCatalog.micTones,
+                        thresholdDbfs: -60, backgroundDbfs: -80)
+                }
+                .environment(\.spectrumFixedHistory, fixed)
+                .environment(\.ridgeCamera, camera)
+                .environment(\.ridgeGPU, gpu)
+                .environment(\.ridgeRenderer, gpu == nil ? .shapes : nil)
+            }
+            let host = Host(graph(gpu, turned))
+            await wait {
+                host.layOut()
+                return screen.frames > 0
+            }
+            XCTAssertNotNil(host.surface?.driver.painter.turnedTextures, "drawn as a solid body")
+            XCTAssertEqual(seen.last, turned)
+            // The pictures have no Metal layer in them, only the rest.
+            let onGPU = try host.picture()
+            XCTAssertNotEqual(onGPU.changes(from: try Host(graph(gpu, nil)).picture()), "")
+
+            screen.fault.error = MTLCommandBufferError(.timeout)
+            ShotCatalog.appendLoudReading(to: &fixed.history)
+            await wait {
+                host.layOut()
+                return gpu.program == nil && host.surface == nil
+            }
+            XCTAssertEqual(seen.last, .standard)
+            let after = try host.picture()
+            XCTAssertEqual(after.changes(from: try Host(graph(nil, nil)).picture()), "")
+        }
+
         /// Going from light to dark mode during a call leaves an open graph as
         /// it is, with both renderers.
         func testChangingTheAppearanceRedrawsNothing() async throws {
@@ -1317,10 +1613,44 @@ final class RidgeRendererTests: XCTestCase {
         }
     }
 
+    /// Whether a sound that never changes makes a picture that stands still.
+    enum RidgeShimmer {
+        /// The most that the picture of a sound that stays `bins` changes from
+        /// one frame to the next, on average over all its pixels, in ten
+        /// frames in a row.
+        @MainActor
+        static func most(
+            of bins: [Float], rate: Double, seconds: Double, size: CGSize,
+            on ridgeScale: RidgeScale, camera: RidgeCamera, scale: Int, program: RidgeProgram
+        ) throws -> Double {
+            var history = ShotCatalog.history(seconds: seconds, framesPerSecond: rate) {
+                _ in (bins, false)
+            }
+            var made = Int(history.now * rate)
+            var last: Picture?
+            var most = 0.0
+            for poll in 1...10 {
+                let due = Int((seconds + Double(poll) / 30) * rate) + 5
+                history.append(
+                    Array(repeating: bins, count: max(0, due - made)), isTransmit: false,
+                    elapsed: 1.0 / 30)
+                made = max(made, due)
+                let picture = try Picture(
+                    gpu: RidgeDrawing(
+                        history: history, reduceMotion: false, scale: ridgeScale,
+                        colors: .signal, camera: camera),
+                    size: size, scale: scale, program: program)
+                if let last { most = max(most, picture.meanDifference(from: last).max()) }
+                last = picture
+            }
+            return most
+        }
+    }
+
     /// Stands in for the screen: hands a driver its drawables, and says when
     /// they are shown.
     @MainActor
-    private final class Screen {
+    final class Screen {
         /// Frames given to the GPU, and drawables asked for.
         private(set) var frames = 0
         private(set) var asked = 0
@@ -1366,7 +1696,7 @@ final class RidgeRendererTests: XCTestCase {
                     (drawable as? Drawable)?.whenShown(done)
                     return true
                 },
-                errorOf: { [fault] in $0.error ?? fault.error })
+                errorOf: { [fault] in $0.error ?? fault.next() })
         }
 
         private func next(_ layer: CAMetalLayer) -> CAMetalDrawable? {
@@ -1391,9 +1721,23 @@ final class RidgeRendererTests: XCTestCase {
         final class Fault: @unchecked Sendable {
             private let lock = NSLock()
             private var current: Error?
+            private var left = Int.max
             var error: Error? {
                 get { lock.withLock { current } }
-                set { lock.withLock { current = newValue } }
+                set { lock.withLock { (current, left) = (newValue, Int.max) } }
+            }
+
+            /// Only the next `count` finished frames report `error`.
+            func fail(_ count: Int, with error: Error) {
+                lock.withLock { (current, left) = (error, count) }
+            }
+
+            func next() -> Error? {
+                lock.withLock {
+                    guard left > 0 else { return nil }
+                    left -= 1
+                    return current
+                }
             }
         }
 
@@ -1432,20 +1776,57 @@ final class RidgeRendererTests: XCTestCase {
 
     /// A view hosted in a window that is never put on screen.
     @MainActor
-    private final class Host {
-        private static let frame = CGRect(x: 0, y: 0, width: 440, height: 200)
+    final class Host {
+        nonisolated private static let frame = CGRect(x: 0, y: 0, width: 440, height: 200)
         #if os(macOS)
-            private let view: NSView
-            private let window: NSWindow
+            let view: NSView
+            let window: NSWindow
 
-            init(_ content: some View) {
+            /// AppKit drops the mouse events of a window that was never shown.
+            /// With `takesMouse` this one is marked as shown, which is all
+            /// that `_setVisible:` does: it is still nowhere on the screen
+            /// (`isOnScreen`).
+            init(_ content: some View, size: CGSize = Host.frame.size, takesMouse: Bool = false) {
+                let frame = CGRect(origin: .zero, size: size)
                 view = NSHostingView(rootView: content)
-                view.frame = Self.frame
+                view.frame = frame
                 window = NSWindow(
-                    contentRect: Self.frame, styleMask: [.borderless], backing: .buffered,
-                    defer: true)
+                    contentRect: frame, styleMask: [.borderless], backing: .buffered,
+                    defer: !takesMouse)
                 window.isReleasedWhenClosed = false
                 window.contentView = view
+                if takesMouse {
+                    let mark = Self.markAsShown
+                    guard window.responds(to: mark) else {
+                        XCTFail("call checkItTakesTheMouse() in setUp")
+                        return
+                    }
+                    typealias Mark = @convention(c) (NSWindow, Selector, Bool) -> Void
+                    unsafeBitCast(window.method(for: mark), to: Mark.self)(window, mark, true)
+                    XCTAssertTrue(window.isVisible)
+                    XCTAssertFalse(isOnScreen)
+                }
+            }
+
+            private static let markAsShown = NSSelectorFromString("_setVisible:")
+
+            /// `_setVisible:` is AppKit's own, and may go. Thrown from `setUp`,
+            /// this fails a test before it starts.
+            static func checkItTakesTheMouse() throws {
+                struct NoWayToMarkAWindowAsShown: Error {}
+                guard NSWindow.instancesRespond(to: markAsShown) else {
+                    throw NoWayToMarkAWindowAsShown()
+                }
+            }
+
+            /// Whether the window server shows the window.
+            var isOnScreen: Bool {
+                let shown =
+                    CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
+                    as? [[String: Any]] ?? []
+                return shown.contains {
+                    $0[kCGWindowNumber as String] as? Int == window.windowNumber
+                }
             }
 
             func layOut() { view.layoutSubtreeIfNeeded() }
@@ -1525,16 +1906,18 @@ final class RidgeRendererTests: XCTestCase {
             try self.init(of: XCTUnwrap(renderer.cgImage), over: SIMD3(0, 0, 0))
         }
 
-        /// Drawn by the GPU over the panel's colour.
+        /// Drawn by the GPU over the panel's colour. `turned` is as in
+        /// `RidgePainter.encode`.
         @MainActor
         init(
-            gpu drawing: RidgeDrawing, size: CGSize, scale: Int, program: RidgeProgram
+            gpu drawing: RidgeDrawing, size: CGSize, scale: Int, program: RidgeProgram,
+            turned: Bool? = nil
         ) throws {
             let target = try Self.target(
                 on: program.device, width: Int(size.width) * scale,
                 height: Int(size.height) * scale)
             let commands = try RidgePainter(program: program).encode(
-                drawing, into: target, scale: CGFloat(scale))
+                drawing, into: target, scale: CGFloat(scale), turned: turned)
             commands.commit()
             commands.waitUntilCompleted()
             XCTAssertNil(commands.error)
@@ -1542,6 +1925,11 @@ final class RidgeRendererTests: XCTestCase {
         }
 
         init(of texture: MTLTexture, over panel: SIMD3<Float>) throws {
+            try self.init(of: Self.image(of: texture), over: panel)
+        }
+
+        /// What was drawn into `texture`, still see-through where nothing was.
+        static func image(of texture: MTLTexture) throws -> CGImage {
             let (width, height) = (texture.width, texture.height)
             var bytes = [UInt8](repeating: 0, count: width * height * 4)
             texture.getBytes(
@@ -1551,8 +1939,7 @@ final class RidgeRendererTests: XCTestCase {
             let layout =
                 CGImageAlphaInfo.premultipliedFirst.rawValue
                 | CGBitmapInfo.byteOrder32Little.rawValue
-            try self.init(
-                of: Self.image(bytes, width: width, height: height, layout: layout), over: panel)
+            return try image(bytes, width: width, height: height, layout: layout)
         }
 
         init(of image: CGImage, over panel: SIMD3<Float>) throws {

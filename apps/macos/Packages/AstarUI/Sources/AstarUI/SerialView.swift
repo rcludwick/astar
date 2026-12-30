@@ -64,8 +64,8 @@
         // MARK: - Header / profile picker / enable / status
 
         private var header: some View {
-            Label("Radio Hardware", systemImage: "cable.connector")
-                .font(.headline)
+            Label("Radio Hardware", icon: .cable)
+                .font(.astar(.headline))
                 .labelStyle(.titleAndIcon)
         }
 
@@ -93,10 +93,10 @@
         private var headsetNote: some View {
             Label(
                 "Push-to-talk is the on-screen TX button, the Spacebar, or VOX (enable VOX in Audio).",
-                systemImage: "mic.circle"
+                icon: .microphoneCircle
             )
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.astar(.caption))
+            .foregroundStyle(AstarTone.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
 
@@ -123,24 +123,24 @@
                 // and it comes back by itself.
                 Label(
                     "Serial device lost — reconnecting automatically…",
-                    systemImage: "arrow.trianglehead.2.clockwise.rotate.90"
+                    icon: .reconnect
                 )
-                .font(.caption)
-                .foregroundStyle(.orange)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarColor.warnText)
             } else if let err = serial.lastError {
-                Label(err, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                Label(err, icon: .warningFill)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarColor.warnText)
             } else if serial.isActive {
                 Label(
-                    "UCI150 connected — handset PTT is live", systemImage: "checkmark.circle.fill"
+                    "UCI150 connected — handset PTT is live", icon: .success
                 )
-                .font(.caption)
-                .foregroundStyle(.green)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarColor.goodText)
             } else if serial.settings.enabled {
-                Label("Enabled — no serial device found", systemImage: "questionmark.circle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Label("Enabled — no serial device found", icon: .question)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
             }
         }
 
@@ -169,18 +169,18 @@
                         )
                     )
                     .textFieldStyle(.roundedBorder)
-                    .font(.callout.monospaced())
+                    .font(.astar(.callout, face: .mono))
                     .onSubmit(push)
                 } else if let detectedPort {
                     Text("Found: \(detectedPort)")
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption2, face: .mono))
+                        .foregroundStyle(AstarTone.secondary)
                 } else {
                     Text(
                         "No /dev/cu.wchusbserial* port found. Plug in the UCI150 and confirm the CH34x driver is approved."
                     )
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.tertiary)
                 }
             }
         }
@@ -196,7 +196,7 @@
                 }
                 .padding(.top, 8)
             }
-            .font(.callout)
+            .font(.astar(.callout))
         }
 
         private var lineGroup: some View {
@@ -221,7 +221,7 @@
 
                 Stepper(value: $config.debounceMs, in: 0...500, step: 5) {
                     Text("Debounce: \(config.debounceMs) ms")
-                        .font(.caption.monospacedDigit())
+                        .font(.astar(.caption, face: .digits))
                 }
                 .onChange(of: config.debounceMs) { _ in push() }
             }
@@ -235,18 +235,18 @@
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("RX squelch floor")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption))
+                        .foregroundStyle(AstarTone.secondary)
                     Slider(value: $config.rxFloorDb, in: -90...0) { editing in
                         if !editing { push() }
                     }
                     Text("\(Int(config.rxFloorDb)) dB")
-                        .font(.caption.monospacedDigit())
+                        .font(.astar(.caption, face: .digits))
                         .frame(width: 50, alignment: .trailing)
                 }
                 Stepper(value: $config.rxHangMs, in: 0...2000, step: 50) {
                     Text("RX hang: \(config.rxHangMs) ms")
-                        .font(.caption.monospacedDigit())
+                        .font(.astar(.caption, face: .digits))
                 }
                 .onChange(of: config.rxHangMs) { _ in push() }
             }
@@ -255,7 +255,7 @@
         private func polarityToggle(_ title: String, _ value: Binding<Bool>) -> some View {
             Toggle(title, isOn: value)
                 .toggleStyle(.checkbox)
-                .font(.caption)
+                .font(.astar(.caption))
                 .onChange(of: value.wrappedValue) { _ in push() }
         }
 
@@ -270,7 +270,7 @@
         private var onboarding: some View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("First time? To use the AllScan UCI150:")
-                    .font(.caption.weight(.medium))
+                    .font(.astar(.caption, .medium))
                 onboardStep("1.", "On the UCI150, set the PTT DEST switch to CTS.")
                 onboardStep("2.", "Plug in the UCI150, then turn on the toggle above.")
                 onboardStep(
@@ -282,12 +282,12 @@
         private func onboardStep(_ num: String, _ text: String) -> some View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(num)
-                    .font(.caption2.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption2, .semibold, face: .digits))
+                    .foregroundStyle(AstarTone.secondary)
                     .frame(width: 14, alignment: .trailing)
                 Text(text)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

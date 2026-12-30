@@ -53,13 +53,13 @@ If you start a call while the wizard is open, it closes to the dial card, where 
 
 ### Running the wizard again
 
-Open **Settings** (the gear in the lower-left corner of the popover) and press **Set up astar…** at the top. The wizard starts from its first step, and each page shows what you already saved. The button is off while a call or a dial is up, so hang up first. Running it again changes only the pages you press **Continue** on. Quitting part-way keeps everything you already saved, but the wizard does not resume: it opens by itself only once, so run it again from Settings, and it starts at the first step.
+Open **Settings** (the gear button at the top right of the window) and press **Set up astar…** at the top. The wizard starts from its first step, and each page shows what you already saved. The button is off while a call or a dial is up, so hang up first. Running it again changes only the pages you press **Continue** on. Quitting part-way keeps everything you already saved, but the wizard does not resume: it opens by itself only once, so run it again from Settings, and it starts at the first step.
 
 The rest of this page explains each setting the wizard sets, and the ones it leaves alone.
 
 ## 2. Enter your AllStarLink account
 
-The wizard's AllStarLink page asks only for your password: it already has your callsign from step 1, and no node number is needed. You can also open Settings at any time from the gear icon in the lower-left corner of the popover.
+The wizard's AllStarLink page asks only for your password: it already has your callsign from step 1, and no node number is needed. You can also open Settings at any time from the gear button at the top right of the window.
 
 At the **top** of the Settings page, fill in the *AllStarLink account* section:
 
@@ -222,13 +222,13 @@ You can export and import settings in whole or in part to transfer them to anoth
 
 **Mic profiles.** Click **+** next to Mic Profile in Quick settings to characterize a microphone (measuring its noise floor and notching out hum and whine) and save the result as a named profile. Run this once for each microphone you use regularly. [The mic analyzer](mic-analyzer.md) explains the steps and the graph, in 2D and in 3D.
 
-**Configs.** A config groups a device pair, gains, and a mic profile under a name. **System Default** is the built-in default config. Save your headset setup as its own config to switch between rigs from a single menu.
+**Configs.** A config groups a device pair, gains, and a mic profile under a name. **System Default** is the built-in default config. Save your headset setup as its own config, and you can switch between rigs with one choice: in Quick settings, click the button beside **Config**, which shows the name of the config in use, and pick another from the list that opens under it.
 
 **Other networks.** The network picker appears once more than one network is available. **M17** requires no extra hardware and dials reflectors as `host[:port]/module`. Set your callsign before keying on M17; AllStarLink identifies by node number instead.
 
 **D-Star** uses a hardware vocoder dongle by default, so it appears in the network picker only while a configured dongle is attached (see [Settings → Vocoders](vocoders.md)). Without a dongle, select **Software** for D-Star on that same page to enable it. See [Digital voice](hardware.md#digital-voice).
 
-**Bluetooth and AirPods.** Bluetooth headsets appear in the Mic and Speaker menus like any other audio device, with two limitations. First, when macOS activates a Bluetooth headset's microphone, it switches the link to hands-free voice mode, which lowers playback audio quality; this is standard macOS/Bluetooth behavior and affects all apps. For better receive audio, use a wired or USB headset. Second, Bluetooth adds latency, so set a longer **Hang Timeout** for VOX than you would on USB.
+**Bluetooth and AirPods.** Bluetooth headsets appear in the microphone and speaker lists (**In** and **Out** in Quick settings) like any other audio device, with two limitations. First, when macOS activates a Bluetooth headset's microphone, it switches the link to hands-free voice mode, which lowers playback audio quality; this is standard macOS/Bluetooth behavior and affects all apps. For better receive audio, use a wired or USB headset. Second, Bluetooth adds latency, so set a longer **Hang Timeout** for VOX than you would on USB.
 
 AirPods stem presses cannot be used as PTT because macOS does not expose those events to third-party apps. Use **VOX** with AirPods.
 

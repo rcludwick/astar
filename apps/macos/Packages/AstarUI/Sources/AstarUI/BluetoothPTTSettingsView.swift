@@ -16,17 +16,17 @@ extension BluetoothPTTTone {
     /// waiting, orange for a problem.
     fileprivate var color: Color {
         switch self {
-        case .ready: return .green
-        case .secondary: return .secondary
-        case .warning: return .orange
+        case .ready: return AstarColor.goodText
+        case .secondary: return AstarColor.secondary
+        case .warning: return AstarColor.warnText
         }
     }
 
-    fileprivate var glyph: String {
+    fileprivate var icon: AstarIcon {
         switch self {
-        case .ready: return "checkmark.circle.fill"
-        case .secondary: return "ellipsis.circle"
-        case .warning: return "exclamationmark.triangle.fill"
+        case .ready: return .success
+        case .secondary: return .busy
+        case .warning: return .warningFill
         }
     }
 }
@@ -58,7 +58,7 @@ struct BluetoothPTTQuickStatus: View {
                     Button(BluetoothPTTSettingsText.setUpButton(shortName: shortName)) {
                         bluetooth.beginSetup()
                     }
-                    .controlSize(.small)
+                    .astarButton(size: .small)
                 } else {
                     BluetoothPTTStatusLine(
                         text: line.text, tone: line.tone, busy: isBusy(bluetooth))
@@ -70,8 +70,8 @@ struct BluetoothPTTQuickStatus: View {
                     status: bluetooth.status, rejectedName: bluetooth.rejectedName)
                 {
                     Text(detail)
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
+                        .font(.astar(.caption2))
+                        .foregroundStyle(AstarColor.warnText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 BluetoothPTTSettingsLinkButton(status: bluetooth.status)
@@ -119,6 +119,9 @@ struct BluetoothPTTConfigSection: View {
     /// first scan comes from the controller's setup call, which Set up (here or in Quick
     /// settings) and a picker choice reach without touching Search.
     @State private var hasSearched = false
+    @State private var showsAdvanced = false
+    @Environment(\.dynamicTypeSize) private var textSize
+    @ScaledMetric(relativeTo: .caption) private var titleWidth = AstarSpace.labelWidth
     /// Bumped by an inactive card's Forget so the body re-reads the store,
     /// which SwiftUI does not observe.
     @State private var storeRevision = 0
@@ -140,12 +143,12 @@ struct BluetoothPTTConfigSection: View {
                     inactiveBody(device)
                 }
             }
-            .font(.caption)
+            .font(.astar(.caption))
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                Color.secondary.opacity(0.06),
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                AstarColor.card,
+                in: RoundedRectangle(cornerRadius: AstarRadius.well, style: .continuous)
             )
             // A change handler, not an appear handler: it only records
             // that a search started or ended, and starts nothing. Either
@@ -210,12 +213,11 @@ struct BluetoothPTTConfigSection: View {
     private func setUpButton(shortName: String, action: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Button(BluetoothPTTSettingsText.setUpButton(shortName: shortName), action: action)
-                .controlSize(.small)
+                .astarButton(size: .small)
             if let setUpRefusal {
-                Label(setUpRefusal, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
+                SettingsNote(setUpRefusal, icon: .warningFill)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarColor.warnText)
             }
         }
     }
@@ -264,8 +266,8 @@ struct BluetoothPTTConfigSection: View {
             status: bluetooth.status, rejectedName: bluetooth.rejectedName)
         {
             Text(detail)
-                .font(.caption2)
-                .foregroundStyle(.orange)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarColor.warnText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         BluetoothPTTSettingsLinkButton(status: bluetooth.status)
@@ -311,10 +313,9 @@ struct BluetoothPTTConfigSection: View {
             device: device, present: remoteKeys.devicePresent, access: remoteKeys.access,
             shortName: device.namePrefix)
         {
-            Label(line, systemImage: "info.circle")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            SettingsNote(line, icon: .info)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
         }
         if remoteKeys.access == .denied {
             Button(BluetoothPTTSettingsText.remoteKeysLink.title) {
@@ -322,10 +323,9 @@ struct BluetoothPTTConfigSection: View {
                     openURL(url)
                 }
             }
-            .controlSize(.small)
+            .astarButton(size: .small)
         }
-        Toggle(BluetoothPTTSettingsText.speakNamesToggle, isOn: $speakNames)
-            .controlSize(.small)
+        AstarSwitch(BluetoothPTTSettingsText.speakNamesToggle, isOn: $speakNames)
     }
 
     private func deviceList(_ rows: [BluetoothPTTDeviceRow]) -> some View {
@@ -335,25 +335,25 @@ struct BluetoothPTTConfigSection: View {
                     select(row)
                 } label: {
                     HStack(spacing: 6) {
-                        Image(
-                            systemName: row.isHighlighted
-                                ? "largecircle.fill.circle" : "circle"
-                        )
-                        .foregroundStyle(row.isHighlighted ? Color.accentColor : .secondary)
-                        .accessibilityHidden(true)
+                        AstarIconView(row.isHighlighted ? .radioSelected : .circle)
+                            .foregroundStyle(
+                                row.isHighlighted ? AstarColor.accent : AstarColor.secondary
+                            )
+                            .accessibilityHidden(true)
                         Text(row.text)
-                            .foregroundStyle(row.isPresent ? .primary : .secondary)
+                            .multilineTextAlignment(.leading)
+                            .foregroundStyle(
+                                row.isPresent ? AstarTone.primary : AstarTone.secondary)
                         if row.isConfirmed {
-                            Image(systemName: "checkmark.seal.fill")
-                                .foregroundStyle(.green)
+                            AstarIconView(.verified)
+                                .foregroundStyle(AstarColor.good)
                                 .help(BluetoothPTTSettingsText.confirmedOnThisMac)
                                 .accessibilityLabel(BluetoothPTTSettingsText.confirmedOnThisMac)
                         }
                         Spacer(minLength: 0)
                     }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                .astarButton(.quiet)
                 // An absent unit cannot be connected to; it is listed so
                 // Rob can see what this Mac remembers. Selecting drives the
                 // live controller, so only the active config's rows act.
@@ -370,13 +370,13 @@ struct BluetoothPTTConfigSection: View {
                 Button(BluetoothPTTSettingsText.searchButton) {
                     bluetooth.search()
                 }
-                .controlSize(.small)
+                .astarButton(size: .small)
                 .disabled(bluetooth.isSearching)
                 if bluetooth.isSearching {
                     // Reduce Motion: a static glyph instead of the spinner.
-                    if reduceMotion {
-                        Image(systemName: "dot.radiowaves.left.and.right")
-                            .foregroundStyle(.secondary)
+                    if !AstarMotion.isAllowed(reduceMotion: reduceMotion) {
+                        AstarIconView(.radioWaves)
+                            .foregroundStyle(AstarTone.secondary)
                             .accessibilityLabel(searchingText)
                     } else {
                         ProgressView()
@@ -391,8 +391,8 @@ struct BluetoothPTTConfigSection: View {
                 foundCount: foundCount, shortName: shortName)
             {
                 Text(footnote)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -409,7 +409,7 @@ struct BluetoothPTTConfigSection: View {
         _ device: BLEButtonDevice, peripheral: String, lastRSSI: Int16?,
         canForget: Bool, onForget: @escaping () -> Void
     ) -> some View {
-        DisclosureGroup(BluetoothPTTSettingsText.advancedTitle) {
+        AstarDisclosure(isExpanded: $showsAdvanced) {
             VStack(alignment: .leading, spacing: 4) {
                 advancedRow(BluetoothPTTSettingsText.modelLabel, device.displayName)
                 advancedRow(BluetoothPTTSettingsText.serviceLabel, device.serviceUUID)
@@ -423,25 +423,28 @@ struct BluetoothPTTConfigSection: View {
                     BluetoothPTTSettingsText.forgetButton, role: .destructive,
                     action: onForget
                 )
-                .controlSize(.small)
+                .astarButton(.destructive, size: .small)
                 .disabled(!canForget)
                 .padding(.top, 4)
             }
-            .padding(.top, 4)
+        } label: {
+            Text(BluetoothPTTSettingsText.advancedTitle)
         }
     }
 
     private func advancedRow(_ title: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        LabelledRow(alignment: .firstTextBaseline) {
             Text(title)
-                .foregroundStyle(.secondary)
-                .frame(width: 96, alignment: .leading)
+                .foregroundStyle(AstarTone.secondary)
+                .frame(
+                    width: textSize.isAccessibilitySize ? nil : titleWidth, alignment: .leading)
+        } control: {
             // Read-only and selectable, so a UUID can be copied into a bug report.
             Text(value)
-                .font(.caption.monospaced())
+                .font(.astar(.caption, face: .mono))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .combine)
     }
@@ -471,17 +474,17 @@ private struct BluetoothPTTStatusLine: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if busy && !reduceMotion {
+            if busy && AstarMotion.isAllowed(reduceMotion: reduceMotion) {
                 ProgressView()
                     .controlSize(.small)
                     .accessibilityHidden(true)
             } else {
-                Image(systemName: tone.glyph)
+                AstarIconView(tone.icon)
                     .foregroundStyle(tone.color)
                     .accessibilityHidden(true)
             }
             Text(text)
-                .font(.caption)
+                .font(.astar(.caption))
                 .foregroundStyle(tone.color)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -494,9 +497,9 @@ private struct BluetoothPTTStatusLine: View {
 
 private struct ConfirmedOnThisMacLabel: View {
     var body: some View {
-        Label(BluetoothPTTSettingsText.confirmedOnThisMac, systemImage: "checkmark.seal.fill")
-            .font(.caption)
-            .foregroundStyle(.green)
+        Label(BluetoothPTTSettingsText.confirmedOnThisMac, icon: .verified)
+            .font(.astar(.caption))
+            .foregroundStyle(AstarColor.goodText)
     }
 }
 
@@ -512,7 +515,7 @@ private struct BluetoothPTTSettingsLinkButton: View {
             let url = URL(string: link.url)
         {
             Button(link.title) { openURL(url) }
-                .controlSize(.small)
+                .astarButton(size: .small)
         }
     }
 }
@@ -533,13 +536,12 @@ private struct BluetoothPTTAudioHelperRow: View {
         {
         case .use(let input, let output, let title)?:
             Button(title) { onUseAudio(input, output) }
-                .controlSize(.small)
+                .astarButton(size: .small)
                 .disabled(locked)
         case .pairHint(let text)?:
-            Label(text, systemImage: "info.circle")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            SettingsNote(text, icon: .info)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
         case nil:
             EmptyView()
         }
@@ -555,11 +557,11 @@ private struct BluetoothPTTSelfTest: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(BluetoothPTTSettingsText.selfTestHeading)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption, .semibold))
+                .foregroundStyle(AstarTone.secondary)
             HStack(spacing: 8) {
-                Image(systemName: pressed ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(pressed ? .green : .secondary)
+                AstarIconView(pressed ? .success : .circle)
+                    .foregroundStyle(pressed ? AstarColor.goodText : AstarColor.secondary)
                     .imageScale(.large)
                     .accessibilityHidden(true)
                 Text(
@@ -567,20 +569,20 @@ private struct BluetoothPTTSelfTest: View {
                         ? BluetoothPTTSettingsText.selfTestDetected
                         : BluetoothPTTSettingsText.selfTestIdle
                 )
-                .font(.caption)
-                .foregroundStyle(pressed ? .green : .secondary)
+                .font(.astar(.caption))
+                .foregroundStyle(pressed ? AstarColor.goodText : AstarColor.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             }
             Text(BluetoothPTTSettingsText.selfTestCaption)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            Color.secondary.opacity(0.06),
-            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            AstarColor.card,
+            in: RoundedRectangle(cornerRadius: AstarRadius.well, style: .continuous)
         )
         .accessibilityElement(children: .combine)
         // The checkmark is visual; announce the rising edge, as the serial

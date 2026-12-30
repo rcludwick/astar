@@ -11,8 +11,8 @@ import SwiftUI
 #endif
 
 extension MainPanel {
-    /// The "Dialpad" disclosure: the 16-key DTMF keypad behind a native
-    /// `DisclosureGroup`. Default collapsed; expansion is remembered across
+    /// The "Dialpad" disclosure: the 16-key DTMF keypad behind an
+    /// `AstarDisclosure`. Default collapsed; expansion is remembered across
     /// launches (`ui.dtmfExpanded`).
     ///
     /// IDLE (not connected): the keypad is purely an input method that appends
@@ -23,7 +23,7 @@ extension MainPanel {
     /// Send plays it as one engine-timed tone sequence; nothing goes on the
     /// air while composing.
     var dialpadSection: some View {
-        DisclosureGroup(isExpanded: $dtmfExpanded) {
+        AstarDisclosure(isExpanded: $dtmfExpanded) {
             VStack(spacing: 10) {
                 // Connected mode gets the compose/Send command bar above the
                 // keypad. Idle mode has no display here — the keypad feeds
@@ -36,17 +36,18 @@ extension MainPanel {
                         ? "Compose a command, then Send plays it as tones (e.g. *3\u{200B}<node>)."
                         : "Tap to type into the node number above, or use your keyboard."
                 )
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, AstarMetrics.disclosureTail)
         } label: {
-            Label("Dialpad", systemImage: "circle.grid.3x3.fill")
-                .font(.callout.weight(.medium))
+            Label("Dialpad", icon: .dialpad)
+                .font(.astar(.callout, .medium))
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.vertical, AstarMetrics.disclosureEdge)
     }
 
     /// Whether a composed command is currently playing out. Latches on the
@@ -54,39 +55,40 @@ extension MainPanel {
     /// pressed, before the next snapshot poll reports engine progress.
     private var isSequencePlaying: Bool { dtmfPlaying != nil || session.dtmfTotal > 0 }
 
+    /// Between the command field, Clear and Send.
+    private static let commandBarGap: CGFloat = 8
+
     /// Connected-mode command bar (astar-7d21): an editable compose field
     /// with Clear + Send while idle; a locked progress readout (played
     /// digits dimmed) with Stop while the sequence plays.
     private var dialpadCommandBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Self.commandBarGap) {
             if let playing = dtmfPlaying {
                 let split = DialpadComposer.progressSplit(
                     command: playing, played: session.dtmfPlayed)
-                (Text(split.played).foregroundColor(.secondary) + Text(split.pending))
-                    .font(.title3.monospaced())
+                (Text(split.played).foregroundColor(AstarColor.secondary) + Text(split.pending))
+                    .font(.astar(.title3, face: .mono))
                     .lineLimit(1)
                     .truncationMode(.head)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .background(
-                        Color.secondary.opacity(0.10),
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        AstarColor.readout,
+                        in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous)
                     )
                     .accessibilityLabel("Sending command")
                     .accessibilityValue(playing)
 
                 Button(action: stopDTMFCommand) {
-                    Image(systemName: "stop.circle.fill").font(.title3)
+                    AstarIconView(.stopCircle).font(.astar(.title3))
+                        .foregroundStyle(AstarColor.bad)
                 }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.red)
+                .astarIconButton()
                 .help("Stop sending — drops the rest of the command")
                 .accessibilityLabel("Stop sending")
             } else {
-                TextField("Command (e.g. *3 node)", text: $dtmfCommand)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.body.monospaced())
+                AstarTextField("Command (e.g. *3 node)", text: $dtmfCommand, face: .mono)
                     .onChange(of: dtmfCommand) { value in
                         // Paste-safe 16-key filter; lowercase a-d uppercase.
                         let filtered = DialpadComposer.filtered(value)
@@ -98,18 +100,17 @@ extension MainPanel {
                 Button {
                     dtmfCommand = ""
                 } label: {
-                    Image(systemName: "xmark.circle").font(.body)
+                    AstarIconView(.cancel).font(.astar(.body))
                 }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
+                .astarIconButton(gap: Self.commandBarGap)
                 .disabled(dtmfCommand.isEmpty)
                 .help("Clear the command")
                 .accessibilityLabel("Clear command")
 
                 Button(action: sendDTMFCommand) {
-                    Image(systemName: "paperplane.fill").font(.body)
+                    AstarIconView(.send).font(.astar(.body))
                 }
-                .buttonStyle(.borderedProminent)
+                .astarButton(.prominent, size: .besideField)
                 .disabled(
                     !DialpadComposer.canSend(
                         command: dtmfCommand,
@@ -125,8 +126,8 @@ extension MainPanel {
     /// The subdued per-call "Sent" history line under the command bar.
     private var dialpadHistoryLine: some View {
         Text("Sent: \(dtmfHistory.joined(separator: " · "))")
-            .font(.caption.monospaced())
-            .foregroundStyle(.secondary)
+            .font(.astar(.caption, face: .mono))
+            .foregroundStyle(AstarTone.secondary)
             .lineLimit(1)
             .truncationMode(.head)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -152,7 +153,7 @@ extension MainPanel {
                     ForEach(row, id: \.self) { key in
                         DialpadKey(
                             label: key,
-                            flashed: flashedKey == key,
+                            flashed: flash.key == key,
                             enabled: dialpadKeyEnabled(key),
                             action: { dialpadTap(key) }
                         )
@@ -239,9 +240,14 @@ extension MainPanel {
     }
 
     /// Visual-only key flash (v1 feedback — no synthesized sidetone). Lights the
-    /// key, then clears it after a beat with a gentle ease-out.
+    /// key, then clears it with a gentle ease-out, or after a short hold for
+    /// someone who has asked the system to reduce motion.
     private func flashKey(_ key: String) {
-        flashedKey = key
-        withAnimation(.easeOut(duration: 0.25)) { flashedKey = nil }
+        let press = flash.light(key)
+        if let hold = DialpadFlash.hold(reduceMotion: reduceMotion) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + hold) { flash.clear(press) }
+        } else {
+            withAnimation(.easeOut(duration: 0.25)) { flash.clear(press) }
+        }
     }
 }

@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
 
 final class HardwareProfileTests: XCTestCase {
     private func freshDefaults() -> UserDefaults {
-        UserDefaults(suiteName: "astar.tests.hw.\(ProcessInfo.processInfo.globallyUniqueString)")!
+        ScratchSuite("hw").defaults
     }
 
     // MARK: - Registry builtins

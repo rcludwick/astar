@@ -14,6 +14,7 @@ them.
 | `guard-safety-env.sh` | Hard-fails if any hardware / live-network opt-in is armed. Runs before every compiling job. |
 | `guard-no-git-deps.sh` | The repo has no git dependencies; `ambe-thumbdv` and `codec2` are vendored with their licences and must stay. |
 | `guard-distribution-claims.sh` | astar has never been released — fails on any invented install channel. |
+| `guard-test-defaults.sh` | Tests and picture checks make their preferences suites as paths in the temporary folder (`ScratchSuite`), so they leave no files in `~/Library/Preferences`. Part of `just ci`. |
 | `guard-spdx-headers.sh` | Every first-party `.rs` / `.swift` / `.sh` / `.py` file carries the `AGPL-3.0-only` SPDX header the README and the docs site promise. `vendor/` and the vendored C libiax2 are exempt — different licences. |
 | `guard-binding-path.sh` | The engine's Swift binding lives in `bindings/astar-station`. Fails if the binding's old folder name (the one before the rename to `astar-station`) comes back, or any tracked file names it; the changelog and the two backlogs may still quote it. Part of `just ci`. |
 | `feature-matrix.sh` | Builds the feature combinations `just ci` never sees: clippy per crate with `--all-features` and with each feature alone, full tests for astar-cli, astar-console and astar-server under `--all-features` and without `stream`, and astar-server's `release` set. `just feature-matrix`; its own CI job. Not in `just ci` (several times as long). Exclusions and reasons are in the script header. |

@@ -10,12 +10,11 @@ import SwiftUI
 #endif
 
 /// One collapsible section of the Settings `List`: a header row with a
-/// disclosure triangle, an SF Symbol and the title, and the section's rows
+/// disclosure triangle, an `AstarIcon` and the title, and the section's rows
 /// beneath it while it is open.
 ///
-/// A `Section` with a custom header rather than `Section(isExpanded:)`,
-/// because that initialiser is macOS 14+ and astar still runs on 13 — and
-/// one header on every OS means one look to keep right. Staying a real
+/// A `Section` with a custom header rather than `Section(isExpanded:)`, so
+/// that there is one header on every OS and one look to keep right. Staying a real
 /// `Section` matters: Audio configs' `.onMove` drag-to-reorder and the
 /// anchors' `ScrollViewProxy.scrollTo` both need the rows to be rows of
 /// the one `List`, which a `DisclosureGroup` wrapping them would not give.
@@ -30,6 +29,7 @@ struct SettingsSection<Content: View, Accessory: View>: View {
     @ViewBuilder let accessory: () -> Accessory
 
     @Environment(SettingsDisclosure.self) private var disclosure
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
         _ id: SettingsSectionID,
@@ -49,7 +49,7 @@ struct SettingsSection<Content: View, Accessory: View>: View {
                 content()
             }
         } header: {
-            HStack(spacing: 8) {
+            HStack(spacing: AstarSpace.gutter) {
                 Button {
                     // ⌥-click toggles every section, as in Finder's list
                     // view. Read at click time: a button's action has no
@@ -59,13 +59,17 @@ struct SettingsSection<Content: View, Accessory: View>: View {
                     #else
                         let all = false
                     #endif
-                    withAnimation(.easeInOut(duration: 0.18)) {
+                    withAnimation(
+                        AstarMotion.animation(
+                            .easeInOut(duration: 0.18), reduceMotion: reduceMotion)
+                    ) {
                         disclosure.toggle(id, all: all)
                     }
                 } label: {
                     SettingsSectionHeaderLabel(id: id, expanded: expanded)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SettingsSectionHeaderStyle())
+                .astarDrawsOwnFocus()
                 .help(
                     expanded
                         ? "Collapse \(id.title) (Option-click to collapse all)"
@@ -94,23 +98,41 @@ private struct SettingsSectionHeaderLabel: View {
     let id: SettingsSectionID
     let expanded: Bool
 
+    // They grow with the text, or the icon would run into the title.
+    @ScaledMetric(relativeTo: .body) private var chevronSize: CGFloat = 10
+    @ScaledMetric(relativeTo: .body) private var chevronColumn: CGFloat = 12
+    /// As wide as the widest icon, so that the titles line up.
+    @ScaledMetric(relativeTo: .body) private var iconColumn: CGFloat =
+        AstarMetrics.touchTarget > 0 ? 26 : 18
+
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "chevron.right")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.secondary)
+            AstarIconView(.chevronRight)
+                .font(.astarSymbol(chevronSize, .semibold))
+                .foregroundStyle(AstarTone.secondary)
                 .rotationEffect(.degrees(expanded ? 90 : 0))
-                .frame(width: 12)
-            Image(systemName: id.systemImage)
+                .frame(width: chevronColumn)
+            AstarIconView(id.icon)
                 .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.secondary)
-                .frame(width: 18)
+                .foregroundStyle(AstarTone.secondary)
+                .frame(width: iconColumn)
             Text(id.title)
+                .multilineTextAlignment(.leading)
             Spacer(minLength: 8)
         }
-        .frame(minHeight: 22)
+        .frame(minHeight: max(22, AstarMetrics.touchTarget))
+        .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
+    }
+}
+
+/// The header as it is drawn, with astar's focus ring.
+private struct SettingsSectionHeaderStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.5 : 1)
+            .astarOutlines(radius: AstarRadius.field, hasFace: false)
     }
 }
 
@@ -118,14 +140,16 @@ private struct SettingsSectionHeaderLabel: View {
 /// All while anything is still folded, as Finder's View menu does.
 struct SettingsExpandAllButton: View {
     @Environment(SettingsDisclosure.self) private var disclosure
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let open = !disclosure.allExpanded
         Button(open ? "Expand All" : "Collapse All") {
-            withAnimation(.easeInOut(duration: 0.18)) { disclosure.setAll(open) }
+            withAnimation(
+                AstarMotion.animation(.easeInOut(duration: 0.18), reduceMotion: reduceMotion)
+            ) { disclosure.setAll(open) }
         }
-        .buttonStyle(.borderless)
-        .controlSize(.small)
+        .astarButton(.quiet, size: .small)
         .help(open ? "Open every Settings section" : "Fold every Settings section")
     }
 }

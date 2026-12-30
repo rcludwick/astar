@@ -25,6 +25,22 @@
             XCTAssertTrue(monitor.outputs.isEmpty)
         }
 
+        /// A list that arrives empty has arrived, though neither list changed.
+        func testTheMonitorKnowsAnEmptyListFromNoneYet() async throws {
+            let env = ShotEnvironment()
+            defer { env.tearDown() }
+            let source = ShotAudioDeviceSource()
+            source.replace(inputs: [], outputs: [])
+            let monitor = AudioDeviceMonitor(session: env.session, source: source)
+            XCTAssertFalse(monitor.hasListed, "nothing has been asked yet")
+            for _ in 0..<100 where !monitor.hasListed {
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            XCTAssertTrue(monitor.hasListed)
+            XCTAssertEqual(monitor.inputs, [])
+            XCTAssertEqual(monitor.outputs, [])
+        }
+
         func testMonitorWithCoreAudioChoosesDevices() {
             let env = ShotEnvironment()
             defer { env.tearDown() }

@@ -2516,6 +2516,17 @@ impl Station {
         self.sstv.lock().unwrap().set_frame_for_test(frame);
     }
 
+    #[cfg(all(feature = "sstv", feature = "test-hooks"))]
+    /// Whether a picture is airing, or has ended and is still being rebuilt
+    /// from its packets, saved and reported. [`Station::sstv_state`] doesn't
+    /// show that last step, which is a whole decode and takes as long as the
+    /// machine needs, so a test waits on this rather than on a clock.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn sstv_busy_for_test(&self) -> bool {
+        self.sstv.lock().unwrap().busy()
+    }
+
     #[cfg(feature = "sstv")]
     /// Wait for replaced decoders to finish their last picture.
     #[cfg(test)]

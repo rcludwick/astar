@@ -3,26 +3,15 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
 
 @MainActor
 final class RepeaterCyclerTests: XCTestCase {
-    private var suites: [String] = []
-
-    override func tearDown() {
-        for suite in suites { UserDefaults().removePersistentDomain(forName: suite) }
-        suites = []
-        super.tearDown()
-    }
-
     private func scratchDefaults() -> UserDefaults {
-        let suite = "astar.tests.cycler.\(UUID().uuidString)"
-        suites.append(suite)
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        ScratchSuite("cycler").defaults
     }
 
     private func entries(_ ids: String...) -> [NodeEntry] {

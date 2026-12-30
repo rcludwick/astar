@@ -35,10 +35,10 @@ struct HardwareSettingsView: View {
                     "astar opens only trusted sticks. A xombe stick is trusted when you "
                         + "plug it in; any other stick waits for Use This Stick. They stay "
                         + "on this Mac and are never included in an exported config.",
-                    systemImage: "lock.shield"
+                    icon: .lockShield
                 )
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             }
             // The scroll target for "Open Hardware Settings…". On the row,
@@ -74,14 +74,14 @@ struct HardwareSettingsView: View {
                     "Automatic uses a DVstick 30 or ThumbDV first, then a xombe stick, "
                         + "then a DVstick 33."
                 )
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             }
             if let notice = vocoders.stickReport?.notice {
-                Label(notice, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Label(notice, icon: .warning)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Notice: \(notice)")
             }
@@ -96,20 +96,20 @@ struct HardwareSettingsView: View {
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "memorychip")
-                    .font(.title2)
-                    .foregroundStyle(.secondary)
+                AstarIconView(.memoryChip)
+                    .font(.astar(.title2))
+                    .foregroundStyle(AstarTone.secondary)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("No vocoder sticks found")
-                        .font(.callout.weight(.medium))
+                        .font(.astar(.callout, .medium))
                     Text(
                         "Plug in a vocoder stick; astar finds it here. System Fusion, NXDN and DMR need one "
                             + "(DVstick 30, DVstick 33, ThumbDV or a xombe stick), and so does D-Star "
                             + "unless it uses the software vocoder."
                     )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -127,7 +127,7 @@ struct HardwareSettingsView: View {
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            Color.secondary.opacity(0.06),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            AstarColor.card,
+            in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous))
     }
 }

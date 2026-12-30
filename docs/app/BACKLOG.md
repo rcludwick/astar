@@ -12,7 +12,7 @@ inline. All 129 issues (107 of them closed) were exported to
 `docs/issues-archive.jsonl`, which is gitignored and local-only; a committed copy of the
 tracker's final state survives in git history at the migration commit.
 
-## Open items (60)
+## Open items (82)
 
 ### astar-acctcall — saving or clearing the AllStarLink account hangs up a live call
 *P2 medium · bug · labels: macos, settings, cx:2*
@@ -20,13 +20,6 @@ tracker's final state survives in git history at the migration commit.
 Found 2026-12-08 in review of the Settings Test buttons. The engine takes the AllStarLink account when it is built, so `CredentialsView` builds a new station after every autosave and after Clear, and hands it to `CallSession.reconfigure`. Nothing there asks whether a call is up. The old station is released, and its `deinit` disconnects whatever it had, on any network. Correcting your callsign or password during a net is enough to drop you from it. The Test buttons no longer do this: they refuse while a call is up and the account still has to be saved. The autosave waiting at that moment still runs, though, so pressing Test within 0.7 seconds of typing is refused and the call drops anyway.
 
 Save to the Keychain at once, but put off the rebuild until the call ends, and say so under the password ("Saved. Used after this call."). `CallSession.hasCallOrDial()` answers whether a call or a dial is in the way on any network. Ask it rather than `status`, because the poll loop stops while Settings is open; for the same reason, the end of the call needs a trigger that works with Settings open. Clear should delete the saved account at once and put off only the rebuild.
-
-### astar-signinadv — Settings → AllStarLink: "Advanced" does not open, so the sign-in method cannot be chosen
-*P2 medium · bug · labels: macos, settings, ui, cx:1*
-
-Found 2026-12-08 by the picture check, while merging the AppAuth work into mobile stage 1a. `CredentialsView` puts the sign-in method picker in a `DisclosureGroup` inside one row of the Settings `List`. Drawn offscreen on macOS 27, that row shows the word "Advanced" with no triangle, and nothing beneath it even when the group is told to be open. The same view drawn outside a `List` shows the triangle, the picker and the footnote. `RecordingSettingsView` met the same thing and records why: the row keeps its folded height. Check it by hand in the running app first.
-
-Fix it the way `RecordingSettingsView.advancedHeader` does: a plain button row for "Advanced", with the picker and its footnote as their own `List` rows under it. Look at the `DisclosureGroup` in `BluetoothPTTSettingsView` too. Then move the `sign-in-method` picture and change check from the view on its own to the Settings pane.
 
 ### astar-vocals-ship — ship the vocals vocoder once its author licenses it
 *P3 low · feature · labels: macos, vocoder, licensing, cx:2*
@@ -315,13 +308,16 @@ transmitter keyed with no finger down. **Not verified on the Mac.** Check
 first, then fix only what is real.
 
 The Mac's on-screen button (`pttButton`, `AstarUI/Main/MainPanel+CallPane.swift`,
-about line 1981) keys in a `DragGesture`'s `onChanged` and unkeys in its
+about line 613) keys in a `DragGesture`'s `onChanged` and unkeys in its
 `onEnded`. SwiftUI does not call `onEnded` when a gesture is cancelled. So
 the unkey depends on nothing else cancelling the press. Cases to try by
 hand, mouse button held on Hold to Talk in each:
 
 * the popover or window closes (Escape, or the app is hidden with ⌘H);
 * another app comes to the front (⌘Tab);
+* Settings opens under the press (⌘, on the Mac, or a second finger on a
+  Settings gear on the iPhone): the call pane, and the button with it, leaves
+  the screen. Found by reading the code, 2026-12-29;
 * the call ends from the far side, so `.disabled(session.status != .answered)`
   flips under the press;
 * the Mac sleeps or the screen locks.
@@ -339,6 +335,13 @@ function with exact-value tests; the phone spike wrote one
 (`PhoneKeyPolicy`, on the `work/mobile-spike` branch, never merged) that
 can be the model. Nothing in the fix may ever key. The `astar-uiclone`
 clients owe the same behaviour.
+
+**Fix this before anyone transmits from an iPhone.** The iPhone app uses this same
+button, and there the system does cancel touches, for example when a call comes in.
+
+`RidgeTurningArea` for the Mac, in `RidgeTurning.swift` (AstarUI), has a
+`@GestureState` to copy. It is true while a drag goes on and falls back to false
+when the drag is cancelled too, and an `onChange` of it ends the drag.
 
 ### astar-car — astar in the car: Apple CarPlay and Android Auto
 *P3 low · feature · labels: ios, android, carplay, android-auto, ui, safety, design*
@@ -497,6 +500,12 @@ Decide one way: either delete the view and move `serial-status-changes` onto a v
 
 The Favorites section reads its rows synchronously, so this is not a late load. The shift looks like the `List`'s row (an `NSTableView` row holding text fields) being measured differently when the first layout pass is slow. A quick test of laying the view out once more at a different width left all 200 pictures identical to the reference, but so did a test with the same wait and no relayout, so neither is proved. Before changing the renderer, find a way to reproduce it on demand (the `--render-shots` run, with many busy loops, is the closest so far), then fix the cause in `ShotRenderer`, not with a tolerance. Found in mobile stage 1a, Task 9.
 
+Three more were seen in December 2026, with other builds running, and each was gone on the next run:
+
+- `config-card-bluetooth-light`: "Desk headset" drawn about a point lower in its field (1,666 pixels).
+- `mic-analyzer-light` came out different once.
+- The whole run stopped with "activation policy is not .prohibited; refusing to make a window". That is the guard in `ShotRenderer.show`, and it happened at least twice. The cause isn't known.
+
 ### astar-e2b9 — D-Star per-network audio profile
 *P3 low · feature · labels: network, dstar, audio*
 
@@ -539,16 +548,23 @@ tint is color-only (vary the mark per state, not just hue — needs a design
 pass, ties to astar-3f57's tint system); F12 talk-timer text ("1:40") next
 to the 8 pt dot; F14 canvas accessibilityValues (level-history summary in
 dB, FFT hidden or summarized, Mic Analyzer exposes detectedPeaks); F16
-contrast pass (promote `.tertiary` instructional captions to `.secondary`,
-test over a white desktop with Increase Contrast). Phase 1 = astar-a9c3
+contrast pass, what is left of it: promote the instructional captions that
+still use `AstarTone.tertiary` to `AstarTone.secondary`, and look at the app
+over a white desktop with Increase Contrast. The other half of F16 is done:
+status words use `AstarColor.goodText`, `warnText` and `badText`, and
+`DesignTokenTests.testStatusTextIsReadable` holds them to 4.5 to 1. The
+prompt in an empty Mac text field (`AstarColor.prompt`) is one fixed grey per
+appearance, with no darker or lighter variant for Increase Contrast: give it
+one. Phase 1 = astar-a9c3
 (closed 2026-08-05), phase 2 = astar-b167 (closed 2026-08-05).
 
-### astar-f92a — Accessibility phase 3: Dynamic Type, contrast, Reduce Motion polish + gui-rs platform decision
+### astar-f92a — Accessibility phase 3: Dynamic Type, contrast + gui-rs platform decision
 *P3 low · task · labels: a11y, gui-rs, cx:3*
 
 **Design:** The audit's P3 tail: fixed caption2 sizes vs Dynamic Type,
-muted-on-translucent contrast checks, Reduce Motion gating for the tap
-flash if needed. Plus the PLATFORM decision to track: gui-rs (iced 0.14,
+muted-on-translucent contrast checks. Reduce Motion is done: the app's
+animations ask `AstarMotion` first, and the dialpad's key flash holds for a
+moment instead of fading. Plus the PLATFORM decision to track: gui-rs (iced 0.14,
 no accesskit in the tree) exposes NO accessibility tree — NVDA/JAWS/Orca
 see one opaque canvas. Options when picked up: track iced's AccessKit
 integration, contribute, or document the limitation and point
@@ -995,7 +1011,7 @@ Stage 1b's iPhone engine leaves out D-Star, YSF, NXDN and DMR. Each pulls astar-
 
 ### astar-phone-words — Mac-only wording shows on the iPhone
 
-Text written for the Mac appears in the shared views on the iPhone: "This Mac's microphone", "Show in Finder", "Space bar", "Hold to Talk (Space)", "asks macOS for Bluetooth". Give each a phone wording (or hide it) behind the platform seam. Stage 2.
+Text written for the Mac appears in the shared views on the iPhone: "This Mac's microphone", "Show in Finder", "Space bar", "Hold to Talk (Space)", "asks macOS for Bluetooth". The note under the P25 dial field says astar decodes P25 "on this Mac" (`inTestingDialCaption` in `MainPanel+Footer.swift`). Give each a phone wording (or hide it) behind the platform seam. Stage 2.
 
 ### astar-phone-wizard-steps — the phone wizard still offers the UCI150
 
@@ -1015,7 +1031,54 @@ The views that open or save files (config import and export, recordings, picture
 
 ### astar-phone-skipbuild — AstarUI under Skip
 
-Stage 3: build AstarUI with Skip for Android, and keep the meters, level graph and spectrum drawn directly in Compose (see the stage 1 item).
+Stage 3: build AstarUI with Skip for Android, and keep the meters, level graph and spectrum drawn directly in Compose (see the stage 1 item). The controls' Apple-only modifiers are together in `Controls/AppleControlSupport.swift`; `AstarSlider` needs Compose semantics there, so that TalkBack can read and move it. Check `AstarStepper` against Skip too: nobody has yet.
+
+**Ask before shipping six of the Android icons.** Rob approved the icon table on 2026-12-25 except for the Android pictures of these six, which can be mistaken for something else. Find a better match for each and show him before the Android stage ships any of them:
+
+- the Bluetooth push-to-talk button (`bluetoothButton` and its filled form): a tapping finger
+- NXDN (`nxdn`): Android's "troubleshoot" picture
+- System Fusion (`ysf`): plain bars, like a level meter
+- the dashed circle (`circleDashed`): the same picture as the plain circle
+- Call ended (`callEnded`): the same picture as the hang-up button
+- Record (`record`): Android's "adjust" picture
+
+### astar-phone-largetext — with large text, parts of the iPhone's screens are cut off or run together
+*P2 medium · bug · labels: ios, a11y, ui, cx:2*
+
+Seen in the iPhone's large-text pictures. Branch `work/phone-large-text` fixes
+most of this; check each point against it once it is merged.
+
+- The main panel is wider than the screen, so both its edges are cut off, the
+  warning in `quick-settings-same-name-large-light` included.
+- In `levels-open-large-light` that cuts off the 2D / 3D switch, and the 4k mark
+  touches 7.9k.
+- In `mic-analyzer-3d-large-text-light` the Analyze button breaks as "Ana-lyze".
+- The touch tests measure Quick settings, the config cards, the mic screens and
+  Settings at one large text size as well as the default. The rest of the main
+  panel and the controls on their own are measured only at the default size, and
+  nothing is measured in a right-to-left layout.
+
+### astar-phone-links — plain links are too short for a finger on the iPhone
+*P3 low · bug · labels: ios, a11y, cx:1*
+
+A plain SwiftUI `Link` is about 19 points tall on the iPhone, and a finger needs
+44. They are in the setup wizard, `ReflectorSearchPane` and `EchoLinkPane`. Give
+them the height the other controls have (`AstarMetrics.touchTarget`).
+
+### astar-shot-gaps — screens the picture checks don't draw
+*P3 low · task · labels: tests, ui, cx:1*
+
+No picture shows Settings → Mic Profiles with profiles in it, only the empty
+list. The mic analyzer is drawn at 310 points on the Mac and with the largest
+ordinary text on the iPhone, but not at an accessibility text size.
+
+### astar-onchange — `onChange` deprecation warnings
+*P3 low · chore · labels: macos, ios, cx:1*
+
+The app still uses the form of SwiftUI's `onChange(of:)` whose closure takes one
+value, in some 75 places. It has been deprecated since macOS 14 and iOS 17, which
+are now the oldest systems astar runs on, so each use is a compiler warning. Move
+them to the form that takes the old and new values, or none.
 
 ### astar-phone-callshot — `phone-call.sh` hangs on its screenshot
 
@@ -1066,6 +1129,57 @@ owes that one too. `MicSpectrumRidges` draws the call's ridges on a fixed scale 
 −100 to −20 dBFS and puts the marks over them. `MicRidgeLayout` there says where each
 mark goes, and `NotchMarker` which notches get a number. Both are plain arithmetic,
 so move them with `RidgeGeometry`. `MicCharacterization` fills the history.
+
+On the Mac and the iPhone both graphs can also be turned and looked at from higher
+up or lower down, and Android owes that as well. `RidgeCamera.swift` is the maths to
+share. It has the angle with its limits (`RidgeCamera`), and where a place in the
+sound is on the picture at that angle (`RidgeProjection`), which the floor, the
+labels and the microphone's marks go by. Its matrix hands the same to a GPU.
+`RidgeAngle` in `RidgeTurning.swift` remembers the angle, and `RidgeTouch` there says
+what each finger does. Turning needs GPU drawing: the shapes know only the usual
+angle, so as long as Android draws with them it has no dragging and no button to go
+back. A GPU that reports an error for a turned frame loses only the turning for that
+run (`RidgeLoss` in `RidgeMetal.swift`) and keeps drawing the usual angle. One that
+keeps the main thread waiting is given up, at any angle.
+
+### astar-spectrum3d-angle-keys — turn the 3D graph without dragging
+*P3 low · feature · labels: ui, accessibility, macos, ios, cx:2*
+
+The 3D call spectrum and the mic analyzer's 3D graph can be turned by dragging only
+(`RidgeTurningArea` in `RidgeTurning.swift`, AstarUI). Someone who uses a keyboard,
+Switch Control or VoiceOver can't choose an angle. The one thing they can reach is
+the button that goes back, and it is there only when the graph is turned already.
+
+Give them a way to turn it left, right, up and down in steps. Two ideas: the arrow
+keys while the graph has the keyboard focus, or a pair of sliders in Settings →
+Spectrum. The steps go through `RidgeCamera.init(nearestElevation:turn:)`, which has
+the limits, and are stored as a drag is. The drawing itself stays hidden from
+VoiceOver, and Space must go on being push-to-talk while the graph has the focus.
+When this lands, take the sentence about needing a mouse or trackpad out of
+`docs/site/macos/spectrum.md`.
+
+### astar-spectrum3d-angle-iphone — try the 3D graph's touches on a real iPhone
+*P2 medium · task · labels: ios, ui, ptt, hardware, cx:1*
+
+One finger moving sideways on the 3D graph turns it, two fingers change the height, a
+double tap goes back, and one finger moving up or down scrolls the page
+(`RidgeTouchRecognizer` in `RidgeTurning.swift`, AstarUI). All of that has been tried
+in the simulator only, with made-up touches. There is no real iPhone to try it on yet.
+Do these on one, on a listen-only call or with the engine's own test tones, so that
+nothing goes on the air:
+
+* **Real fingers.** Does the turn begin when you expect it to, after 10 points? Does
+  the page scroll without a wait when the finger goes up or down? Do two fingers that
+  land a moment apart count as two?
+* **A call or a notification that arrives in the middle of a touch.** The graph should
+  keep the angle it had, and the next touch should work as usual.
+* **Push-to-talk held while another finger turns the graph, changes its height or
+  scrolls the page.** Transmit has to begin when the thumb lands and end when it lifts,
+  whatever the other finger does. Try the other order as well: a finger resting on the
+  graph first, then the thumb on push-to-talk, and then lift the finger while the
+  thumb stays down. Transmit must not end there. The test tool can't play that one: it
+  mixes the two fingers up when the first to land is the first to lift. Fix
+  `astar-pttcancel` before this check, and do it on a node with no radio.
 
 ### astar-spectrum-tx-picture — sending a picture can leave the last over's red trace on the 2D graph
 *P3 low · bug · labels: audio, engine, sstv, cx:2*

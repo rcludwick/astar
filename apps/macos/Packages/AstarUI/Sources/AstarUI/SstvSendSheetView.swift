@@ -31,7 +31,7 @@ struct SstvSendSheetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 6) {
-                Text("Send Picture").font(.headline)
+                Text("Send Picture").font(.astar(.headline))
                 ExperimentalBadge()
             }
             Group {
@@ -68,15 +68,19 @@ struct SstvSendSheetView: View {
     private var chooseRow: some View {
         HStack(spacing: 8) {
             Button("Choose Image…", action: chooseImage)
+                .astarButton()
+                .fixedSize()
                 .disabled(!FilePanels.canPick)
             Button("Use Test Image") { sheet.useTestImage() }
+                .astarButton()
+                .fixedSize()
                 .help(
                     "Load a test card drawn for this mode: colour bars, grey steps, fine lines, and your callsign with the mode's name. Loading it sends nothing; only Send transmits."
                 )
             Text("or drop one here")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 8)
+                .font(.astar(.callout))
+                .foregroundStyle(AstarTone.secondary)
+            Spacer(minLength: 0)
             if sheet.isPreparing {
                 ProgressView()
                     .controlSize(.small)
@@ -86,7 +90,7 @@ struct SstvSendSheetView: View {
     }
 
     private var preview: some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: AstarRadius.well, style: .continuous)
         return ZStack {
             if let image = sheet.preview {
                 Image(decorative: image, scale: 1)
@@ -94,20 +98,20 @@ struct SstvSendSheetView: View {
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
                     .clipShape(shape)
-                    .overlay(shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+                    .overlay(shape.strokeBorder(AstarColor.hairline, lineWidth: 1))
             } else {
-                shape.fill(Color.secondary.opacity(0.08))
+                shape.fill(AstarColor.dropWell)
                 shape.strokeBorder(
-                    Color.secondary.opacity(0.4),
+                    AstarColor.dropEdge,
                     style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-                Image(systemName: "photo")
-                    .font(.system(size: 32, weight: .light))
-                    .foregroundStyle(.secondary)
+                AstarIconView(.picture)
+                    .font(.astarSymbol(32, .light))
+                    .foregroundStyle(AstarTone.secondary)
             }
         }
         .overlay {
             if dropTargeted {
-                shape.strokeBorder(Color.accentColor, lineWidth: 3)
+                shape.strokeBorder(AstarColor.accent, lineWidth: 3)
             }
         }
         .frame(width: Self.width, height: Self.previewHeight)
@@ -170,22 +174,19 @@ struct SstvSendSheetView: View {
 
     private var options: some View {
         Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 10) {
-            GridRow {
+            // By the words, or an open list would pull "Mode" down beside it.
+            GridRow(alignment: .firstTextBaseline) {
                 Text("Mode")
                     .accessibilityHidden(true)
                 HStack(spacing: 10) {
-                    Picker("Mode", selection: modeIndex) {
-                        ForEach(sheet.modes, id: \.index) { mode in
-                            Text(mode.name).tag(Int?.some(mode.index))
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .fixedSize()
+                    AstarPickerRow(
+                        "Mode", selection: modeIndex,
+                        options: sheet.modes.map { AstarOption(value: $0.index, title: $0.name) }
+                    )
                     if let mode = sheet.mode {
                         Text("\(mode.width) × \(mode.height)")
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(AstarTone.secondary)
                             .fixedSize()
                             .accessibilityLabel("\(mode.width) by \(mode.height) pixels")
                     }
@@ -194,19 +195,19 @@ struct SstvSendSheetView: View {
             GridRow {
                 Text("Framing")
                     .accessibilityHidden(true)
-                Picker("Framing", selection: $sheet.framing) {
-                    Text("Fill").tag(PictureFraming.fill)
-                    Text("Fit").tag(PictureFraming.fit)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                AstarSegmented(
+                    "Framing", selection: $sheet.framing,
+                    options: [
+                        AstarOption(value: PictureFraming.fill, title: "Fill"),
+                        AstarOption(value: PictureFraming.fit, title: "Fit"),
+                    ],
+                    help: "Fill covers the whole picture and crops what is left over. "
+                        + "Fit keeps the whole image, with black bars beside it."
+                )
                 .fixedSize()
-                .help(
-                    "Fill covers the whole picture and crops what is left over. "
-                        + "Fit keeps the whole image, with black bars beside it.")
             }
         }
-        .font(.callout)
+        .font(.astar(.callout))
     }
 
     private var modeIndex: Binding<Int?> {
@@ -221,23 +222,23 @@ struct SstvSendSheetView: View {
         VStack(alignment: .leading, spacing: 6) {
             if let duration = sheet.durationText {
                 Text(duration)
-                    .font(.callout)
+                    .font(.astar(.callout))
                     .fixedSize(horizontal: false, vertical: true)
             }
             // A refusal can have the same words as the reason Send is off
             // now. Once is enough.
             ForEach(sheet.warnings.filter { $0 != sheet.problem }, id: \.self) { warning in
-                message(warning, symbol: "exclamationmark.triangle.fill", .orange)
+                message(warning, icon: .warningFill, AstarColor.warnText)
             }
             if let problem = sheet.problem {
-                message(problem, symbol: "xmark.octagon.fill", .red)
+                message(problem, icon: .failedFill, AstarColor.badText)
             }
         }
     }
 
-    private func message(_ text: String, symbol: String, _ color: Color) -> some View {
-        Label(text, systemImage: symbol)
-            .font(.caption)
+    private func message(_ text: String, icon: AstarIcon, _ color: Color) -> some View {
+        Label(text, icon: icon)
+            .font(.astar(.caption))
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .ignore)
@@ -253,6 +254,7 @@ struct SstvSendSheetView: View {
                 sheet.cancel()
                 onClose()
             }
+            .astarButton()
             .keyboardShortcut(.cancelAction)
             Button("Send") {
                 sheet.send {
@@ -260,6 +262,7 @@ struct SstvSendSheetView: View {
                     onClose()
                 }
             }
+            .astarButton()
             .disabled(!sheet.canSend)
             .accessibilityHint("Keys your transmitter until the picture has been sent")
         }

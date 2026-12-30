@@ -67,7 +67,7 @@ struct EchoLinkSettingsView: View {
 
     var body: some View {
         SettingsSection(.echolink) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: SettingsMetrics.rowGap) {
                 statusRow
                 callsignField
                 passwordField
@@ -76,7 +76,7 @@ struct EchoLinkSettingsView: View {
                 keychainNote
                 buttons
             }
-            .font(.callout)
+            .font(.astar(.callout))
             .listRowSeparator(.hidden)
             // The scroll target for the dial card's "Open EchoLink
             // Settings…". On the row, not the Section: a List scrolls to
@@ -142,25 +142,25 @@ struct EchoLinkSettingsView: View {
         HStack(spacing: 6) {
             switch session.echolinkLogin {
             case .loggedIn:
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                AstarIconView(.success)
+                    .foregroundStyle(AstarColor.good)
                     .accessibilityHidden(true)
             case .loggingIn:
                 ProgressView()
                     .controlSize(.small)
                     .accessibilityHidden(true)
             case .failed:
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                AstarIconView(.warningFill)
+                    .foregroundStyle(AstarColor.warn)
                     .accessibilityHidden(true)
             case .loggedOut:
-                Image(systemName: "circle")
-                    .foregroundStyle(.secondary)
+                AstarIconView(.circle)
+                    .foregroundStyle(AstarTone.secondary)
                     .accessibilityHidden(true)
             }
             Text(verbatim: statusText)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
@@ -175,10 +175,9 @@ struct EchoLinkSettingsView: View {
     }
 
     private var callsignField: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: SettingsMetrics.captionGap) {
             SettingsField("Callsign") {
-                TextField("", text: $callsign)
-                    .textFieldStyle(.roundedBorder)
+                AstarTextField("", text: $callsign)
                     .textContentType(.username)
                     .disableAutocorrection(true)
                     .disabled(!loggedOut)
@@ -187,25 +186,20 @@ struct EchoLinkSettingsView: View {
             }
             if !loggedOut {
                 Text("Log out to change the callsign.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.tertiary)
                     .settingsCaptionIndent()
             }
         }
     }
 
     private var passwordField: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: SettingsMetrics.captionGap) {
             SettingsField("Password") {
-                HStack(spacing: 4) {
-                    Group {
-                        if revealed {
-                            TextField(passwordPlaceholder, text: $password)
-                        } else {
-                            SecureField(passwordPlaceholder, text: $password)
-                        }
-                    }
-                    .textFieldStyle(.roundedBorder)
+                HStack(spacing: AstarSpace.gutter) {
+                    AstarTextField(
+                        passwordPlaceholder, text: $password, isSecure: !revealed
+                    )
                     .textContentType(.password)
                     .disableAutocorrection(true)
                     .privacySensitive()
@@ -220,27 +214,22 @@ struct EchoLinkSettingsView: View {
                                 .controlSize(.small)
                                 .frame(width: 16, height: 16)
                         } else {
-                            Image(systemName: revealed ? "eye.slash" : "eye")
-                                .frame(width: 16, height: 16)
-                                .contentShape(Rectangle())
+                            AstarIconView(revealed ? .conceal : .reveal)
+                                .frame(minWidth: 16, minHeight: 16)
                         }
                     }
-                    .buttonStyle(.borderless)
+                    .astarIconButton(gap: AstarSpace.gutter)
                     .disabled(revealing || (!saved && password.isEmpty))
                     .accessibilityLabel(revealed ? "Hide password" : "Show password")
                     .help(revealed ? "Hide password" : "Show password")
                 }
             }
-            Label {
-                Text(
-                    "EchoLink sends this password unencrypted. Use one you use nowhere else."
-                )
-            } icon: {
-                Image(systemName: "lock.open")
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            SettingsNote(
+                "EchoLink sends this password unencrypted. Use one you use nowhere else.",
+                icon: .unlocked
+            )
+            .font(.astar(.caption2))
+            .foregroundStyle(AstarTone.secondary)
             .settingsCaptionIndent()
         }
     }
@@ -257,20 +246,18 @@ struct EchoLinkSettingsView: View {
             && session.echolinkHasSavedPassword(callsign: session.echolinkCallsign)
             && Self.same(trimmedCallsign, session.echolinkCallsign)
         VStack(alignment: .leading, spacing: 2) {
-            Toggle(
+            AstarSwitch(
                 "Log in automatically",
                 isOn: Binding(
                     get: { liveForThisCallsign && session.echolinkAutoLogin },
                     set: { session.setEchoLinkAutoLogin($0) })
             )
-            .checkboxToggleStyle()
             .disabled(!liveForThisCallsign)
             .accessibilityHint(autoLoginCaption(live: liveForThisCallsign))
             Text(autoLoginCaption(live: liveForThisCallsign))
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 20)  // under the checkbox's title
                 .accessibilityHidden(true)  // the hint above says it
         }
         .settingsCaptionIndent()
@@ -283,16 +270,15 @@ struct EchoLinkSettingsView: View {
     }
 
     private var locationField: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: SettingsMetrics.captionGap) {
             SettingsField("Location") {
-                TextField("", text: $location)
-                    .textFieldStyle(.roundedBorder)
+                AstarTextField("", text: $location)
                     .onSubmit { persist() }
                     .accessibilityLabel("EchoLink location")
             }
             Text("Shown beside your callsign in EchoLink’s station list, such as your town.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
                 .settingsCaptionIndent()
         }
@@ -302,10 +288,9 @@ struct EchoLinkSettingsView: View {
     @ViewBuilder
     private var keychainNote: some View {
         if let note = session.echolinkKeychainMessage {
-            Label(note, systemImage: "exclamationmark.triangle.fill")
-                .font(.caption2)
-                .foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
+            SettingsNote(note, icon: .warningFill)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarColor.warnText)
                 .onAppear { announce(note) }
         }
     }
@@ -315,29 +300,29 @@ struct EchoLinkSettingsView: View {
             switch session.echolinkLogin {
             case .loggedIn:
                 Button("Log out", action: session.echolinkLogOut)
-                    .buttonStyle(.bordered)
+                    .astarButton()
                     .accessibilityHint("Logs off the EchoLink directory")
             case .loggingIn:
                 Button("Cancel", action: session.echolinkLogOut)
-                    .buttonStyle(.bordered)
+                    .astarButton()
                     .accessibilityHint("Stops logging in to EchoLink")
             case .failed where session.echolinkLoginRetrying:
                 Button("Cancel", action: session.echolinkLogOut)
-                    .buttonStyle(.bordered)
+                    .astarButton()
                     .accessibilityHint("Stops logging in to EchoLink")
             case .failed, .loggedOut:
                 Button("Log in", action: logIn)
-                    .buttonStyle(.bordered)
+                    .astarButton()
                     .disabled(!canLogIn)
                     .accessibilityHint("Logs in to the EchoLink directory")
             }
             if saved {
                 Button("Clear", role: .destructive) { confirmingClear = true }
-                    .buttonStyle(.bordered)
+                    .astarButton(.destructive)
                     .help("Removes this callsign’s EchoLink password from your Keychain")
             }
             if let message {
-                Text(message).font(.caption2).foregroundStyle(.secondary)
+                Text(message).font(.astar(.caption2)).foregroundStyle(AstarTone.secondary)
             }
             Spacer()
         }

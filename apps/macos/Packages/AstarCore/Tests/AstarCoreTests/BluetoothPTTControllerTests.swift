@@ -22,12 +22,8 @@ private final class Rig {
     let controller: BluetoothPTTController
     var logged: [String] = []
 
-    /// `test` owns the scratch defaults suite and removes it in its teardown.
-    private let test: XCTestCase
-
-    init(_ test: XCTestCase, confirmed: [UUID] = [], answered: Bool = true) {
-        self.test = test
-        defaults = bluetoothScratchDefaults(cleanup: test)
+    init(confirmed: [UUID] = [], answered: Bool = true) {
+        defaults = bluetoothScratchDefaults()
         store = UserDefaultsBluetoothPTTLocalStore(defaults)
         for id in confirmed {
             store.confirm(
@@ -71,7 +67,7 @@ private final class Rig {
     /// An M600 remote-keys controller on this rig's session, so a press with
     /// no call takes the app's dial path. Its HID reader is a fake.
     func attachRemoteKeys() -> RemoteKeysRig {
-        let remote = RemoteKeysRig(test, session: session, station: station, defaults: defaults)
+        let remote = RemoteKeysRig(session: session, station: station, defaults: defaults)
         remote.controller.attach(device: RemoteKeysFixtures.m600)
         return remote
     }
@@ -95,7 +91,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     // MARK: - No Bluetooth manager without the feature
 
     func testNoCentralWithoutBluetoothConfig() {
-        let rig = Rig(self)
+        let rig = Rig()
         XCTAssertEqual(
             rig.factory.made.count, 0, "constructing the controller touches no Bluetooth")
 
@@ -117,7 +113,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testAttachWithAConfirmedUnitCreatesOneCentralAndTicksAt250ms() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
 
         rig.controller.attach(session: rig.session, spec: BLETestFixtures.spec)
 
@@ -131,7 +127,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     // MARK: - Never someone else's button: the identifier decides, not the name
 
     func testImportedSpecArrivesUnconfirmed() throws {
-        let defaults = bluetoothScratchDefaults(cleanup: self)
+        let defaults = bluetoothScratchDefaults()
         let url = try XCTUnwrap(
             Bundle.module.url(
                 forResource: "astar-config-v1-bleptt", withExtension: "astarconfig",
@@ -165,7 +161,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testSameNameDifferentIdentifierIsUnconfirmed() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.controller.attach(session: rig.session, spec: BLETestFixtures.spec)
         // B is LE-connected to this Mac already, under A's name.
         rig.central.connectedWithService = [
@@ -186,7 +182,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testSetupConnectsToTheOnlyUnitAndConfirmsOnItsRawPressOnly() {
-        let rig = Rig(self)
+        let rig = Rig()
         rig.controller.attach(session: rig.session, spec: BLETestFixtures.spec)
         rig.controller.beginSetup()
         XCTAssertTrue(rig.controller.awaitingConfirmation)
@@ -225,7 +221,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     /// confirmation it writes is one the next attach cannot find and setup
     /// repeats forever.
     func testSetupWithPreferredNameConfirmsAUnitThatReattaches() {
-        let rig = Rig(self)
+        let rig = Rig()
         let spec = BluetoothPTTSpec(
             deviceID: BLETestFixtures.deviceID, preferredName: BLETestFixtures.advertisedName)
         rig.controller.attach(session: rig.session, spec: spec)
@@ -266,7 +262,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     /// CCCD enable, or a stray 01) must not confirm a unit during setup: only
     /// a press after the window does.
     func testSettleWindowPressDoesNotConfirm() {
-        let rig = Rig(self)
+        let rig = Rig()
         rig.controller.attach(session: rig.session, spec: BLETestFixtures.spec)
         rig.controller.beginSetup()
         rig.central.setAdapter(.on)
@@ -294,13 +290,13 @@ final class BluetoothPTTControllerTests: XCTestCase {
     /// on this Mac is ever connected, and during setup neither is linked or
     /// confirmed by itself.
     func testTwoUnitsInRangeNeitherAutoConnects() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.controller.attach(session: rig.session, spec: BLETestFixtures.spec)
         rig.central.setAdapter(.on)
         rig.central.advertise(unitB, name: "B02PTT-1111")
         XCTAssertEqual(rig.central.connects.map { $0.id }, [], "B is not this Mac's button")
 
-        let fresh = Rig(self)
+        let fresh = Rig()
         fresh.controller.attach(session: fresh.session, spec: BLETestFixtures.spec)
         fresh.controller.beginSetup()
         fresh.central.setAdapter(.on)
@@ -318,7 +314,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     /// A second unit that appears after setup linked the first by itself
     /// drops that link, so its press can confirm nothing until Rob selects.
     func testASecondUnitDuringSetupDropsTheAutoLink() {
-        let rig = Rig(self)
+        let rig = Rig()
         rig.controller.attach(session: rig.session, spec: BLETestFixtures.spec)
         rig.controller.beginSetup()
         rig.central.setAdapter(.on)
@@ -350,7 +346,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     /// Outside setup `select` links only a unit confirmed on this Mac: a
     /// lookalike under Rob's name, picked from the list, is never linked.
     func testSelectOutsideSetupNeverLinksAnUnconfirmedUnit() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.controller.attach(session: rig.session, spec: BLETestFixtures.spec)
         rig.central.setAdapter(.on)
         rig.central.advertise(unitB, name: BLETestFixtures.advertisedName)
@@ -366,7 +362,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
         XCTAssertEqual(rig.keyLog, [])
 
         // Positive control: during setup an explicit select does link.
-        let setup = Rig(self)
+        let setup = Rig()
         setup.controller.attach(session: setup.session, spec: BLETestFixtures.spec)
         setup.controller.beginSetup()
         setup.central.setAdapter(.on)
@@ -380,7 +376,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testLookalikeWithoutTheServiceIsSkippedForTheSession() {
-        let rig = Rig(self)
+        let rig = Rig()
         rig.controller.attach(session: rig.session, spec: BLETestFixtures.spec)
         rig.controller.beginSetup()
         rig.central.setAdapter(.on)
@@ -402,7 +398,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testSearchEndsAfterThirtySeconds() {
-        let rig = Rig(self)
+        let rig = Rig()
         rig.controller.attach(session: rig.session, spec: BLETestFixtures.spec)
         rig.controller.beginSetup()
         rig.central.setAdapter(.on)
@@ -421,7 +417,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     // MARK: - Keying through the session
 
     func testPressReachesTheStationAsALease() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.attachAndPress()
 
         XCTAssertEqual(rig.keyLog, [press])
@@ -439,7 +435,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testRenewFailureLatchesMachine() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.attachAndPress()
         rig.station.leaseRenewError = Boom()
 
@@ -461,7 +457,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testRefusedPressLatchesMachine() {
-        let rig = Rig(self, confirmed: [unitA], answered: false)
+        let rig = Rig(confirmed: [unitA], answered: false)
         rig.attachAndPress()
 
         XCTAssertEqual(rig.keyLog, [], "refused at the client gate")
@@ -485,7 +481,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     // MARK: - A press with no call dials (M600 remote keys)
 
     func testIdlePressDialsAndDoesNotKey() {
-        let rig = Rig(self, confirmed: [unitA], answered: false)
+        let rig = Rig(confirmed: [unitA], answered: false)
         let remote = rig.attachRemoteKeys()
         remote.dialer.target = "2000@127.0.0.1"
 
@@ -505,7 +501,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testHeldThroughAnswerDoesNotKey() {
-        let rig = Rig(self, confirmed: [unitA], answered: false)
+        let rig = Rig(confirmed: [unitA], answered: false)
         let remote = rig.attachRemoteKeys()
         remote.dialer.target = "2000@127.0.0.1"
         rig.attachAndPress()
@@ -524,7 +520,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testPressWhileConnectingDialsNothing() {
-        let rig = Rig(self, confirmed: [unitA], answered: false)
+        let rig = Rig(confirmed: [unitA], answered: false)
         let remote = rig.attachRemoteKeys()
         remote.dialer.target = "2000@127.0.0.1"
         rig.session.setConnecting(true)
@@ -540,7 +536,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testPressWhileDialingDialsNothing() {
-        let rig = Rig(self, confirmed: [unitA], answered: false)
+        let rig = Rig(confirmed: [unitA], answered: false)
         let remote = rig.attachRemoteKeys()
         remote.dialer.target = "2000@127.0.0.1"
         rig.station.snapshotToReturn = CallSnapshot(
@@ -555,7 +551,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testIdlePressWithEmptyTargetSpeaksNothingToDial() {
-        let rig = Rig(self, confirmed: [unitA], answered: false)
+        let rig = Rig(confirmed: [unitA], answered: false)
         let remote = rig.attachRemoteKeys()
 
         rig.attachAndPress()
@@ -572,7 +568,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     /// up and answers −27. The button waits for its release, and nothing says
     /// a link or an over was lost.
     func testAPressThatStopsAPictureLatchesQuietly() async {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.station.leasePressError = StationError(
             code: StationError.pttLatchedCode, text: "ptt latched")
         var posted: [Announcement] = []
@@ -599,7 +595,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testVoxCloseDoesNotUnkeyHeldBluetooth() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.session.setVoxHangtime(0)
         rig.session.voxGate.config.attackMS = 0  // open on the first loud poll
         rig.session.setVoxEnabled(true)
@@ -615,7 +611,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testRenewAndTickFireWithPollingStopped() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.session.start()
         rig.session.stop()  // a non-call pane: the 20 Hz poll is paused
         rig.attachAndPress()
@@ -637,7 +633,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testTwoMissedKeyedProbesReleaseDropAndReconnect() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.attachAndPress()
         rig.central.autoReplyRSSI = nil
 
@@ -663,7 +659,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     /// A failed RSSI read is a miss like a missing reply: two failures in a
     /// row release at the second one, not a tick later.
     func testTwoFailedKeyedReadsReleaseAtTheSecondFailure() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.attachAndPress()  // pressed at 1 000 ms
         rig.central.autoFailRSSI = true
 
@@ -680,7 +676,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     // MARK: - Every way the button goes quiet ends unkeyed
 
     func testLinkLossMidPressReleasesAndReconnectsOnANewEpoch() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.attachAndPress()
 
         rig.central.drop(unitA, epoch: 1)
@@ -710,7 +706,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     /// the first press past the settle window keys. The relink itself sends
     /// nothing to the station.
     func testIdleLinkLossRelinksReadyAndTheFirstPressKeys() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.attachAndPress()
         rig.central.notify(unitA, epoch: 1, [0x00])
         XCTAssertEqual(rig.keyLog, [press, release])
@@ -735,7 +731,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     /// on: each relink is Ready and its first press keys, with no release
     /// needed first.
     func testIdleSleepAndAdapterCycleRelinkReadyAndTheFirstPressKeys() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.attachAndPress()
         rig.central.notify(unitA, epoch: 1, [0x00])
 
@@ -765,7 +761,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testAdapterOffMidPressReleases() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.attachAndPress()
 
         rig.central.setAdapter(.off)
@@ -780,7 +776,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testConfigSwitchDetachesAndReleases() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.attachAndPress()
 
         rig.controller.detach()
@@ -802,7 +798,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     /// unknown, and CoreBluetooth does not report an unchanged adapter again,
     /// so the controller must replay the state it already knows.
     func testReattachAfterConfigSwitchStillKeys() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.attachAndPress()
         rig.central.notify(unitA, epoch: 1, [0x00])
         // Released before the switch, so Disable emits no second release.
@@ -823,7 +819,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testSleepReleases() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.attachAndPress()
 
         rig.controller.systemWillSleep()
@@ -848,7 +844,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testTerminateReleases() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.attachAndPress()
 
         rig.controller.shutdown()
@@ -860,7 +856,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testForgetClearsTheConfirmationAndReleases() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.attachAndPress()
 
         rig.controller.forgetConfirmedButton()
@@ -872,7 +868,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testIdleLinkLossAndIdleMalformedAreNotForcedStops() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.controller.attach(session: rig.session, spec: BLETestFixtures.spec)
         rig.central.known = [
             BLEPeripheralRef(identifier: unitA, name: BLETestFixtures.advertisedName)
@@ -894,7 +890,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     }
 
     func testMalformedPayloadHexIsLoggedOncePerConnection() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.attachAndPress()
 
         rig.central.notify(unitA, epoch: 1, [0x02])
@@ -930,7 +926,7 @@ final class BluetoothPTTControllerTests: XCTestCase {
     /// `ci/guard-ble-ptt.sh` failing the build if anything under `apps/macos`
     /// calls the CoreBluetooth characteristic-write API (run in Step 21).
     func testCentralCommandSequenceIsExact() {
-        let rig = Rig(self, confirmed: [unitA])
+        let rig = Rig(confirmed: [unitA])
         rig.attachAndPress()
         rig.central.autoReplyRSSI = -50
         rig.tick(2)  // 1250: nothing due; 1500: the first keyed probe

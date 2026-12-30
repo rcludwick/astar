@@ -2,16 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
 
 final class DmrTalkgroupPickerTests: XCTestCase {
     private func defaults() -> UserDefaults {
-        let suite = "astar.tests.dmrused.\(UUID().uuidString)"
-        let d = UserDefaults(suiteName: suite)!
-        d.removePersistentDomain(forName: suite)
-        return d
+        ScratchSuite("dmrused").defaults
     }
 
     private func tgs(_ pairs: (UInt32, String)...) -> [DmrTalkgroup] {

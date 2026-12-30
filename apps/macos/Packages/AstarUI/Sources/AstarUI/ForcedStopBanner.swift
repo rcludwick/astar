@@ -40,9 +40,9 @@ struct ForcedStopBanner: View {
                     shortName: shortName, now: now,
                     keyedSince: session.keyedSince)
                 {
-                    Label(text, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                    Label(text, icon: .warningFill)
+                        .font(.astar(.caption))
+                        .foregroundStyle(AstarColor.warnText)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 14)

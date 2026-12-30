@@ -19,8 +19,8 @@ struct MicProfilesView: View {
                 Text(
                     "No mic profiles yet. Add one with the + above and characterize it in the analyzer."
                 )
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
                 .listRowSeparator(.hidden)
             } else {
                 ForEach(session.micProfiles) { profile in
@@ -42,7 +42,7 @@ struct MicProfilesView: View {
 
 /// One saved mic profile: rename (text field), the notch frequencies it filters,
 /// and a trash button. Mirrors the saved-config card styling.
-private struct MicProfileRow: View {
+struct MicProfileRow: View {
     let profile: MicProfile
     @Environment(CallSession.self) private var session
     @State private var name: String
@@ -54,16 +54,15 @@ private struct MicProfileRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                TextField("Name", text: $name)
-                    .textFieldStyle(.roundedBorder)
+            HStack(spacing: AstarSpace.gutter) {
+                AstarTextField("Name", text: $name)
                     .onSubmit(commitRename)
                 Button(role: .destructive) {
                     session.deleteMicProfile(id: profile.id)
                 } label: {
-                    Image(systemName: "trash").foregroundStyle(.red)
+                    AstarIconView(.trash).foregroundStyle(AstarColor.bad)
                 }
-                .buttonStyle(.borderless)
+                .astarIconButton(gap: AstarSpace.gutter)
                 .help("Delete this mic profile")
                 // astar-a9c3 F4: icon-only.
                 .accessibilityLabel("Delete this mic profile")
@@ -77,14 +76,14 @@ private struct MicProfileRow: View {
                     ? "pass-through"
                     : "Filters " + freqs.map { "\(Int($0)) Hz" }.joined(separator: ", ")
             )
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(freqs.isEmpty ? Color.secondary : Color.red)
+            .font(.astar(.caption, face: .digits))
+            .foregroundStyle(freqs.isEmpty ? AstarColor.secondary : AstarColor.badText)
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding(8)
         .background(
-            Color.secondary.opacity(0.06),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            AstarColor.card,
+            in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous))
     }
 
     private func commitRename() {

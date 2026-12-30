@@ -2,15 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
 
 final class MicProfileStoreTests: XCTestCase {
     private func store() -> UserDefaultsMicProfileStore {
-        UserDefaultsMicProfileStore(
-            UserDefaults(
-                suiteName: "astar.tests.mic.\(ProcessInfo.processInfo.globallyUniqueString)")!)
+        UserDefaultsMicProfileStore(ScratchSuite("mic").defaults)
     }
 
     private func profile(_ id: String, _ name: String) -> MicProfile {

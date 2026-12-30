@@ -10,10 +10,9 @@
 //! leaves this machine and nothing is transmitted.
 #![cfg(feature = "sstv")]
 
-use std::io::ErrorKind;
 use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -26,7 +25,7 @@ use astar_iax::{IncomingAuthPolicy, IncomingCallPolicy};
 use astar_iax_core::Subclass;
 use astar_iax_core::frame::{Frame, FullFrame, encode, is_media, parse_lenient};
 use astar_iax_core::ie::Ies;
-use astar_iax_core::subclass::{FrameType, IaxCommand, VoiceFormat};
+use astar_iax_core::subclass::{ControlSubclass, FrameType, IaxCommand, VoiceFormat};
 use astar_record::pcap::read_pcap;
 use astar_station::{
     AnswerPolicy, CallStatus, ConsoleSession, NodeConfig, OperatingMode, SstvConfig, SstvContext,
@@ -36,6 +35,12 @@ use serde_json::Value;
 
 const PEER_CALL: u16 = 13885;
 const FRAME: usize = 160;
+/// Frames of quiet before the picture: six seconds, so the caller is ahead
+/// ([`AHEAD`]) before the packets kept with the picture begin.
+const QUIET: usize = 300;
+/// How far ahead of the node's playback the caller sends, in frames: two
+/// seconds.
+const AHEAD: usize = 100;
 
 fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
@@ -114,18 +119,19 @@ fn new_datagram() -> Vec<u8> {
     })))
 }
 
-/// Acknowledge everything the node sends, without waiting.
-fn pump_acks(sock: &UdpSocket, node: SocketAddr) {
+/// Acknowledge everything the node sends, without waiting. True when its
+/// ANSWER was among it.
+fn pump_acks(sock: &UdpSocket, node: SocketAddr) -> bool {
     let mut buf = [0u8; 4096];
+    let mut answered = false;
     loop {
-        let n = match sock.recv_from(&mut buf) {
-            Ok((n, _)) => n,
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => return,
-            Err(_) => return,
+        let Ok((n, _)) = sock.recv_from(&mut buf) else {
+            return answered;
         };
         let Ok(Frame::Full(f)) = parse_lenient(&buf[..n]) else {
             continue;
         };
+        answered |= f.subclass == Subclass::Control(ControlSubclass::Answer);
         if !matches!(f.subclass, Subclass::Iax(IaxCommand::Ack)) {
             let ack = enc(&Frame::Full(Box::new(FullFrame {
                 source_call: PEER_CALL,
@@ -181,6 +187,27 @@ impl astar_audio::AudioBackend for PulledOutput {
     }
 }
 
+/// Run this thread ahead of ordinary work, as the system runs a sound card's.
+///
+/// The app's output is pulled by a real-time audio thread, which a busy
+/// machine doesn't hold up. The thread that stands in for it here is an
+/// ordinary one, and beside other tests it was held up for 100 to 200 ms at
+/// a time. The mixer skips what is that overdue, so the picture's header was
+/// heard with holes in it and no picture started. The far end needs the same:
+/// it is another machine, not one short of processor time.
+///
+/// Only macOS lets a program ask for this without special rights; elsewhere
+/// the thread stays an ordinary one.
+fn run_as_audio() {
+    #[cfg(target_os = "macos")]
+    // SAFETY: takes no pointer, and changes only the calling thread.
+    let refused = unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0)
+    };
+    #[cfg(target_os = "macos")]
+    assert_eq!(refused, 0, "audio priority");
+}
+
 /// A loopback node whose output bus is pulled on a real clock.
 fn node_station() -> Station {
     let cfg = StationConfig {
@@ -198,8 +225,10 @@ fn node_station() -> Station {
         }),
         ..StationConfig::default()
     };
-    let sink: PullSink = Arc::new(|_| {});
-    Station::with_shared_session(
+    // Called on the pull thread, every tick.
+    let asked = Once::new();
+    let sink: PullSink = Arc::new(move |_| asked.call_once(run_as_audio));
+    let station = Station::with_shared_session(
         cfg,
         Arc::new(Mutex::new(ConsoleSession::new())),
         Box::new(move || {
@@ -208,7 +237,13 @@ fn node_station() -> Station {
                 output: PullBackend::new(Arc::clone(&sink)),
             })
         }),
-    )
+    );
+    // No jitter buffer: audio plays in the order it arrives, and none is
+    // skipped for being late. These tests are about the packets kept with a
+    // picture, and one frame skipped in its one-second header means no
+    // picture. The buffer has its own tests, on a clock they control.
+    station.set_rx_jitter(false, 0, 0);
+    station
 }
 
 struct Caller {
@@ -216,15 +251,26 @@ struct Caller {
     node: SocketAddr,
 }
 
+/// Dial the node. From here on the caller has to keep acknowledging what the
+/// node sends, or after about 15 s the node takes it for gone and hangs up.
+/// So have the audio ready first ([`on_the_wire`]) and play it at once:
+/// preparing it takes longer than that on a very busy machine.
 fn answered_caller(station: &Station) -> Caller {
+    run_as_audio();
     let node = station.node_bind_addr().expect("node listener bound");
     let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
     sock.set_read_timeout(Some(ms(20))).unwrap();
     sock.send_to(&new_datagram(), node).unwrap();
+    // Wait for the ANSWER itself, as a real caller does. The station's status
+    // says "answered" as soon as it decides to, which can be before the node
+    // has sent its ACCEPT and settled the codec. Reading the status is also
+    // what lets the station answer, so it is read on every pass.
+    let mut answered = false;
     assert!(
         wait_for(5, || {
-            pump_acks(&sock, node);
-            station.snapshot().status == CallStatus::Answered
+            let taken = station.snapshot().status == CallStatus::Answered;
+            answered |= pump_acks(&sock, node);
+            taken && answered
         }),
         "the loopback call must be answered"
     );
@@ -232,30 +278,50 @@ fn answered_caller(station: &Station) -> Caller {
     Caller { sock, node }
 }
 
+/// The Robot 36 recording with [`QUIET`] frames of quiet before it and three
+/// seconds after, as the µ-law mini frames a caller sends.
+fn on_the_wire() -> Vec<Vec<u8>> {
+    let mut audio = vec![0i16; QUIET * FRAME];
+    audio.extend(robot36());
+    audio.extend(std::iter::repeat_n(0, 3 * 8_000));
+    audio
+        .chunks(FRAME)
+        .enumerate()
+        .map(|(i, pcm)| {
+            let stamp = u16::try_from((40 + i * 20) % 65_536).unwrap();
+            let mut b = PEER_CALL.to_be_bytes().to_vec();
+            b.extend_from_slice(&stamp.to_be_bytes());
+            b.extend(pcm.iter().map(|&x| astar_codec::g711::ulaw_encode(x)));
+            b.resize(4 + FRAME, 0xff);
+            b
+        })
+        .collect()
+}
+
 impl Caller {
-    /// Send `audio` as µ-law mini frames, one every 20 ms on a deadline
-    /// clock. Frames `swap` and `swap + 1` go the wrong way round; frame
-    /// `lost` (if any) is never sent.
-    fn play(&self, audio: &[i16], swap: Option<usize>, lost: Option<usize>) {
-        let frames: Vec<Vec<u8>> = audio
-            .chunks(FRAME)
-            .enumerate()
-            .map(|(i, pcm)| {
-                let stamp = u16::try_from((40 + i * 20) % 65_536).unwrap();
-                let mut b = PEER_CALL.to_be_bytes().to_vec();
-                b.extend_from_slice(&stamp.to_be_bytes());
-                b.extend(pcm.iter().map(|&x| astar_codec::g711::ulaw_encode(x)));
-                b.resize(4 + FRAME, 0xff);
-                b
-            })
-            .collect();
+    /// Send `frames`, one every 20 ms on a deadline clock, and check that
+    /// the call lasted. Frames `swap` and `swap + 1` go the wrong way round;
+    /// frame `lost` (if any) is never sent.
+    ///
+    /// The opening quiet goes out faster than that, until the caller is
+    /// [`AHEAD`] frames ahead of what the node plays, and it stays there. The
+    /// node's network threads are ordinary ones, and on a busy machine they
+    /// are held up for half a second at a time. With two seconds in hand that
+    /// leaves no hole in what is heard. See also [`node_station`].
+    fn play(
+        &self,
+        station: &Station,
+        frames: &[Vec<u8>],
+        swap: Option<usize>,
+        lost: Option<usize>,
+    ) {
         let mut order: Vec<usize> = (0..frames.len()).collect();
         if let Some(k) = swap {
             order.swap(k, k + 1);
         }
         let start = Instant::now();
         for (slot, &i) in order.iter().enumerate() {
-            let due = start + ms(20) * u32::try_from(slot).unwrap();
+            let due = start + ms(20) * u32::try_from(slot - AHEAD.min(slot / 2)).unwrap();
             if let Some(wait) = due.checked_duration_since(Instant::now()) {
                 thread::sleep(wait);
             }
@@ -264,6 +330,11 @@ impl Caller {
             }
             pump_acks(&self.sock, self.node);
         }
+        assert_eq!(
+            station.snapshot().status,
+            CallStatus::Answered,
+            "the call must last as long as the picture"
+        );
     }
 }
 
@@ -281,27 +352,52 @@ fn sstv_on(station: &Station, dir: &Path) {
     });
 }
 
+/// Wait until every picture that started has been reported.
+///
+/// The picture is decoded twice, once from what was heard and once from its
+/// packets, and each decode takes anything from two seconds to many minutes,
+/// depending on the core it gets and what else is running. So how long it
+/// takes says nothing. What counts is that it ends: the wait lasts while a
+/// decode or a save is under way, and is over the moment none is. The time
+/// limit is only for a decode that never returns.
+fn wait_until_reported(station: &Station) {
+    let stuck = Instant::now() + Duration::from_secs(60 * 60);
+    while station.sstv_busy_for_test() {
+        assert!(
+            Instant::now() < stuck,
+            "a picture is stuck: {:?}",
+            station.sstv_state()
+        );
+        thread::sleep(ms(20));
+    }
+}
+
 #[test]
 fn an_allstar_picture_keeps_its_packets_beside_the_png() {
     let dir = scratch("kept");
+    let frames = on_the_wire();
     let station = node_station();
     sstv_on(&station, &dir);
     let caller = answered_caller(&station);
 
-    let mut audio = vec![0i16; 8_000];
-    audio.extend(robot36());
-    audio.extend(std::iter::repeat_n(0, 3 * 8_000));
     // Swapped and lost frames both inside the picture.
-    let swap = 8_000 / FRAME + 600;
-    let lost = 8_000 / FRAME + 1_100;
-    caller.play(&audio, Some(swap), Some(lost));
+    let swap = QUIET + 600;
+    let lost = QUIET + 1_100;
+    caller.play(&station, &frames, Some(swap), Some(lost));
 
+    let heard = station.snapshot();
     assert!(
-        wait_for(20, || station.sstv_state().last.is_some_and(|l| !l.lost)),
-        "the picture never ended: {:?}",
+        wait_for(20, || station.sstv_state().seq > 0),
+        "no picture started, with {} underruns: {:?}",
+        heard.rx_underruns,
         station.sstv_state()
     );
+    wait_until_reported(&station);
     let state = station.sstv_state();
+    assert!(
+        state.last.as_ref().is_some_and(|l| !l.lost),
+        "the picture was lost: {state:?}"
+    );
     let newest = state.last.clone().unwrap();
     assert_eq!(newest.mode, "Robot 36");
     assert!(state.error.is_none(), "{:?}", state.error);
@@ -345,17 +441,17 @@ fn an_allstar_picture_keeps_its_packets_beside_the_png() {
 #[test]
 fn with_sstv_off_no_packets_are_kept() {
     let dir = scratch("off");
+    let frames = on_the_wire();
     let station = node_station();
     sstv_on(&station, &dir);
     station.sstv_configure(None).unwrap();
     let caller = answered_caller(&station);
-    let mut audio = vec![0i16; 8_000];
-    audio.extend(robot36());
-    audio.extend(std::iter::repeat_n(0, 3 * 8_000));
-    caller.play(&audio, None, None);
-    // As long as the test above gives its picture to land.
+    caller.play(&station, &frames, None, None);
+    // A decoder left in place would have started the picture by now, long
+    // before it could finish one.
     let landed = wait_for(20, || {
-        station.sstv_state().last.is_some() || !files(&dir, "png").is_empty()
+        let state = station.sstv_state();
+        state.seq > 0 || state.last.is_some() || !files(&dir, "png").is_empty()
     });
     station.disconnect();
     assert!(!landed, "nothing decoded: {:?}", station.sstv_state());

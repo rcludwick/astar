@@ -79,19 +79,19 @@ struct DetectedVocoderRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "circle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                AstarIconView(.circle)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .frame(height: 16)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.callout).lineLimit(1)
+                    Text(title).font(.astar(.callout)).lineLimit(1)
                     Text(candidate.serial)
-                        .font(.caption.monospaced())
+                        .font(.astar(.caption, face: .mono))
                         .textSelection(.enabled)
                     Text(candidate.port)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption2))
+                        .foregroundStyle(AstarTone.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -113,8 +113,8 @@ struct DetectedVocoderRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8)
         .background(
-            Color.secondary.opacity(0.06),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            AstarColor.card,
+            in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(
             "Detected stick, \(title), serial \(candidate.serial), not in use yet")
@@ -126,10 +126,10 @@ struct DetectedVocoderRow: View {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Checking…").font(.caption.weight(.medium))
+                    Text("Checking…").font(.astar(.caption, .medium))
                     Text("Asking the chip what it is. This takes a couple of seconds.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption2))
+                        .foregroundStyle(AstarTone.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -144,10 +144,10 @@ struct DetectedVocoderRow: View {
                 )
                 .fixedSize(horizontal: false, vertical: true)
             } icon: {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                AstarIconView(.warningFill).foregroundStyle(AstarColor.warn)
             }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+            .font(.astar(.caption2))
+            .foregroundStyle(AstarTone.secondary)
             outcomeLine
         } else {
             outcomeLine
@@ -159,27 +159,27 @@ struct DetectedVocoderRow: View {
         if let outcome = vocoders.outcomes[candidate.serial], !outcome.isTrusted {
             let summary = VocoderOutcomeSummary(outcome)
             HStack(alignment: .top, spacing: 6) {
-                Image(systemName: summary.systemImage)
-                    .foregroundStyle(Color.orange)
+                AstarIconView(summary.icon)
+                    .foregroundStyle(AstarColor.warn)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(summary.title).font(.caption.weight(.medium))
+                    Text(summary.title).font(.astar(.caption, .medium))
                     Text(summary.detail)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption2))
+                        .foregroundStyle(AstarTone.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if outcome.result == .unsupported {
                         Text(
                             "astar drives the AMBE-3000 (DVstick 30, ThumbDV) and the "
                                 + "AMBE-3003 (DVstick 33)."
                         )
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption2))
+                        .foregroundStyle(AstarTone.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
-            .font(.caption)
+            .font(.astar(.caption))
         }
     }
 }

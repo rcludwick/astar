@@ -186,7 +186,7 @@ struct SpectrumGridlines: View {
         ZStack {
             ForEach([Float(0), -60, -120], id: \.self) { db in
                 HLineShape(fraction: SpectrumAxis.y(db, height: 1))
-                    .stroke(Color.secondary.opacity(0.25), lineWidth: 0.5)
+                    .stroke(AstarColor.gridline, lineWidth: 0.5)
             }
         }
     }
@@ -212,7 +212,7 @@ struct SpectrumFrequencyTicks: View {
                         i == 0
                         ? .bottomLeading
                         : (i == ticks.count - 1 ? .bottomTrailing : .bottom)
-                    Text(tick.label).font(.caption2).foregroundColor(.secondary)
+                    Text(tick.label).font(.astar(.caption2)).foregroundColor(AstarColor.secondary)
                         .pinned(
                             anchor,
                             at: CGPoint(x: CGFloat(frac) * geo.size.width, y: geo.size.height))
@@ -231,10 +231,15 @@ extension View {
     /// by its bottom-leading corner, its top centre, and so on. This is what
     /// drawing text at a point with an anchor does, down to the fraction of a
     /// pixel: the shift is a geometry effect, which layout does not round.
-    func pinned(_ anchor: UnitPoint, at point: CGPoint) -> some View {
+    ///
+    /// With `width`, a view that would reach past 0 or `width` there is moved
+    /// in until it touches that edge.
+    func pinned(
+        _ anchor: UnitPoint, at point: CGPoint, within width: CGFloat? = nil
+    ) -> some View {
         ZStack(alignment: .topLeading) {
             Color.clear
-            fixedSize().modifier(PinnedEffect(anchor: anchor, point: point))
+            fixedSize().modifier(PinnedEffect(anchor: anchor, point: point, width: width))
         }
     }
 }
@@ -243,6 +248,7 @@ extension View {
 private struct PinnedEffect: GeometryEffect {
     let anchor: UnitPoint
     let point: CGPoint
+    let width: CGFloat?
 
     var animatableData: EmptyAnimatableData {
         get { EmptyAnimatableData() }
@@ -250,9 +256,11 @@ private struct PinnedEffect: GeometryEffect {
     }
 
     func effectValue(size: CGSize) -> ProjectionTransform {
-        ProjectionTransform(
+        var x = point.x - size.width * anchor.x
+        if let width { x = max(0, min(x, width - size.width)) }
+        return ProjectionTransform(
             CGAffineTransform(
-                translationX: point.x - size.width * anchor.x,
+                translationX: x,
                 y: point.y - size.height * anchor.y))
     }
 }

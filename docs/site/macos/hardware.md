@@ -161,7 +161,7 @@ Everything about your sticks lives in **Settings → Hardware**: which ones asta
 
 ### Using a stick
 
-Open **Settings** (the gear icon in the footer, or ⌘,) and go to **Hardware**. Now plug a vocoder stick in. Within a couple of seconds a row for it appears in the list, with no button to press first. The same list also appears on the setup wizard's dongle page.
+Open **Settings** (the gear button at the top right of the window, or ⌘,) and go to **Hardware**. Now plug a vocoder stick in. Within a couple of seconds a row for it appears in the list, with no button to press first. The same list also appears on the setup wizard's dongle page.
 
 What happens next depends on which kind of stick it is.
 
@@ -238,20 +238,20 @@ Some devices change audio format mid-call. For example, a Bluetooth headset play
 
 When the Mac's main output is routed to a USB radio interface, audio goes directly into the radio rather than a room speaker. The **monitor** plays a second copy of that output on another device (such as the Mac's speakers or headphones) so you can hear what is sent to the radio.
 
-**Turn it on in Quick settings.** Open **Quick settings** → **Speaker**. Under **Out** and **Vol**, set the **Monitor** menu (default **Off**) to a second device. Playback starts immediately, even mid-call. Choose **Off** to stop. The selection saves to the active config.
+**Turn it on in Quick settings.** Open **Quick settings** → **Speaker**. Under **Out** and **Vol**, click the button beside **Monitor**, which shows **Off** to begin with. A list of your output devices opens under it. Pick a second device. Playback starts immediately, even mid-call. Choose **Off** to stop. The selection saves to the active config.
 
 **Turn it on in a config.** Each config card in Settings → Configs includes a **Monitor** row beneath **Output**. Each config stores its own monitor, so a radio-interface config can monitor on Mac speakers while a headset config leaves it off. See [Configs](configs.md).
 
-**Set monitor volume.** Once a monitor device is selected, a **Volume** slider (0 to 400%) appears beneath the menu, independent of the main output **Vol**. In Quick settings, click **Save changes** to persist the volume to the config.
+**Set monitor volume.** Once a monitor device is selected, a **Volume** slider (0 to 400%) appears beneath **Monitor**, independent of the main output **Vol**. In Quick settings, click **Save changes** to persist the volume to the config.
 
-**Mute from call controls.** While a monitor is active, a speaker button appears in the call controls between the packet capture button and **Disconnect**. Click it to mute or unmute the monitor; a gray **Muted** tag appears beside the Monitor menu while muted. Muting is per-session and resets to unmuted on restart.
+**Mute from call controls.** While a monitor is active, a speaker button appears in the call controls between the packet capture button and **Disconnect**. Click it to mute or unmute the monitor; a gray **Muted** tag appears beside the chosen monitor device while muted. Muting is per-session and resets to unmuted on restart.
 
 **What you hear.** The monitor plays the same audio as the main output (incoming station audio and astar playback), excluding your own microphone. Because it plays through a second audio device, it can trail the main output by up to ~150 ms.
 
 **Status messages:**
 
 * **Monitor turned off: it was the same device as the output.** The monitor cannot use the same device as the main output. If you switch **Out** to the current monitor device, astar sets the monitor to **Off** and displays this message. Select a different device to re-enable monitoring.
-* **Monitor unavailable** (with reason). A red triangle appears beside the menu if the monitor device cannot be opened (for example, when unplugged or turned off). Main output playback continues, and monitoring resumes automatically when the device returns.
+* **Monitor unavailable** (with reason). A red triangle appears beside the device's name if the monitor device cannot be opened (for example, when unplugged or turned off). Main output playback continues, and monitoring resumes automatically when the device returns.
 
 !!! note
     On AllStarLink (IAX2) calls, the monitor can keep its audio device open after hangup, playing silence and preventing a Bluetooth or USB speaker from sleeping. Select **Off** to release the device. This is tracked on the backlog as `astar-monitor-idle-close`.

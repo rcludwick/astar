@@ -159,6 +159,102 @@ class CompareShotsTests(unittest.TestCase):
         self.assertIn("levels-opne-light.png", result.stderr)
         self.assertIn("not in the baseline", result.stderr)
 
+    # --expect: a file of patterns naming the pictures that may move.
+
+    def run_expecting(self, text):
+        path = os.path.join(self.tmp.name, "expect.txt")
+        with open(path, "w") as f:
+            f.write(text)
+        return self.run_script("--expect", path)
+
+    def changed(self, name):
+        """A picture that is black in the current folder and grey before."""
+        picture(os.path.join(self.baseline, name))
+        picture(os.path.join(self.current, name), color=(0, 0, 0, 255))
+
+    def test_expected_change_passes(self):
+        self.changed("a-light.png")
+        self.both("b-light.png")
+        status, lines = self.run_expecting("# what moves\n\na-*\n")
+        self.assertEqual(status, 0, lines)
+        self.assertEqual(lines, [])
+        # Still marked up, so the change can be looked at.
+        self.assertTrue(os.path.exists(os.path.join(self.current, "diff", "a-light.png")))
+
+    def test_unexpected_change_fails(self):
+        self.changed("a-light.png")
+        self.changed("b-light.png")
+        status, lines = self.run_expecting("a-*\n")
+        self.assertEqual(status, 1)
+        self.assertEqual(lines, ["b-light.png: 558000 pixels differ"])
+
+    def test_must_change_but_did_not_fails(self):
+        self.both("a-light.png")
+        status, lines = self.run_expecting("a-*\n")
+        self.assertEqual(status, 1)
+        self.assertEqual(lines, ["a-*: expected a change, none seen"])
+
+    def test_optional_pattern_may_match_nothing(self):
+        self.both("a-light.png")
+        status, lines = self.run_expecting("?a-*\n")
+        self.assertEqual(status, 0, lines)
+
+    def test_optional_pattern_allows_a_change(self):
+        self.changed("a-light.png")
+        status, lines = self.run_expecting("?a-*\n")
+        self.assertEqual(status, 0, lines)
+
+    def test_expected_size_change_passes(self):
+        picture(os.path.join(self.baseline, "a-light.png"), size=(620, 900))
+        picture(os.path.join(self.current, "a-light.png"), size=(620, 902))
+        status, lines = self.run_expecting("a-*\n")
+        self.assertEqual(status, 0, lines)
+
+    def test_new_picture_needs_a_line(self):
+        self.both("a-light.png")
+        picture(os.path.join(self.current, "c-light.png"))
+        status, lines = self.run_expecting("# nothing\n")
+        self.assertEqual(status, 1)
+        self.assertEqual(lines, ["c-light.png: not in baseline"])
+        status, lines = self.run_expecting("c-*\n")
+        self.assertEqual(status, 0, lines)
+
+    def test_missing_picture_always_fails(self):
+        self.both("b-light.png")
+        picture(os.path.join(self.baseline, "a-light.png"))
+        status, lines = self.run_expecting("?a-*\n")
+        self.assertEqual(status, 1)
+        self.assertEqual(lines, ["a-light.png: missing from current"])
+
+    def test_a_trailing_comment_is_not_part_of_the_pattern(self):
+        self.changed("a-light.png")
+        self.changed("b-light.png")
+        status, lines = self.run_expecting("a-*    must change\n")
+        self.assertEqual(status, 2, lines)
+        status, lines = self.run_expecting("a-*    # must change\n?b-*# may change\n")
+        self.assertEqual(status, 0, lines)
+
+    def test_whitespace_inside_a_pattern_is_a_usage_error(self):
+        self.both("a-light.png")
+        path = os.path.join(self.tmp.name, "expect.txt")
+        for text in ("a-*    must change\n", "?a-*\tmay change\n", "a light\n"):
+            with open(path, "w") as f:
+                f.write("# first line\n" + text)
+            result = subprocess.run(
+                [sys.executable, "-I", SCRIPT, self.baseline, self.current, "--expect", path],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 2, text)
+            self.assertIn("line 2", result.stderr, text)
+            self.assertIn("whitespace", result.stderr, text)
+
+    def test_unreadable_expect_file_is_a_usage_error(self):
+        self.both("a-light.png")
+        status, _ = self.run_script("--expect", os.path.join(self.tmp.name, "none.txt"))
+        self.assertEqual(status, 2)
+        status, _ = self.run_expecting("?\n")
+        self.assertEqual(status, 2)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

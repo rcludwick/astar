@@ -23,7 +23,11 @@ when the call ends. It is in the macOS app. The Windows/Linux client is paused a
    the graph starts to move.
 2. Choose the microphone by its name in the **Microphone** list, and type a name
    under **Profile name**. A profile belongs to one particular microphone, so it
-   cannot be saved while the list says **System Default**.
+   cannot be saved while the list says **System Default**. A red outline with a red
+   triangle beside it means that more than one microphone has that name. astar can't
+   tell them apart, so it can't open the one you choose. Unplug one of them. If one is
+   a combined (aggregate) device you made yourself, you can rename it in *Audio MIDI
+   Setup* instead.
 3. Click **Analyze** and stay silent until the graph shows its result, about two
    seconds. astar looks for steady tones louder than the **threshold**, which the
    next section explains.
@@ -90,6 +94,23 @@ The marks mean the same as in 2D:
   middle of the graph edge on, so it looks like a single red line. Tones very
   close together share one sheet.
 
+You can drag this graph to
+[look from another angle](spectrum.md#looking-from-another-angle), like the call
+spectrum. The two share one angle, so turning one turns the other. The marks turn with
+the graph:
+
+* The **red sheets** stay on their tones. From straight above you look down on their
+  top edges, and each is a thin red line from the front to the back. When the graph
+  is turned far to one side there is less room at the front, so some sheets lose their
+  number. If the tones are close together, all of them can. Double-click the graph to
+  see the numbers again.
+* The **threshold** and **background** lines show a height, and height can't be seen
+  from straight above. So they fade out as you near the top. Drag upward to come down
+  again, or double-click the graph, before you move the threshold.
+
+From above, a steady tone is an unbroken stripe from the front to the back, and a word
+is a patch that moves away.
+
 The bottom of the 3D graph is −100 dBFS and the ridges reach their full height at
 −20 dBFS, the same range as the threshold slider. A microphone's noise is much
 quieter than a call, so the **3D noise floor** setting, which belongs to the call
@@ -116,4 +137,5 @@ spectrum:
   with no TX and RX labels. Rainbow has its strip from quiet to loud.
 
 VoiceOver reads the switch as "Spectrum view", with the current choice, and reads
-the threshold from its slider. It skips the drawing itself.
+the threshold from its slider. It skips the drawing itself. When the 3D graph is turned,
+VoiceOver also finds the button that takes it back, "Reset the 3D angle".

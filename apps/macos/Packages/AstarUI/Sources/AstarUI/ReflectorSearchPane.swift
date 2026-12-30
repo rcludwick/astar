@@ -54,6 +54,7 @@ struct ReflectorSearchPane: View {
     @Environment(ReflectorDirectory.self) private var reflectors
     @Environment(AllStarDirectory.self) private var allstar
     @Environment(CallSession.self) private var session
+    @Environment(\.dynamicTypeSize) private var textSize
 
     @State private var query = ""
     /// The filter the operator chose. Kept apart from the one shown so a
@@ -123,23 +124,22 @@ struct ReflectorSearchPane: View {
                             ? "Reflectors"
                             : "Reflectors and EchoLink"
                 )
-                .font(.headline)
+                .font(.astar(.headline))
                 Spacer()
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, AstarSpace.paneH)
+            .padding(.vertical, PaneBackButton.headerEdge)
 
-            HStack(spacing: 8) {
-                HStack(spacing: 5) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
+            SearchAndFilterLayout(leastSearch: echolinkStations == nil ? 180 : 225) {
+                HStack(spacing: Self.searchGap) {
+                    AstarIconView(.search)
+                        .foregroundStyle(AstarTone.secondary)
                         .accessibilityHidden(true)
-                    TextField(
+                    AstarTextField(
                         echolinkStations == nil
                             ? "Name, place or sponsor" : "Name, place, callsign or node",
-                        text: $query
+                        text: $query, bordered: false
                     )
-                    .textFieldStyle(.plain)
                     .disableAutocorrection(true)
                     .focused($searchFocused)
                     .accessibilityLabel(
@@ -149,34 +149,28 @@ struct ReflectorSearchPane: View {
                         Button {
                             query = ""
                         } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
+                            AstarIconView(.cancelFill)
+                                .foregroundStyle(AstarTone.secondary)
                         }
-                        .buttonStyle(.borderless)
+                        .astarIconButton(gap: Self.searchGap)
                         .accessibilityLabel("Clear search")
                     }
                 }
                 .padding(.horizontal, 7)
-                .padding(.vertical, 5)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
-
-                // A menu, not segments: six networks plus "All" will not
+                .frame(minHeight: AstarMetrics.fieldHeight)
+                .background(
+                    AstarColor.wellFaint, in: RoundedRectangle(cornerRadius: AstarRadius.well)
+                )
+                .frame(minHeight: AstarMetrics.touchTarget)
+                // A pop-up, not segments: six networks plus "All" will not
                 // fit across a 330 pt popover, and the filter is a
                 // narrowing tool rather than a mode.
-                Picker(
-                    "Network",
-                    selection: Binding(get: { filter }, set: { chosenFilter = $0 })
-                ) {
-                    Text("All networks").tag(DirectorySearchNetwork?.none)
-                    ForEach(availableNetworks, id: \.id) { network in
-                        filterItem(network).tag(DirectorySearchNetwork?.some(network))
-                    }
-                }
-                .labelsHidden()
-                .fixedSize()
-                .accessibilityLabel("Network filter")
+                AstarPickerRow(
+                    "Network filter",
+                    selection: Binding(get: { filter }, set: { chosenFilter = $0 }),
+                    options: filterOptions)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, AstarSpace.paneH)
             .padding(.bottom, 8)
             .onChange(of: query) { _ in refresh() }
             .onChange(of: chosenFilter) { _ in refresh() }
@@ -264,28 +258,26 @@ struct ReflectorSearchPane: View {
             onBack()
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+                rowHeader {
                     // Directory text is written by whoever runs the
                     // station: shown verbatim, never as markup.
                     Text(verbatim: station.call)
-                        .font(.callout.weight(.medium))
-                        .lineLimit(1)
+                        .font(.astar(.callout, .medium))
+                        .lineLimit(headerLines)
                     Text(verbatim: String(station.node))
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 6)
+                        .font(.astar(.caption, face: .mono))
+                        .foregroundStyle(AstarTone.secondary)
+                        .lineLimit(headerLines)
+                } tags: {
                     networkBadge(DirectorySearchNetwork.echolink.displayName)
                 }
                 Text(verbatim: subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
+                    .lineLimit(subtitleLines)
             }
-            .contentShape(Rectangle())
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.plain)
+        .astarListRowButton()
         .accessibilityLabel(Text(verbatim: station.call))
         .accessibilityValue(
             Text(verbatim: "EchoLink, node \(station.node), \(subtitle)")
@@ -311,51 +303,77 @@ struct ReflectorSearchPane: View {
             onBack()
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+                rowHeader {
                     Text(verbatim: "\(node.node)  \(node.callsign)")
-                        .font(.callout.weight(.medium))
-                        .lineLimit(1)
-                    Spacer(minLength: 6)
+                        .font(.astar(.callout, .medium))
+                        .lineLimit(headerLines)
+                } tags: {
                     networkBadge(DirectorySearchNetwork.allstar.displayName)
                 }
                 if !subtitle.isEmpty {
                     Text(verbatim: subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .font(.astar(.caption))
+                        .foregroundStyle(AstarTone.secondary)
+                        .lineLimit(subtitleLines)
                 }
             }
-            .contentShape(Rectangle())
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.plain)
+        .astarListRowButton()
         .accessibilityLabel(Text(verbatim: "\(node.node) \(node.callsign)"))
         .accessibilityValue(Text(verbatim: "AllStar, \(subtitle)"))
         .accessibilityHint("Fills the dial field")
     }
 
+    /// A row's first line: what it is called, and its tags at the far end. At
+    /// the iPhone's accessibility text sizes each has a line of its own, or two
+    /// reflectors whose ids differ at the end would read the same.
+    @ViewBuilder
+    private func rowHeader(
+        @ViewBuilder _ names: () -> some View, @ViewBuilder tags: () -> some View
+    ) -> some View {
+        if textSize.isAccessibilitySize {
+            names()
+            HStack(spacing: 6) { tags() }
+        } else {
+            HStack(spacing: 6) {
+                names()
+                Spacer(minLength: 6)
+                tags()
+            }
+        }
+    }
+
+    /// nil is as many as it takes.
+    private var headerLines: Int? { textSize.isAccessibilitySize ? nil : 1 }
+    private var subtitleLines: Int? { textSize.isAccessibilitySize ? nil : 2 }
+
     /// The capsule naming a row's network, the same on both kinds of row.
     private func networkBadge(_ name: String) -> some View {
         Text(name)
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+            .font(.astar(.caption2))
+            .foregroundStyle(AstarTone.secondary)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(.quaternary, in: Capsule())
+            .background(AstarTone.tag, in: Capsule())
     }
 
-    /// A filter menu item. A network that ships in testing carries the
-    /// same test-tube symbol and words as the popover's "In testing" tag —
-    /// a menu item cannot hold the capsule itself, and the closed menu
-    /// shows the item, so the tag reads there too while it is chosen.
-    @ViewBuilder
-    private func filterItem(_ network: DirectorySearchNetwork) -> some View {
-        if network.appNetwork?.isInTesting == true {
-            Label("\(network.displayName) · In testing", systemImage: "testtube.2")
-                .accessibilityLabel("\(network.displayName), in testing")
-        } else {
-            Text(network.displayName)
-        }
+    /// Between what is in the search field.
+    private static let searchGap: CGFloat = 5
+
+    /// The filter's choices. A network that ships in testing carries the same
+    /// test-tube symbol and words as the popover's "In testing" tag, on the
+    /// closed picker too while it is chosen.
+    private var filterOptions: [AstarOption<DirectorySearchNetwork?>] {
+        [AstarOption(value: nil, title: "All networks")]
+            + availableNetworks.map { network in
+                let name = network.displayName
+                guard network.appNetwork?.isInTesting == true else {
+                    return AstarOption(value: network, title: name)
+                }
+                return AstarOption(
+                    value: network, title: "\(name) · In testing", icon: .inTesting,
+                    spoken: "\(name), in testing")
+            }
     }
 
     /// The app network a row would dial on, when it ships in testing.
@@ -379,20 +397,20 @@ struct ReflectorSearchPane: View {
             select(entry)
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+                rowHeader {
                     Text(entry.name)
-                        .font(.callout.weight(.medium))
-                        .lineLimit(1)
+                        .font(.astar(.callout, .medium))
+                        .lineLimit(headerLines)
                     // The id only when it is not already the name — for
                     // D-Star they are the same string and printing it
                     // twice is noise.
                     if entry.name.caseInsensitiveCompare(entry.id) != .orderedSame {
                         Text(entry.id)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .font(.astar(.caption, face: .mono))
+                            .foregroundStyle(AstarTone.secondary)
+                            .lineLimit(headerLines)
                     }
-                    Spacer(minLength: 6)
+                } tags: {
                     if let testing = inTestingNetwork(for: entry) {
                         InTestingTag(network: testing)
                     }
@@ -400,9 +418,9 @@ struct ReflectorSearchPane: View {
                 }
                 if let subtitle = subtitle(for: entry) {
                     Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .font(.astar(.caption))
+                        .foregroundStyle(AstarTone.secondary)
+                        .lineLimit(subtitleLines)
                 }
                 // Listed but not dialable is a published state astar is
                 // required to honour: show the entry, say why Connect is
@@ -410,16 +428,13 @@ struct ReflectorSearchPane: View {
                 // look wrong rather than honest.
                 if !dialable {
                     Text(unavailableReason(for: entry))
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .font(.astar(.caption2))
+                        .foregroundStyle(AstarTone.tertiary)
                 }
             }
-            .contentShape(Rectangle())
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.plain)
+        .astarListRowButton()
         .disabled(!dialable)
-        .opacity(dialable ? 1 : 0.55)
         .accessibilityLabel(entry.name)
         .accessibilityValue(
             [entry.network.displayName, subtitle(for: entry)]
@@ -461,18 +476,22 @@ struct ReflectorSearchPane: View {
             HStack(spacing: 8) {
                 backButton("Back to the reflector list") { choosingModuleFor = nil }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.name).font(.headline)
-                    Text("Choose a module").font(.caption).foregroundStyle(.secondary)
+                    Text(entry.name).font(.astar(.headline))
+                    Text("Choose a module")
+                        .font(.astar(.caption)).foregroundStyle(AstarTone.secondary)
                 }
                 Spacer()
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, AstarSpace.paneH)
+            .padding(.vertical, PaneBackButton.headerEdge)
             Divider()
 
             ScrollView {
                 LazyVGrid(
-                    columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6),
+                    columns: Array(
+                        repeating: GridItem(.flexible(), spacing: 6),
+                        // Four leave a letter room at the largest text.
+                        count: textSize.isAccessibilitySize ? 4 : 6),
                     spacing: 6
                 ) {
                     ForEach(options, id: \.self) { letter in
@@ -486,8 +505,8 @@ struct ReflectorSearchPane: View {
             VStack(alignment: .leading, spacing: 4) {
                 if let remembered {
                     Text("You last used module \(String(remembered)) here.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption))
+                        .foregroundStyle(AstarTone.secondary)
                 } else {
                     // Said plainly, because the honest answer is that
                     // astar does not know. The registry publishes no
@@ -497,12 +516,12 @@ struct ReflectorSearchPane: View {
                         "astar can’t tell which modules are active — ask the reflector’s "
                             + "sponsor or its dashboard."
                     )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                 }
                 if let dashboard = entry.dashboard, let url = URL(string: dashboard) {
                     Link("Open the reflector dashboard", destination: url)
-                        .font(.caption)
+                        .font(.astar(.caption))
                 }
             }
             .padding(.horizontal, 14)
@@ -524,12 +543,11 @@ struct ReflectorSearchPane: View {
             onBack()
         } label: {
             Text(String(letter))
-                .font(.callout.monospaced().weight(isRemembered ? .bold : .regular))
+                .font(.astar(.callout, isRemembered ? .bold : .regular, face: .mono))
+                .foregroundStyle(isRemembered ? AstarColor.link : AstarColor.primary)
                 .frame(maxWidth: .infinity, minHeight: 28)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.bordered)
-        .tint(isRemembered ? .accentColor : nil)
+        .astarButton()
         .accessibilityLabel("Module \(String(letter))")
         .accessibilityHint(isRemembered ? "Last used here" : "")
     }
@@ -542,24 +560,17 @@ struct ReflectorSearchPane: View {
     private func backButton(
         _ label: String, action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            Label("Back", systemImage: "chevron.left")
-                .labelStyle(.iconOnly)
-                .frame(width: 22, height: 22)  // full hit area, no clip
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
-        .keyboardShortcut("[", modifiers: .command)
-        .accessibilityLabel(label)
+        PaneBackButton(label: label, action: action)
+            .keyboardShortcut("[", modifiers: .command)
     }
 
     private func emptyState(_ title: String, _ detail: String) -> some View {
         VStack(alignment: .center, spacing: 6) {
             Spacer()
-            Text(title).font(.callout.weight(.medium))
+            Text(title).font(.astar(.callout, .medium))
             Text(detail)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
                 .multilineTextAlignment(.center)
             Spacer()
         }
@@ -600,12 +611,12 @@ struct ReflectorSearchPane: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(countLine)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
             if allstarRowCount > 0 || filter == .allstar, !allstar.feed.attribution.isEmpty {
                 Text(allstar.feed.attribution)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if allstarRowCount < results.count || filter != .allstar,
@@ -615,12 +626,63 @@ struct ReflectorSearchPane: View {
                 // and this is the surface where the data is most visibly
                 // being used.
                 Text(attribution)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+    }
+}
+
+/// The search field and the network filter: side by side, or the filter below
+/// where the field would be too short for its prompt. That is always so on the
+/// iPhone. On the Mac it depends on the window and on the longest network
+/// offered. The field is the same view either way, so it keeps the keyboard.
+private struct SearchAndFilterLayout: Layout {
+    /// The narrowest the field can be and still show its whole prompt.
+    let leastSearch: CGFloat
+
+    private static let gap = AstarSpace.gutter
+    /// The iPhone's filter has room of its own above it.
+    private static let isPhone = AstarMetrics.touchTarget > 0
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 390, height: 0)).width
+        let frames = frames(width: width, subviews)
+        return CGSize(width: width, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        for (subview, frame) in zip(subviews, frames(width: bounds.width, subviews)) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(width: frame.width, height: nil))
+        }
+    }
+
+    private func frames(width: CGFloat, _ subviews: Subviews) -> [CGRect] {
+        func height(_ index: Int, _ width: CGFloat) -> CGFloat {
+            subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        }
+        let filterWidth = min(width, subviews[1].sizeThatFits(.unspecified).width)
+        let filterHeight = height(1, filterWidth)
+        let beside = width - Self.gap - filterWidth
+        if !Self.isPhone && beside >= leastSearch {
+            return [
+                CGRect(x: 0, y: 0, width: beside, height: height(0, beside)),
+                CGRect(x: beside + Self.gap, y: 0, width: filterWidth, height: filterHeight),
+            ]
+        }
+        let search = height(0, width)
+        return [
+            CGRect(x: 0, y: 0, width: width, height: search),
+            CGRect(
+                x: 0, y: search + (Self.isPhone ? 0 : Self.gap), width: filterWidth,
+                height: filterHeight),
+        ]
     }
 }

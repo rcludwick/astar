@@ -78,7 +78,7 @@ astar can't turn any of those into speech, so it stays silent and shows only the
 callsign of the station sending. You hear plain 3200 bit/s voice, which is what
 M17 calls normally use. `astar-server`'s M17 monitor follows the same rule.
 
-If the reference can't be opened on your Mac, its menu entry is grayed out and a
+If the reference can't be opened on your Mac, its line in the list is grayed out and a
 line under the row says so. If you had chosen the reference earlier (on a build
 or Mac that had it), the row keeps showing your choice and turns orange, and M17
 is **hidden from the network list** until you choose **astar Codec 2**. It is

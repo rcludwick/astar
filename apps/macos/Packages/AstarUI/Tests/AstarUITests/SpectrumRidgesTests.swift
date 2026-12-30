@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
-#if os(macOS)
-    import AstarCore
-    import SwiftUI
-    import XCTest
+import AstarCore
+import SwiftUI
+import XCTest
 
-    @testable import AstarUI
+@testable import AstarUI
+
+#if os(macOS)
 
     /// Where the 3D spectrum puts each ridge, and what it draws there.
     @MainActor
@@ -54,7 +55,7 @@
         /// The floor runs from under the front row to under the back row, so
         /// every ridge stands on it. Nothing else decides where it is.
         func testTheFloorLiesUnderEveryRidge() {
-            let corners = RidgeGeometry.floor
+            let corners = RidgeFloorShape(projection: .standard).corners
             XCTAssertEqual(corners.count, 4)
             let (front, back) = (
                 RidgeGeometry.frame(depth: 0), RidgeGeometry.frame(depth: 1)
@@ -69,7 +70,7 @@
                 XCTAssertEqual(corner.y, y, accuracy: 1e-9)
             }
 
-            let floor = RidgeFloorShape().path(in: rect)
+            let floor = RidgeFloorShape(projection: .standard).path(in: rect)
             for age in 0..<30 {
                 let ridge = RidgeGeometry.frame(depth: Double(age) / 29)
                 for (x, isOn) in [(0.01, true), (0.99, true), (-0.01, false), (1.01, false)] {
@@ -412,6 +413,23 @@
             }
         }
 
+        // MARK: - From another angle
+
+        /// Without the GPU only today's angle exists, for all that is drawn.
+        func testWithoutTheGPUEverythingIsAtTheStandardAngle() throws {
+            func graph(_ camera: RidgeCamera?) throws -> Picture {
+                try Picture(
+                    of: MicSpectrumRidges(
+                        history: ShotCatalog.micHistory, topHz: 3900, colors: .rainbow,
+                        peaks: ShotCatalog.micTones, thresholdDbfs: -60, backgroundDbfs: -80
+                    )
+                    .environment(\.ridgeRenderer, .shapes)
+                    .environment(\.ridgeCamera, camera), size: CGSize(width: 448, height: 228))
+            }
+            let turned = RidgeCamera(elevation: 60, turn: 30)
+            XCTAssertEqual(try graph(turned).changes(from: graph(nil)), "")
+        }
+
         func testTheSwitchesHintFollowsTheHistory() {
             XCTAssertEqual(
                 SpectrumViewSwitch(is3D: .constant(true), seconds: 6).hint,
@@ -426,3 +444,235 @@
         }
     }
 #endif
+
+/// Where the floor and the frequency marks of the 3D spectrum are, from every
+/// angle. On the iPhone too, where the same text is a little wider.
+@MainActor
+final class RidgeMarkTests: XCTestCase {
+    private static let sizes = [448.0, 310].map { CGSize(width: $0, height: 228) }
+    /// Low, usual and tall graphs, narrow and wide.
+    private static let shapes = [278.0, 448].flatMap { width in
+        [200.0, 228, 436].map { CGSize(width: width, height: $0) }
+    }
+
+    /// Every 15 degrees of both ranges.
+    static let cameras: [RidgeCamera] = stride(from: 0.0, through: 90, by: 15).flatMap {
+        elevation in
+        stride(from: -45.0, through: 45, by: 15).map {
+            RidgeCamera(elevation: elevation, turn: $0)
+        }
+    }
+
+    static func check(
+        _ point: CGPoint, _ x: Double, _ y: Double, _ what: String = "", line: UInt = #line
+    ) {
+        XCTAssertEqual(point.x, x, accuracy: 1e-6, "x \(what)", line: line)
+        XCTAssertEqual(point.y, y, accuracy: 1e-6, "y \(what)", line: line)
+    }
+
+    private func marks(
+        _ camera: RidgeCamera, topHz: Double = 3900, size: CGSize, letterWidth: CGFloat = 6.5
+    ) -> [RidgeFrequencyMarks.Mark] {
+        RidgeFrequencyMarks.marks(
+            RidgeProjection(camera), topHz: topHz, size: size, letterWidth: letterWidth)
+    }
+
+    func testAtTheStandardAngleTheMarksAreJustUnderTheFloor() throws {
+        let floor = RidgeFloorShape(projection: .standard).corners
+        for (corner, (x, y)) in zip(floor, [(0, 0.84), (0.2, 0.42), (0.8, 0.42), (1, 0.84)]) {
+            Self.check(corner, x, y)
+        }
+        for size in Self.sizes {
+            for topHz in [3900.0, 7900] {
+                let ticks = SpectrumAxis.ticks(topHz: topHz)
+                // No text size leaves out a mark that is there today.
+                for letterWidth: CGFloat in [6.5, 20] {
+                    let marks = marks(
+                        .standard, topHz: topHz, size: size, letterWidth: letterWidth)
+                    XCTAssertEqual(marks.map(\.label), ticks.map(\.label))
+                    for (mark, tick) in zip(marks, ticks) {
+                        let place = try XCTUnwrap(
+                            SpectrumAxis.binFraction(tick.hz, binCount: 256, topHz: topHz))
+                        // The floor's edge is at 0.84 of the box, which is the
+                        // drawing less 8 points. A label is two letter widths
+                        // high and a point below it.
+                        let y = 8 + 220 * 0.84 + 1 + 2 * letterWidth
+                        Self.check(mark.point, size.width * place, y, mark.label)
+                    }
+                }
+            }
+        }
+    }
+
+    func testAFrequencyMarkFollowsTheFrontEdge() throws {
+        let size = CGSize(width: 448, height: 228)
+        for camera in [RidgeCamera(elevation: 20, turn: 45), RidgeCamera(elevation: 70, turn: -20)]
+        {
+            let projection = RidgeProjection(camera)
+            let marks = marks(camera, size: size)
+            XCTAssertGreaterThan(marks.count, 2)
+            for mark in marks {
+                let hz = try XCTUnwrap(
+                    SpectrumAxis.ticks(topHz: 3900).first { $0.label == mark.label }
+                ).hz
+                let place = try XCTUnwrap(
+                    SpectrumAxis.binFraction(hz, binCount: 256, topHz: 3900))
+                let edge = projection.point(along: place, age: 0, level: 0)
+                XCTAssertEqual(mark.point.x, 448 * edge.x, accuracy: 1e-6, mark.label)
+                // The foot of the label's place is never under its top.
+                XCTAssertGreaterThanOrEqual(mark.frame.minY, 8 + 220 * edge.y + 1 - 1e-6)
+            }
+        }
+    }
+
+    /// The scale is right under the floor and never on it, at every angle and
+    /// in graphs of every shape: the top of a label is a point under the lowest
+    /// part of the edge above it, all along the label.
+    func testTheMarksStayCloseToTheFloor() {
+        for size in Self.shapes {
+            for (camera, letterWidth) in ([.standard] + Self.cameras).flatMap({
+                [($0, 6.5), ($0, 13)]
+            }) {
+                let projection = RidgeProjection(camera)
+                let left = projection.point(along: 0, age: 0, level: 0, in: size)
+                let right = projection.point(along: 1, age: 0, level: 0, in: size)
+                for mark in marks(camera, size: size, letterWidth: letterWidth) {
+                    let under = stride(from: mark.frame.minX, through: mark.frame.maxX, by: 0.5)
+                        .filter { (left.x...right.x).contains($0) }
+                        .map {
+                            left.y + (right.y - left.y) * ($0 - left.x) / (right.x - left.x)
+                        }
+                    let what = "\(mark.label) \(size) \(camera) \(letterWidth)"
+                    let lowest = under.max() ?? 0
+                    XCTAssertGreaterThanOrEqual(mark.frame.minY, lowest + 1 - 1e-6, what)
+                    // The edge is looked at every half a point, so it may be
+                    // that much of its slope lower.
+                    let slope = abs((right.y - left.y) / (right.x - left.x))
+                    XCTAssertLessThanOrEqual(mark.frame.minY, lowest + 1 + slope / 2 + 1e-6, what)
+                }
+            }
+        }
+    }
+
+    /// The scale ends at the graph's bottom: at every angle the floor comes
+    /// down until its lowest point leaves the scale just the room it needs.
+    func testTheScaleIsAtTheGraphsBottom() {
+        for size in Self.shapes {
+            for (letterWidth, hasRowAbove) in [(6.5, false), (6.5, true), (13, false), (13, true)]
+                as [(CGFloat, Bool)]
+            {
+                let room = RidgeFrequencyMarks.room(
+                    letterWidth: letterWidth, hasRowAbove: hasRowAbove)
+                let drawing = CGSize(
+                    width: size.width,
+                    height: RidgeGeometry.drawingHeight(in: size.height, room: room))
+                for camera in [.standard] + Self.cameras {
+                    let what = "\(size) \(camera) \(letterWidth) \(hasRowAbove)"
+                    let floor = [0.0, 1].map {
+                        RidgeProjection(camera).point(along: $0, age: 0, level: 0, in: drawing).y
+                    }
+                    XCTAssertEqual(floor.max() ?? 0, size.height - room, accuracy: 1e-6, what)
+                    let marks = RidgeFrequencyMarks.marks(
+                        RidgeProjection(camera), topHz: 7900, size: drawing,
+                        letterWidth: letterWidth, hasRowAbove: hasRowAbove)
+                    let bottom = marks.map(\.frame.maxY).max() ?? 0
+                    XCTAssertLessThanOrEqual(bottom, size.height - 1 + 1e-6, what)
+                    if camera.turn == 0 {
+                        XCTAssertEqual(bottom, size.height - 1, accuracy: 1e-6, what)
+                    }
+                }
+            }
+        }
+    }
+
+    /// A graph too low for the scale has a floor and no height, not less.
+    func testAGraphWithoutRoomHasNoNegativeHeight() {
+        for height in [0.0, 5, 20] {
+            XCTAssertEqual(RidgeGeometry.drawingHeight(in: height, room: 28), 8)
+        }
+    }
+
+    /// Notch numbers get a row between the floor and the scale.
+    func testTheMarksMakeRoomForARowAboveThem() {
+        let size = CGSize(width: 448, height: 436)
+        func y(_ hasRowAbove: Bool) -> CGFloat? {
+            RidgeFrequencyMarks.marks(
+                .standard, topHz: 3900, size: size, letterWidth: 6.5, hasRowAbove: hasRowAbove
+            ).first?.point.y
+        }
+        XCTAssertEqual(try XCTUnwrap(y(true)) - XCTUnwrap(y(false)), 14, accuracy: 1e-6)
+    }
+
+    /// How wide a label is as it is drawn.
+    private func drawnWidth(_ label: String, _ textSize: DynamicTypeSize) throws -> CGFloat {
+        let renderer = ImageRenderer(
+            content: Text(label).font(.caption2).environment(\.dynamicTypeSize, textSize))
+        renderer.scale = 8
+        return CGFloat(try XCTUnwrap(renderer.cgImage).width) / 8
+    }
+
+    func testMarksNeverOverlapOrLeaveTheFrame() throws {
+        for textSize in [DynamicTypeSize.large, .xxxLarge] {
+            let letterWidth = try letterWidth(at: textSize)
+            var widths: [String: CGFloat] = [:]
+            for label in ["100", "500", "1k", "2k", "4k", "3.9k", "7.9k"] {
+                widths[label] = try drawnWidth(label, textSize)
+            }
+            for (width, topHz) in [278.0, 310, 448].flatMap({ [($0, 3900.0), ($0, 7900)] }) {
+                let all = SpectrumAxis.ticks(topHz: topHz).map(\.label)
+                for camera in Self.cameras {
+                    let what = "\(textSize) \(width) \(topHz) \(camera)"
+                    let marks = marks(
+                        camera, topHz: topHz, size: CGSize(width: width, height: 228),
+                        letterWidth: letterWidth)
+                    XCTAssertEqual(marks.last?.label, all.last, what)
+                    XCTAssertEqual(marks.first?.label, all.first, what)
+                    var end = -CGFloat.infinity
+                    for mark in marks {
+                        let drawn = try XCTUnwrap(widths[mark.label])
+                        let start = max(0, min(mark.point.x - drawn / 2, width - drawn))
+                        XCTAssertGreaterThanOrEqual(start - end, 3, "\(mark.label) \(what)")
+                        end = start + drawn
+                    }
+                    XCTAssertLessThanOrEqual(end, width, what)
+                }
+            }
+        }
+    }
+
+    /// The front edge has room for one label only: the last stays.
+    func testWithRoomForOneMarkItIsTheLast() {
+        let marks = marks(
+            RidgeCamera(elevation: 60, turn: 45), size: CGSize(width: 60, height: 228))
+        XCTAssertEqual(marks.map(\.label), ["3.9k"])
+    }
+
+    /// What `RidgeFrequencyMarks` takes a letter for at a text size.
+    private func letterWidth(at textSize: DynamicTypeSize) throws -> CGFloat {
+        var seen: CGFloat?
+        _ =
+            ImageRenderer(
+                content: LetterWidthReader { seen = $0 }.environment(\.dynamicTypeSize, textSize)
+            ).cgImage
+        return try XCTUnwrap(seen)
+    }
+
+    private struct LetterWidthReader: View {
+        let read: (CGFloat) -> Void
+        @ScaledMetric(relativeTo: .caption2) private var letterWidth = 6.5
+
+        var body: some View {
+            read(letterWidth)
+            return Color.clear.frame(width: 4, height: 4)
+        }
+    }
+
+    func testLevelLinesFadeNearTheTop() {
+        let seen = [0.0, 20, 55, 60, 65, 75, 90].map {
+            RidgeCamera(elevation: $0).levelMarkOpacity
+        }
+        for (seen, expected) in zip(seen, [1, 1, 1, 0.75, 0.5, 0, 0]) {
+            XCTAssertEqual(seen, expected, accuracy: 1e-12)
+        }
+    }
+}

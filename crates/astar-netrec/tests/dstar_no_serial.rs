@@ -12,7 +12,7 @@ use astar_netarchive::Ended;
 mod common;
 mod dstar_common;
 use common::{SILENCE_RMS, Scratch, record, rms};
-use dstar_common::{Talker, dstar_net, loopback, recorder_linked};
+use dstar_common::{Talker, dstar_net, loopback, over, recorder_linked};
 
 /// A path no USB scan can return, so nothing could be opened even if the
 /// software path did go looking.
@@ -29,12 +29,13 @@ fn dstar_never_opens_a_serial_port() {
     let addr = reflector.local_addr();
     let handle = reflector.run();
     let scratch = Scratch::new("dstar-serial");
+    let from_talker = over(0x0001, "NC0NTL", 2);
 
     let run = record(scratch.path(), &dstar_net(addr), 6, |session| {
         recorder_linked(&handle);
         let talker = Talker::link(addr, "NC0NTL");
         session.at(1.0);
-        talker.talk(0x0001, "NC0NTL", 2);
+        talker.talk(&from_talker);
     });
     handle.shutdown();
 

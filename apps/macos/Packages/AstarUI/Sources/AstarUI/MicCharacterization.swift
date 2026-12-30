@@ -26,6 +26,9 @@ final class MicCharacterization {
     /// The top of the band `spectrum` covers, in Hz, as the engine gives it.
     private(set) var spectrumTopHz: Double?
     var selectedInput: String?
+    /// Whether System Default is chosen only because the microphone before it
+    /// was missing. Means nothing while a microphone is chosen.
+    @ObservationIgnored private var fellBack = false
     var harmonicComb = false
     /// The ABSOLUTE level (dBFS) a bin must exceed to be notched. Analyze
     /// passes it to the characterizer, and the canvas draws it as a flat line
@@ -328,6 +331,31 @@ final class MicCharacterization {
         lastJSON = json
         floorReadout = Self.readout(from: json)
         detectedPeaks = Self.peaks(from: json)
+    }
+
+    /// A person chose a microphone. A result and a name belong to one
+    /// microphone, so both go. After a fallback only the result does: the name
+    /// was typed for the microphone they are choosing now.
+    func choose(_ input: String?) {
+        guard input != selectedInput else { return }
+        if selectedInput == nil && fellBack { cancel() } else { clear() }
+        fellBack = false
+        selectedInput = input
+    }
+
+    /// The chosen microphone is not there. A typed name stays, since nobody
+    /// chose this change.
+    func fallBackToSystemDefault() {
+        cancel()
+        fellBack = true
+        selectedInput = nil
+    }
+
+    /// A blank sheet for a new profile, on `input`.
+    func startAfresh(on input: String?) {
+        fellBack = false
+        selectedInput = input
+        clear()
     }
 
     /// Clear the current analysis (detected notches, readout, name) so a

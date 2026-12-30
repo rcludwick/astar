@@ -14,7 +14,7 @@ import XCTest
 final class CallSessionPollingTests: XCTestCase {
     func testIsPollingFollowsStartAndStop() {
         let session = hermeticSession(
-            FakeStation(), defaults: bluetoothScratchDefaults(cleanup: self))
+            FakeStation(), defaults: bluetoothScratchDefaults())
         XCTAssertEqual(session.isPolling, false, "a new session is not polling")
 
         session.start()

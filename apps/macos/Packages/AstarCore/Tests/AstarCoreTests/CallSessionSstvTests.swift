@@ -3,6 +3,7 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -34,10 +35,7 @@ final class CallSessionSstvTests: XCTestCase {
     }
 
     private func scratchDefaults() -> UserDefaults {
-        let suite = "astar.tests.callsstv.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        ScratchSuite("callsstv").defaults
     }
 
     private func snap(_ status: IaxStatus, m17: Bool = false) -> CallSnapshot {

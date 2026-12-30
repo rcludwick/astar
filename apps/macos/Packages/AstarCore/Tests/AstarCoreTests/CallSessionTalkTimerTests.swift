@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 import AstarStation
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -178,9 +179,6 @@ final class CallSessionTalkTimerTests: XCTestCase {
 
     /// A fresh, isolated UserDefaults suite for directory storage.
     private func scratchDefaults() -> UserDefaults {
-        let suite = "astar.tests.talktimer.\(UUID().uuidString)"
-        let d = UserDefaults(suiteName: suite)!
-        d.removePersistentDomain(forName: suite)
-        return d
+        ScratchSuite("talktimer").defaults
     }
 }

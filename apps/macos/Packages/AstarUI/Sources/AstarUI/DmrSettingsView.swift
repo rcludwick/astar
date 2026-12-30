@@ -39,20 +39,19 @@ struct DmrSettingsView: View {
     var body: some View {
         @Bindable var session = session
         SettingsSection(.dmr) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: SettingsMetrics.captionGap) {
                 SettingsField("DMR Radio ID") {
-                    TextField("", text: $session.dmrRadioID)
-                        .textFieldStyle(.roundedBorder)
+                    AstarTextField("", text: $session.dmrRadioID)
                         .accessibilityLabel("Your DMR radio ID")
                 }
                 Text(caption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .settingsCaptionIndent()
                     .accessibilityLabel(caption)
             }
-            .font(.callout)
+            .font(.astar(.callout))
             .listRowSeparator(.hidden)
 
             DmrPasswordView(systems: passwordSystems, store: store, tests: tests)
@@ -90,7 +89,7 @@ struct DmrSettingsView: View {
 
 /// One master password per DMR network, in the Keychain and nowhere else.
 ///
-/// A picker plus a `SecureField` rather than a box per network: 111 systems
+/// A picker plus a password field rather than a box per network: 111 systems
 /// is not a form. The picker names which network the box below belongs to,
 /// and the saved-state caption says which ones already have one — so the
 /// answer to "did I enter that" does not require re-typing a secret to find
@@ -119,6 +118,7 @@ struct DmrPasswordView: View {
 
     @Environment(CallSession.self) private var session
     @Environment(ReflectorDirectory.self) private var reflectors
+    @Environment(\.dynamicTypeSize) private var textSize
 
     let systems: [SystemChoice]
 
@@ -147,9 +147,13 @@ struct DmrPasswordView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: SettingsMetrics.captionGap) {
             SettingsField("DMR network") {
-                Picker("", selection: $selected) {
+                AstarMenuPicker(
+                    "Which DMR network this password is for", selection: $selected,
+                    chosen: chosen?.name ?? selected,
+                    spokenValue: chosen.map { "\($0.name), \($0.slug)" }
+                ) {
                     ForEach(groupedChoices, id: \.0) { group, choices in
                         Section(group) {
                             ForEach(choices) { choice in
@@ -159,48 +163,51 @@ struct DmrPasswordView: View {
                                 VStack(alignment: .leading, spacing: 0) {
                                     Text(choice.name)
                                     Text(choice.slug)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                        .font(.astar(.caption2))
+                                        .foregroundStyle(AstarTone.secondary)
                                 }
                                 .tag(choice.slug)
                             }
                         }
                     }
                 }
-                .labelsHidden()
-                .accessibilityLabel("Which DMR network this password is for")
             }
+            .padding(.bottom, SettingsMetrics.rowGap - SettingsMetrics.captionGap)
             SettingsField("DMR password") {
-                SecureField(
-                    saved.contains(selected) ? "Re-enter to change" : "", text: $password
+                AstarTextField(
+                    saved.contains(selected) ? "Re-enter to change" : "", text: $password,
+                    isSecure: true
                 )
-                .textFieldStyle(.roundedBorder)
                 .accessibilityLabel("Master password for \(selected)")
                 .accessibilityValue(saved.contains(selected) ? "saved" : "not set")
             }
             Text(caption)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .settingsCaptionIndent()
                 .accessibilityLabel(caption)
             if let message {
                 Text(message)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.secondary)
                     .settingsCaptionIndent()
             }
             if saved.contains(selected) {
-                testRow
-                    .settingsCaptionIndent()
-                    .padding(.vertical, 2)
-                Button("Remove password for \(selected)", role: .destructive, action: remove)
-                    .linkButtonStyle()
-                    .font(.caption)
-                    .settingsCaptionIndent()
+                VStack(
+                    alignment: .leading,
+                    spacing: textSize.isAccessibilitySize
+                        ? AstarSpace.gutter : SettingsMetrics.captionGap
+                ) {
+                    testRow
+                    Button("Remove password for \(selected)", role: .destructive, action: remove)
+                        .astarButton(.destructive, size: .small)
+                }
+                .settingsCaptionIndent()
+                .padding(.vertical, 2)
             }
         }
-        .font(.callout)
+        .font(.astar(.callout))
         .onAppear(perform: loadExisting)
         .onChange(of: selected) { _ in
             // A secret typed for one network must never be carried over to
@@ -224,6 +231,8 @@ struct DmrPasswordView: View {
         "Each DMR network issues its own password — TGIF's is on its User Security page. "
             + "Stored in your Keychain, never in an exported config."
     }
+
+    private var chosen: SystemChoice? { systems.first { $0.slug == selected } }
 
     /// Picker sections, in the catalog's own order.
     private var groupedChoices: [(String, [SystemChoice])] {

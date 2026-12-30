@@ -28,13 +28,12 @@ struct StationIdentityView: View {
     var body: some View {
         @Bindable var session = session
         SettingsSection(.operatorIdentity) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: SettingsMetrics.captionGap) {
                 SettingsField("Callsign") {
                     // No placeholder: the label carries the name, and an
                     // example callsign in grey is one more string to
                     // mistake for a saved value.
-                    TextField("", text: $session.operatorCallsign)
-                        .textFieldStyle(.roundedBorder)
+                    AstarTextField("", text: $session.operatorCallsign)
                         // Callsigns are transmitted upper case; correcting
                         // as you type beats correcting you afterwards.
                         .onChange(of: session.operatorCallsign) { value in
@@ -51,11 +50,11 @@ struct StationIdentityView: View {
                         + "air, not a callsign. AllStarLink doesn’t use it — there you "
                         + "dial as your node number."
                 )
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
                 .settingsCaptionIndent()
             }
-            .font(.callout)
+            .font(.astar(.callout))
             .listRowSeparator(.hidden)
         }
     }

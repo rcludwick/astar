@@ -7,12 +7,12 @@ import SwiftUI
 /// The "+" that starts something new — a Section header (Audio configs, Mic
 /// Profiles), a config's own mic-profile row, Quick settings' mic-profile
 /// row, and the analyzer pane's own header. It is one affordance living in
-/// four different contexts, and none of those contexts pinned a font: left
-/// to inherit, the glyph came out three different sizes and two different
-/// colours, with a hit target no bigger than the glyph itself. Pinning the
-/// look here — and the 22×22 hit frame `MainPanel`'s Back chevron already
-/// established as this codebase's "full hit area, no clip" shape — keeps
-/// every one of them the same button wearing a different label.
+/// four different contexts, and pinning its look here keeps every one of
+/// them the same button wearing a different label.
+///
+/// On the iPhone it answers a finger in a larger area than it takes up:
+/// sideways that is half the gap to what is beside it, so the row it is in
+/// leaves `AstarSpace.gutter` there.
 struct AddButton: View {
     /// Doubles as the tooltip and the VoiceOver label; callers word it for
     /// what pressing it actually does in their context (the two mic "+"
@@ -22,13 +22,12 @@ struct AddButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "plus")
-                .font(.body)
+            AstarIconView(.plus)
+                .font(.astar(.body))
                 .imageScale(.medium)
-                .frame(width: 22, height: 22)  // full hit area, no clip
-                .contentShape(Rectangle())
+                .frame(minWidth: 22, minHeight: 22)
         }
-        .buttonStyle(.borderless)
+        .astarIconButton(gap: AstarSpace.gutter)
         .help(help)
         .accessibilityLabel(help)
     }

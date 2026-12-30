@@ -2,16 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
 
 final class WizardStateTests: XCTestCase {
     private func freshDefaults() -> UserDefaults {
-        let name = "WizardStateTests-\(UUID().uuidString)"
-        let d = UserDefaults(suiteName: name)!
-        d.removePersistentDomain(forName: name)
-        return d
+        ScratchSuite("wizardstate").defaults
     }
 
     func testDefaultsAreUnfinishedAndEmpty() {
@@ -32,9 +30,8 @@ final class WizardStateTests: XCTestCase {
     }
 
     func testOnlyWizardKeysAreWritten() {
-        let name = "WizardStateTests-keys-\(UUID().uuidString)"
-        let d = UserDefaults(suiteName: name)!
-        defer { d.removePersistentDomain(forName: name) }
+        let scratch = ScratchSuite("wizardstate-keys")
+        let (d, name) = (scratch.defaults, scratch.name)
         var s = WizardState()
         s.finished = true
         s.ticked = [.m17]

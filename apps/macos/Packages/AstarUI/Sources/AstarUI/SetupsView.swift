@@ -14,6 +14,7 @@ struct SetupsView: View {
     // Reactive, hotplug-backed device list (no enumeration on appear).
     @Environment(AudioDeviceMonitor.self) private var deviceMonitor
     @Environment(SettingsDisclosure.self) private var disclosure
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The settings `List`'s own scroll proxy, so + can scroll a newly created
     /// card into view instead of leaving it appended below the fold.
@@ -35,14 +36,14 @@ struct SetupsView: View {
                 Text(
                     "No other configs yet. Add one with the + above and fill in hardware, devices, and audio."
                 )
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
                 .listRowSeparator(.hidden)
             } else {
                 ForEach(setups.managedSetups) { setup in
                     ConfigCard(
                         setup: setup, inputs: deviceMonitor.inputs,
-                        outputs: deviceMonitor.outputs
+                        outputs: deviceMonitor.outputs, devicesListed: deviceMonitor.hasListed
                     )
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6))
@@ -53,9 +54,9 @@ struct SetupsView: View {
             }
 
             if let error = setups.lastError {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                Label(error, icon: .warningFill)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarColor.warnText)
                     .fixedSize(horizontal: false, vertical: true)
                     .listRowSeparator(.hidden)
             }
@@ -66,7 +67,10 @@ struct SetupsView: View {
                 // name field focused (`focusNewID`), as it always has.
                 let wasOpen = disclosure.isExpanded(.savedConfigs)
                 if !wasOpen {
-                    withAnimation(.easeInOut(duration: 0.18)) {
+                    withAnimation(
+                        AstarMotion.animation(
+                            .easeInOut(duration: 0.18), reduceMotion: reduceMotion)
+                    ) {
                         disclosure.setExpanded(.savedConfigs, true)
                     }
                 }
@@ -75,7 +79,9 @@ struct SetupsView: View {
                 // list rebuilds on the next pass. Opening the section
                 // mounts every row at once, so give that its animation.
                 DispatchQueue.main.asyncAfter(deadline: .now() + (wasOpen ? 0.05 : 0.25)) {
-                    withAnimation { scroll.scrollTo(new.id, anchor: .center) }
+                    withAnimation(AstarMotion.animation(.default, reduceMotion: reduceMotion)) {
+                        scroll.scrollTo(new.id, anchor: .center)
+                    }
                 }
             }
         }
@@ -87,7 +93,7 @@ struct SetupsView: View {
 /// write back to, so offering the name field, the hardware/device editors, or
 /// the delete button would be offering edits that silently go nowhere. What it
 /// *is* gets said in one caption instead.
-private struct SystemDefaultCard: View {
+struct SystemDefaultCard: View {
     @Environment(SetupController.self) private var setups
 
     private var isActive: Bool { setups.selectedID == SystemDefaultSetup.id }
@@ -98,37 +104,37 @@ private struct SystemDefaultCard: View {
             Button {
                 setups.apply(id: SystemDefaultSetup.id)
             } label: {
-                Image(systemName: isActive ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(isActive ? Color.accentColor : .secondary)
+                AstarIconView(isActive ? .radioSelected : .circle)
+                    .foregroundStyle(isActive ? AstarColor.accent : AstarColor.secondary)
             }
-            .buttonStyle(.borderless)
+            .astarIconButton()
             .help("Apply this config")
             .accessibilityLabel("Apply this config")
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(SystemDefaultSetup.name)
-                    .font(.callout.weight(.medium))
+                    .font(.astar(.callout, .medium))
                 Text("Your Mac's current input and output. No serial PTT.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
             }
             Spacer(minLength: 8)
 
             Button {
                 setups.setDefault(isDefault ? nil : SystemDefaultSetup.id)
             } label: {
-                Image(systemName: isDefault ? "star.fill" : "star")
-                    .foregroundStyle(isDefault ? .yellow : .secondary)
+                AstarIconView(isDefault ? .starFill : .star)
+                    .foregroundStyle(isDefault ? AstarColor.favorite : AstarColor.secondary)
             }
-            .buttonStyle(.borderless)
+            .astarIconButton()
             .help(isDefault ? "Default config (applied at launch)" : "Set as launch default")
             .accessibilityLabel(
                 isDefault ? "Default config (applied at launch)" : "Set as launch default")
         }
         .padding(10)
         .background(
-            Color.secondary.opacity(isActive ? 0.12 : 0.06),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            isActive ? AstarColor.cardActive : AstarColor.card,
+            in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous)
         )
     }
 }
@@ -136,10 +142,12 @@ private struct SystemDefaultCard: View {
 /// One config card: collapsed (drag handle, radio, name, ★ default, expand,
 /// delete) and, when expanded, the full per-config editor. Holds local slider
 /// state so dragging is smooth; commits (autosave + live-if-active) on release.
-private struct ConfigCard: View {
+struct ConfigCard: View {
     let setup: Setup
     let inputs: [String]
     let outputs: [String]
+    /// Whether `inputs` and `outputs` have arrived, which empty ones can have.
+    let devicesListed: Bool
 
     @Environment(SetupController.self) private var setups
     @Environment(CallSession.self) private var session
@@ -149,6 +157,7 @@ private struct ConfigCard: View {
     #endif
     @Environment(MicAnalyzerController.self) private var micAnalyzer
     @Environment(BluetoothPTTController.self) private var bluetooth
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Why the last "Set up the B02PTT on this Mac" click on this card
     /// started nothing (an apply refused for a missing device), shown
     /// under the button.
@@ -165,8 +174,16 @@ private struct ConfigCard: View {
     @FocusState private var nameFocused: Bool
 
     private let audioStore = UserDefaultsAudioSettingsStore()
-    private static let defaultLabel = "System Default"
-    private static let labelWidth: CGFloat = 56
+    #if os(macOS)
+        @ScaledMetric(relativeTo: .callout) private var labelWidth: CGFloat = 56
+        private static let rowGap = AstarSpace.rowGap
+    #else
+        // Wide enough for "Mic Profile". The controls are as tall as a finger
+        // needs, which is space enough between them.
+        @ScaledMetric(relativeTo: .callout) private var labelWidth: CGFloat = 64
+        private static let rowGap: CGFloat = 0
+    #endif
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var isActive: Bool { setup.id == setups.selectedID }
     private var isDefault: Bool { setup.id == setups.defaultID }
@@ -196,12 +213,14 @@ private struct ConfigCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             collapsedRow
+            // Between the icons, large text would be cut to a letter or two.
+            if textSize.isAccessibilitySize { nameField.padding(.top, AstarSpace.rowGap) }
             if expanded { expandedBody.padding(.top, 10) }
         }
         .padding(10)
         .background(
-            Color.secondary.opacity(isActive ? 0.12 : 0.06),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            isActive ? AstarColor.cardActive : AstarColor.card,
+            in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous)
         )
         .onAppear {
             inputGain = Double(setup.inputGain ?? 0.90)
@@ -244,9 +263,9 @@ private struct ConfigCard: View {
     // MARK: - Collapsed
 
     private var collapsedRow: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "line.3.horizontal")
-                .foregroundStyle(.tertiary)
+        HStack(spacing: AstarSpace.gutter) {
+            AstarIconView(.dragHandle)
+                .foregroundStyle(AstarTone.tertiary)
                 .help("Drag to reorder")
                 // astar-a9c3 F4: icon-only.
                 .accessibilityLabel("Drag to reorder")
@@ -254,53 +273,61 @@ private struct ConfigCard: View {
             Button {
                 setups.apply(setup)
             } label: {
-                Image(systemName: isActive ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(isActive ? Color.accentColor : .secondary)
+                AstarIconView(isActive ? .radioSelected : .circle)
+                    .foregroundStyle(isActive ? AstarColor.accent : AstarColor.secondary)
             }
-            .buttonStyle(.borderless)
+            .astarIconButton(gap: AstarSpace.gutter)
             .help("Apply this config")
             .accessibilityLabel("Apply this config")
 
-            TextField("Name", text: nameBinding)
-                .textFieldStyle(.roundedBorder)
-                .focused($nameFocused)
+            if textSize.isAccessibilitySize {
+                Spacer(minLength: 0)
+            } else {
+                nameField
+            }
 
             Button {
                 setups.setDefault(isDefault ? nil : setup.id)
             } label: {
-                Image(systemName: isDefault ? "star.fill" : "star")
-                    .foregroundStyle(isDefault ? .yellow : .secondary)
+                AstarIconView(isDefault ? .starFill : .star)
+                    .foregroundStyle(isDefault ? AstarColor.favorite : AstarColor.secondary)
             }
-            .buttonStyle(.borderless)
+            .astarIconButton(gap: AstarSpace.gutter)
             .help(isDefault ? "Default config (applied at launch)" : "Set as launch default")
             .accessibilityLabel(
                 isDefault ? "Default config (applied at launch)" : "Set as launch default")
 
             Button {
-                withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
+                withAnimation(
+                    AstarMotion.animation(.easeInOut(duration: 0.15), reduceMotion: reduceMotion)
+                ) { expanded.toggle() }
             } label: {
-                Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                    .foregroundStyle(.secondary)
+                AstarIconView(expanded ? .chevronUp : .chevronDown)
             }
-            .buttonStyle(.borderless)
+            .astarIconButton(gap: AstarSpace.gutter)
             .help(expanded ? "Collapse" : "Expand")
             .accessibilityLabel(expanded ? "Collapse" : "Expand")
 
             Button(role: .destructive) {
                 setups.delete(id: setup.id)
             } label: {
-                Image(systemName: "trash").foregroundStyle(.red)
+                AstarIconView(.trash).foregroundStyle(AstarColor.bad)
             }
-            .buttonStyle(.borderless)
+            .astarIconButton(gap: AstarSpace.gutter)
             .help("Delete this config")
             .accessibilityLabel("Delete this config")
         }
     }
 
+    private var nameField: some View {
+        AstarTextField("Name", text: nameBinding)
+            .focused($nameFocused)
+    }
+
     // MARK: - Expanded editor
 
     private var expandedBody: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Self.rowGap) {
             if deviceMonitor.choosesDevices {
                 devicePicker("Input", devices: inputs, selection: inputBinding)
             } else {
@@ -324,46 +351,47 @@ private struct ConfigCard: View {
                 selectedInput: inputBinding.wrappedValue,
                 selectedOutput: outputBinding.wrappedValue)
             {
-                Label(clash, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
+                Label(clash, icon: .warningFill)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarColor.warnText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Duplicate device names")
             }
-            gainSlider("Mic", tint: .red, range: 0...4, value: $inputGain) { commitInputGain() }
-            gainSlider("Vol", tint: .green, range: 1...4, value: $outputGain) {
+            gainSlider("Mic", tint: AstarColor.transmit, range: 0...4, value: $inputGain) {
+                commitInputGain()
+            }
+            gainSlider("Vol", tint: AstarColor.receive, range: 1...4, value: $outputGain) {
                 commitOutputGain()
             }
 
-            Toggle("Voice compression", isOn: compressionBinding)
-            Toggle("Noise reduction", isOn: noiseReductionBinding)
-            Toggle("Full duplex (headphones)", isOn: fullDuplexBinding)
-            Toggle("VOX (voice-activated)", isOn: voxBinding)
-                .checkboxToggleStyle()
+            AstarSwitch("Voice compression", isOn: compressionBinding)
+            AstarSwitch("Noise reduction", isOn: noiseReductionBinding)
+            AstarSwitch("Full duplex (headphones)", isOn: fullDuplexBinding)
+            AstarSwitch("VOX (voice-activated)", isOn: voxBinding)
             if setup.voxEnabled == true {
                 voxLevel
             }
 
-            Divider()
+            Divider().padding(.vertical, AstarSpace.rowGap - Self.rowGap)
 
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            LabelledRow(alignment: .firstTextBaseline) {
                 label(PTTHardwarePickerModel.rowLabel)
+            } control: {
                 VStack(alignment: .leading, spacing: 3) {
                     PTTHardwarePicker(
                         selection: PTTHardwarePickerModel.selection(for: setup),
-                        isEditable: PTTHardwarePickerModel.isEditable(setup)
+                        isEditable: PTTHardwarePickerModel.isEditable(setup),
+                        hint: PTTHardwarePickerModel.caption(for: setup)
                     ) { choosePTTHardware($0) }
-                    .accessibilityHint(PTTHardwarePickerModel.caption(for: setup) ?? "")
                     if let caption = PTTHardwarePickerModel.caption(for: setup) {
                         Text(caption)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .font(.astar(.caption2))
+                            .foregroundStyle(AstarTone.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                             // The picker's hint already says it to VoiceOver.
                             .accessibilityHidden(true)
                     }
                 }
-                Spacer(minLength: 0)
             }
             if usesBluetoothPTT {
                 BluetoothPTTConfigSection(
@@ -391,29 +419,24 @@ private struct ConfigCard: View {
                 }
             #endif
         }
+        // For the stock controls of the serial part.
         .toggleStyle(.switch)
         .controlSize(.small)
-        .font(.callout)
+        .font(.astar(.callout))
     }
 
     private var voxLevel: some View {
-        HStack(spacing: 8) {
-            label("VOX dB")
-            Slider(
-                value: $voxThreshold,
+        SliderRow(
+            AstarSlider(
+                "VOX dB", value: $voxThreshold,
                 in: Double(
-                    VoxThreshold.range.lowerBound)...Double(VoxThreshold.range.upperBound)
+                    VoxThreshold.range.lowerBound)...Double(VoxThreshold.range.upperBound),
+                tint: AstarColor.warn,
+                spokenValue: AccessibilityValueFormatter.decibels(voxThreshold)
             ) { editing in
                 if !editing { commitVoxThreshold() }
-            }
-            .tint(.orange)
-            .accessibilityLabel("VOX dB")
-            .accessibilityValue(AccessibilityValueFormatter.decibels(voxThreshold))
-            Text("\(Int(voxThreshold)) dB")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 48, alignment: .trailing)
-        }
+            },
+            readout: Text("\(Int(voxThreshold)) dB"), readoutWidth: 48, label: label("VOX dB"))
     }
 
     #if os(macOS)
@@ -423,27 +446,31 @@ private struct ConfigCard: View {
         private var serialSelfTest: some View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("PTT self-test")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption, .semibold))
+                    .foregroundStyle(AstarTone.secondary)
                 HStack(spacing: 8) {
-                    Image(systemName: serial.keyDetected ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(serial.keyDetected ? .green : .secondary)
+                    AstarIconView(serial.keyDetected ? .success : .circle)
+                        .foregroundStyle(
+                            serial.keyDetected ? AstarColor.goodText : AstarColor.secondary
+                        )
                         .imageScale(.large)
                     Text(
                         serial.keyDetected
                             ? "PTT detected — your radio should be keyed (check its TX light)."
                             : "Press and hold your handset PTT."
                     )
-                    .font(.caption)
-                    .foregroundStyle(serial.keyDetected ? .green : .secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(
+                        serial.keyDetected ? AstarColor.goodText : AstarColor.secondary
+                    )
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                Color.secondary.opacity(0.06),
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                AstarColor.card,
+                in: RoundedRectangle(cornerRadius: AstarRadius.well, style: .continuous))
         }
     #endif
 
@@ -451,53 +478,49 @@ private struct ConfigCard: View {
     /// Switching to this config applies the choice; editing it here autosaves
     /// (and applies live if this is the active config).
     private var micProfileRow: some View {
-        HStack(spacing: 8) {
-            Text("Mic Profile").foregroundStyle(.secondary)
-            Picker(
-                "Mic Profile",
-                selection: Binding(
-                    get: { setup.micProfileID },
-                    set: { v in
+        LabelledRow {
+            label("Mic Profile").font(.astar(.caption))
+        } control: {
+            HStack(spacing: AstarSpace.gutter) {
+                AstarPickerRow(
+                    "Mic Profile",
+                    selection: Binding(
+                        get: { setup.micProfileID },
+                        set: { v in
+                            edit(
+                                { $0.micProfileID = v },
+                                live: { _ in session.setMicProfileSelection(id: v) })
+                        }),
+                    options: AstarOption.micProfiles(session.micProfiles))
+                // `seedsFromProfile: false`: this row already says which device
+                // this config uses, and "System Default" (a nil `inputDevice`) is
+                // a deliberate answer here — seeding it from the active profile
+                // would analyze a mic this config never opens.
+                //
+                // Its own VoiceOver label, distinct from Mic Profiles' and Quick
+                // settings' plain "Add a mic profile": this one seeds the config's
+                // OWN device rather than the active profile's, so it is not the
+                // same action under a shared label.
+                AddButton(help: "Add a mic profile for this config") {
+                    micAnalyzer.startNew(input: setup.inputDevice, seedsFromProfile: false)
+                }
+                if let id = setup.micProfileID {
+                    Button(role: .destructive) {
+                        session.deleteMicProfile(id: id)
                         edit(
-                            { $0.micProfileID = v },
-                            live: { _ in session.setMicProfileSelection(id: v) })
-                    })
-            ) {
-                Text("Default (no filter)").tag(String?.none)
-                ForEach(session.micProfiles) { p in
-                    Text(p.name).tag(String?.some(p.id))
+                            { $0.micProfileID = nil },
+                            live: { _ in session.setMicProfileSelection(id: nil) })
+                    } label: {
+                        AstarIconView(.trash)
+                    }
+                    .astarIconButton(gap: AstarSpace.gutter)
+                    .help("Delete this mic profile")
+                    // astar-a9c3 F4: icon-only.
+                    .accessibilityLabel("Delete this mic profile")
                 }
             }
-            .labelsHidden()
-            // `seedsFromProfile: false`: this row already says which device
-            // this config uses, and "System Default" (a nil `inputDevice`) is
-            // a deliberate answer here — seeding it from the active profile
-            // would analyze a mic this config never opens.
-            //
-            // Its own VoiceOver label, distinct from Mic Profiles' and Quick
-            // settings' plain "Add a mic profile": this one seeds the config's
-            // OWN device rather than the active profile's, so it is not the
-            // same action under a shared label.
-            AddButton(help: "Add a mic profile for this config") {
-                micAnalyzer.startNew(input: setup.inputDevice, seedsFromProfile: false)
-            }
-            if let id = setup.micProfileID {
-                Button(role: .destructive) {
-                    session.deleteMicProfile(id: id)
-                    edit(
-                        { $0.micProfileID = nil },
-                        live: { _ in session.setMicProfileSelection(id: nil) })
-                } label: {
-                    Image(systemName: "trash")
-                }
-                .buttonStyle(.borderless)
-                .help("Delete this mic profile")
-                // astar-a9c3 F4: icon-only.
-                .accessibilityLabel("Delete this mic profile")
-            }
-            Spacer()
         }
-        .font(.caption)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Editing helpers
@@ -713,35 +736,19 @@ private struct ConfigCard: View {
     private func devicePicker(_ title: String, devices: [String], selection: Binding<String?>)
         -> some View
     {
-        // astar-9d41 — see the note in QuickConfigView.devicePicker.
-        let ambiguous = Set(AudioDeviceList.duplicated(in: devices))
+        // astar-9d41 — see `AstarOption.soundDevices` and
+        // QuickConfigView.devicePicker.
         let flagged = AudioDeviceList.isAmbiguous(selection.wrappedValue, in: devices)
-        return HStack(spacing: 8) {
+        return LabelledRow {
             label(title)
-            Picker(title, selection: selection) {
-                Text(Self.defaultLabel).tag(String?.none)
-                ForEach(AudioDeviceList.selectable(from: devices), id: \.self) { name in
-                    Text(name)
-                        .foregroundStyle(
-                            ambiguous.contains(name) ? Color.orange : Color.primary
-                        )
-                        .tag(String?.some(name))
-                }
-            }
-            .labelsHidden()
-            .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(Color.red, lineWidth: flagged ? 1.5 : 0)
-            )
-            if flagged {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
-                    .font(.caption)
-                    .help(
-                        "More than one device reports this name. astar can only use "
-                            + "the first — rename one in Audio MIDI Setup to pick either."
-                    )
-                    .accessibilityLabel("Ambiguous device")
+        } control: {
+            HStack(spacing: AstarSpace.gutter) {
+                AstarPickerRow(
+                    title, selection: selection,
+                    options: AstarOption.soundDevices(
+                        devices, saved: selection.wrappedValue, listed: devicesListed),
+                    outline: flagged ? AstarColor.bad : nil)
+                if flagged { AmbiguousDeviceMark() }
             }
         }
     }
@@ -754,56 +761,52 @@ private struct ConfigCard: View {
         let choices = AudioDeviceList.selectable(
             from: MonitorPickerModel.choices(
                 outputs: outputs, currentOutput: setup.outputDevice))
-        // A saved monitor that is unplugged still needs a row, or the
-        // picker would show a blank selection.
-        let missing = effectiveMonitor.flatMap { choices.contains($0) ? nil : $0 }
         let unavailable = monitorUnavailableReason
+        // Under the control, wherever `LabelledRow` puts that.
+        let indent = textSize.isAccessibilitySize ? 0 : labelWidth + AstarSpace.gutter
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 8) {
+            LabelledRow {
                 label("Monitor")
-                Picker("Monitor", selection: monitorBinding) {
-                    Text("Off").tag(String?.none)
-                    if !choices.isEmpty || missing != nil { Divider() }
-                    ForEach(choices, id: \.self) { name in
-                        Text(name).tag(String?.some(name))
+            } control: {
+                HStack(spacing: AstarSpace.gutter) {
+                    AstarPickerRow(
+                        "Monitor", selection: monitorBinding,
+                        options: AstarOption.monitors(
+                            choices, saved: effectiveMonitor, listed: devicesListed)
+                    )
+                    .help(Self.monitorHelp)
+                    .accessibilityHint(Self.monitorHelp)
+                    if isActive && effectiveMonitor != nil && session.monitorMuted {
+                        MonitorMutedTag()
                     }
-                    if let missing {
-                        Text("\(missing) (not connected)").tag(String?.some(missing))
+                    if unavailable != nil {
+                        AstarIconView(.warningFill)
+                            .foregroundStyle(AstarColor.bad)
+                            .font(.astar(.caption))
+                            .help(unavailable ?? "")
+                            .accessibilityLabel("Monitor unavailable")
                     }
-                }
-                .labelsHidden()
-                .help(Self.monitorHelp)
-                .accessibilityHint(Self.monitorHelp)
-                if isActive && effectiveMonitor != nil && session.monitorMuted {
-                    MonitorMutedTag()
-                }
-                if unavailable != nil {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
-                        .font(.caption)
-                        .help(unavailable ?? "")
-                        .accessibilityLabel("Monitor unavailable")
                 }
             }
             if monitorTurnedOff || monitorSameAsOutput {
                 Text("Monitor turned off: it was the same device as the output.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, Self.labelWidth + 8)
+                    .padding(.leading, indent)
             } else if let unavailable {
                 Text("Monitor unavailable: \(unavailable)")
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarColor.warnText)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, Self.labelWidth + 8)
+                    .padding(.leading, indent)
             }
         }
         // The monitor's volume, directly under its picker, the same place
         // Quick settings puts it.
         if effectiveMonitor != nil {
             gainSlider(
-                "Volume", tint: .green, range: 0...4, value: $monitorGain,
+                "Volume", tint: AstarColor.receive, range: 0...4, value: $monitorGain,
                 subordinate: true, accessibilityLabel: "Monitor volume"
             ) { commitMonitorGain() }
         }
@@ -828,32 +831,31 @@ private struct ConfigCard: View {
         accessibilityLabel: String? = nil,
         commit: @escaping () -> Void
     ) -> some View {
-        HStack(spacing: 8) {
-            if subordinate { sublabel(title) } else { label(title) }
-            Slider(value: value, in: range) { editing in if !editing { commit() } }
-                .tint(tint)
-                .accessibilityLabel(accessibilityLabel ?? title)
-                .accessibilityValue(AccessibilityValueFormatter.percent(value.wrappedValue))
-            Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .trailing)
-        }
+        SliderRow(
+            AstarSlider(
+                accessibilityLabel ?? title, value: value, in: range, tint: tint,
+                spokenValue: AccessibilityValueFormatter.percent(value.wrappedValue)
+            ) { editing in if !editing { commit() } },
+            readout: Text(value.wrappedValue, format: .percent.precision(.fractionLength(0))),
+            readoutWidth: 44,
+            label: Group {
+                if subordinate { sublabel(title) } else { label(title) }
+            })
     }
 
     private func label(_ text: String) -> some View {
         Text(text)
-            .foregroundStyle(.secondary)
-            .frame(width: Self.labelWidth, alignment: .leading)
+            .foregroundStyle(AstarTone.secondary)
+            .frame(width: textSize.isAccessibilitySize ? nil : labelWidth, alignment: .leading)
     }
 
     /// A sub-row label (the Monitor's Volume under its picker): a step
     /// quieter than `label`, so it reads as belonging to the row above.
     private func sublabel(_ text: String) -> some View {
         Text(text)
-            .font(.caption)
-            .foregroundStyle(.tertiary)
-            .frame(width: Self.labelWidth, alignment: .leading)
+            .font(.astar(.caption))
+            .foregroundStyle(AstarTone.tertiary)
+            .frame(width: textSize.isAccessibilitySize ? nil : labelWidth, alignment: .leading)
     }
 }
 
@@ -881,7 +883,8 @@ private struct ConfigCard: View {
                     }.labelsHidden().fixedSize().pickerStyle(.segmented)
                     if spec.isAutodetect {
                         Text(detected.map { portName($0) } ?? "no device found")
-                            .foregroundStyle(detected == nil ? .red : .secondary)
+                            .foregroundStyle(
+                                detected == nil ? AstarColor.badText : AstarColor.secondary)
                     } else {
                         Picker("", selection: portBinding) {
                             ForEach(ports, id: \.self) { Text(portName($0)).tag(Optional($0)) }
@@ -916,16 +919,16 @@ private struct ConfigCard: View {
                 sliderRow("RX floor", value: floatVal(\.rxFloorDb), range: -80...0, unit: "dB")
                 sliderRow("RX hang", value: uint(\.rxHangMs), range: 0...1000, unit: "ms")
             }
-            .font(.caption)
+            .font(.astar(.caption))
             .padding(8)
             .background(
-                Color.secondary.opacity(0.06),
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                AstarColor.card,
+                in: RoundedRectangle(cornerRadius: AstarRadius.well, style: .continuous))
         }
 
         private func row<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
             HStack(spacing: 8) {
-                Text(title).foregroundStyle(.secondary).frame(
+                Text(title).foregroundStyle(AstarTone.secondary).frame(
                     width: Self.labelWidth, alignment: .leading)
                 content()
                 Spacer()
@@ -936,7 +939,7 @@ private struct ConfigCard: View {
             _ title: String, value: Binding<Double>, range: ClosedRange<Double>, unit: String
         ) -> some View {
             HStack(spacing: 8) {
-                Text(title).foregroundStyle(.secondary).frame(
+                Text(title).foregroundStyle(AstarTone.secondary).frame(
                     width: Self.labelWidth, alignment: .leading)
                 Slider(value: value, in: range)
                     // astar-a9c3 F3: covers Debounce/RX hang (ms) and RX floor
@@ -948,7 +951,7 @@ private struct ConfigCard: View {
                             ? AccessibilityValueFormatter.decibels(value.wrappedValue)
                             : AccessibilityValueFormatter.milliseconds(value.wrappedValue))
                 Text("\(Int(value.wrappedValue)) \(unit)")
-                    .monospacedDigit().foregroundStyle(.secondary)
+                    .monospacedDigit().foregroundStyle(AstarTone.secondary)
                     .frame(width: 56, alignment: .trailing)
             }
         }

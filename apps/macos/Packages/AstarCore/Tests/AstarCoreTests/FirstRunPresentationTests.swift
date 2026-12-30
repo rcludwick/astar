@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -58,10 +59,7 @@ final class FirstRunPresentationTests: XCTestCase {
     // MARK: - The welcome flag
 
     func testWelcomeFlagDefaultsToUnseenAndPersists() {
-        let suite = "astar.tests.firstrun"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = ScratchSuite("firstrun").defaults
 
         let pref = WelcomePreference(defaults)
         XCTAssertFalse(pref.hasShownWelcome)

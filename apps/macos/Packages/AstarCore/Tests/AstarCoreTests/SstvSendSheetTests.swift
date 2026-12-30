@@ -3,6 +3,7 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -45,9 +46,7 @@ final class SstvSendSheetTests: XCTestCase {
 
     /// On an answered AllStar call, with Send Picture shown.
     private func makeSession() -> CallSession {
-        let suite = "astar.tests.sstvsheet.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let defaults = ScratchSuite("sstvsheet").defaults
         let session = CallSession(
             station: fake, hasCredentials: true, audioStore: MemoryAudioStore(),
             directoryStore: MemoryNodeDirectoryStore(), userDefaults: defaults,

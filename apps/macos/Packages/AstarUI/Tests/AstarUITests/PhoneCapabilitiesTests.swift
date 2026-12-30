@@ -4,6 +4,7 @@
 
 #if os(iOS)
     import AstarCore
+    import AstarTestSupport
     import XCTest
 
     /// The iPhone half of the capability check. AstarCore's own tests run on
@@ -24,9 +25,7 @@
         /// setting on or off.
         @MainActor
         func testDefaultSessionOnPhoneRefusesPictureSending() {
-            let suite = "astar.phone.caps.\(UUID().uuidString)"
-            let defaults = UserDefaults(suiteName: suite)!
-            defer { defaults.removePersistentDomain(forName: suite) }
+            let defaults = ScratchSuite("phone.caps").defaults
             let session = CallSession(
                 station: NullStation(), hasCredentials: false, userDefaults: defaults)
             XCTAssertFalse(session.pictureSendingCompiled)

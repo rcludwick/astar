@@ -57,11 +57,22 @@ struct QuickConfigView: View {
     @State private var testing = false
 
     private let store = UserDefaultsAudioSettingsStore()
-    private static let defaultLabel = "System Default"
     // Wide enough for the longest label ("Hang Timeout" / "Audio Level") so the
     // VOX / Audio Level / Hang Timeout rows stay aligned with the other quick
     // settings without truncating.
-    private static let labelWidth: CGFloat = 96
+    #if os(macOS)
+        @ScaledMetric(relativeTo: .callout) private var labelWidth = AstarSpace.labelWidth
+        /// Between the rows of a card, and what sets a group of them apart.
+        private static let rowGap = AstarSpace.rowGap
+        private static let extraGap: CGFloat = 8
+    #else
+        // "Hang Timeout" is wider here. The controls are as tall as a finger
+        // needs, which is space enough between them.
+        @ScaledMetric(relativeTo: .callout) private var labelWidth: CGFloat = 104
+        private static let rowGap: CGFloat = 0
+        private static let extraGap: CGFloat = 0
+    #endif
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -104,23 +115,25 @@ struct QuickConfigView: View {
                             + "interfaces such as the UCI150 pass about 300–3400 Hz no matter the "
                             + "codec. Use a direct microphone to send true wideband audio."
                     )
-                    .padding(.bottom, 8)
+                    .padding(.bottom, Self.extraGap)
                 } else {
                     PhoneDevicesCaption()
-                        .padding(.bottom, 8)
+                        .padding(.bottom, Self.extraGap)
                 }
-                gainSlider("Mic Level", tint: .red, range: 0...4, value: inputGainBinding) {
+                gainSlider(
+                    "Mic Level", tint: AstarColor.transmit, range: 0...4, value: inputGainBinding
+                ) {
                     gain in
                     if !m17Context {
                         try? session.setInputGain(Float(gain))
                         persistGains()
                     }
                 }
-                .padding(.bottom, 8)
+                .padding(.bottom, Self.extraGap)
                 micProfileRow
-                    .padding(.bottom, 8)
+                    .padding(.bottom, Self.extraGap)
                 switchRow("Noise reduction", isOn: noiseReductionBinding)
-                    .padding(.bottom, denoiseSummary.isEmpty ? 4 : 0)
+                    .padding(.bottom, denoiseSummary.isEmpty ? Self.extraGap / 2 : 0)
                 // Strength, only where it does something. RNNoise has no
                 // strength parameter of its own, so this is a
                 // delay-compensated dry/wet mix — and there is no wet
@@ -128,20 +141,16 @@ struct QuickConfigView: View {
                 // slider would be inert there. Showing an inert control
                 // is worse than showing none.
                 if noiseReductionOn && neuralIsLive {
-                    HStack(spacing: 8) {
-                        sublabel("Strength")
-                        Slider(value: denoiseStrengthBinding, in: 0...1)
-                            .tint(.blue)
-                            .accessibilityLabel("Noise reduction strength")
-                            .accessibilityValue(
-                                AccessibilityValueFormatter.percent(
-                                    Double(session.denoiseStrength)))
-                        Text("\(Int((session.denoiseStrength * 100).rounded()))%")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .frame(width: 40, alignment: .trailing)
-                    }
-                    .padding(.bottom, 4)
+                    SliderRow(
+                        AstarSlider(
+                            "Noise reduction strength", value: denoiseStrengthBinding, in: 0...1,
+                            tint: AstarColor.processing,
+                            spokenValue: AccessibilityValueFormatter.percent(
+                                Double(session.denoiseStrength))),
+                        readout: Text("\(Int((session.denoiseStrength * 100).rounded()))%"),
+                        label: sublabel("Strength")
+                    )
+                    .padding(.bottom, Self.extraGap / 2)
                 }
                 // Which chain is actually running. Shown only while a mic
                 // lane is open, because until then there is nothing to
@@ -156,8 +165,8 @@ struct QuickConfigView: View {
                 if !denoiseSummary.isEmpty {
                     HStack(spacing: 4) {
                         Text(denoiseSummary)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.astar(.caption))
+                            .foregroundStyle(AstarTone.secondary)
                         Spacer(minLength: 0)
                     }
                     .padding(.bottom, 4)
@@ -167,36 +176,27 @@ struct QuickConfigView: View {
                 }
                 switchRow("Voice compression", isOn: compressionBinding)
                 if compressionOn {
-                    HStack(spacing: 8) {
-                        sublabel("Strength")
-                        Slider(value: compressionLevelBinding, in: 0...1)
-                            .tint(.blue)
-                            .accessibilityLabel("Strength")
-                            .accessibilityValue(
-                                AccessibilityValueFormatter.percent(Double(compressionLevel)))
-                        Text("\(Int((compressionLevel * 100).rounded()))%")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .frame(width: 40, alignment: .trailing)
-                    }
+                    SliderRow(
+                        AstarSlider(
+                            "Strength", value: compressionLevelBinding, in: 0...1,
+                            tint: AstarColor.processing,
+                            spokenValue: AccessibilityValueFormatter.percent(
+                                Double(compressionLevel))),
+                        readout: Text("\(Int((compressionLevel * 100).rounded()))%"),
+                        label: sublabel("Strength"))
                 }
                 // TX Gain (internally txTrim): the always-on final TX
                 // gain stage, applied after compression (100% = unity).
-                HStack(spacing: 8) {
-                    label("TX Gain")
-                    Slider(value: txTrimBinding, in: 0...4)
-                        .tint(.red)
-                        .accessibilityLabel("TX Gain")
-                        .accessibilityValue(AccessibilityValueFormatter.percent(Double(txTrim)))
-                    Text("\(Int((txTrim * 100).rounded()))%")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 40, alignment: .trailing)
-                }
+                SliderRow(
+                    AstarSlider(
+                        "TX Gain", value: txTrimBinding, in: 0...4, tint: AstarColor.transmit,
+                        spokenValue: AccessibilityValueFormatter.percent(Double(txTrim))),
+                    readout: Text("\(Int((txTrim * 100).rounded()))%"), label: label("TX Gain")
+                )
                 .help(
                     "How loud you sound on the air — applied after compression. 100% = no change."
                 )
-                .padding(.top, 12)
+                .padding(.top, Self.extraGap * 1.5)
             }
 
             // Output side: device on top, then volume, then RX
@@ -215,31 +215,26 @@ struct QuickConfigView: View {
                         applyDevices()
                     }
                 }
-                gainSlider("Vol", tint: .green, range: 1...4, value: $outputGain) {
+                gainSlider("Vol", tint: AstarColor.receive, range: 1...4, value: $outputGain) {
                     try? session.setOutputGain(Float($0))
                     persistGains()
                 }
-                .padding(.bottom, 8)
+                .padding(.bottom, Self.extraGap)
                 // The speaker monitor: a listen-only copy of what goes to
                 // Out, on a second device. Under Out and its volume, so
                 // the two outputs read as a pair.
                 monitorRow
-                    .padding(.bottom, 8)
+                    .padding(.bottom, Self.extraGap)
                 switchRow("RX compression", isOn: rxCompressionBinding)
                 if session.rxCompression {
-                    HStack(spacing: 8) {
-                        sublabel("Strength")
-                        Slider(value: rxCompressionLevelBinding, in: 0...1)
-                            .tint(.blue)
-                            .accessibilityLabel("Strength")
-                            .accessibilityValue(
-                                AccessibilityValueFormatter.percent(
-                                    Double(session.rxCompressionLevel)))
-                        Text("\(Int((session.rxCompressionLevel * 100).rounded()))%")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .frame(width: 40, alignment: .trailing)
-                    }
+                    SliderRow(
+                        AstarSlider(
+                            "Strength", value: rxCompressionLevelBinding, in: 0...1,
+                            tint: AstarColor.processing,
+                            spokenValue: AccessibilityValueFormatter.percent(
+                                Double(session.rxCompressionLevel))),
+                        readout: Text("\(Int((session.rxCompressionLevel * 100).rounded()))%"),
+                        label: sublabel("Strength"))
                 }
                 // The RX jitter buffer (iax-rxjb). It belongs on the
                 // Speaker card because it is the last thing that happens
@@ -248,54 +243,38 @@ struct QuickConfigView: View {
                 // the same complaint that sends people to Vol and RX
                 // compression.
                 switchRow("Jitter buffer", isOn: rxJitterBufferBinding)
-                    .padding(.top, 8)
+                    .padding(.top, Self.extraGap)
                 Text("Smooths out network timing. Deeper is steadier; shallower is quicker.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 // The depth window, only where it does something. Green
                 // like Vol — this is the speaker path — and rounded to
                 // 10 ms in the bindings because the buffer schedules 20 ms
                 // frames, so anything finer is below its own resolution.
-                // Rounded there rather than stepped here: a stepped Slider
+                // Rounded there rather than stepped here: a stepped slider
                 // draws a tick per step, and seventeen ticks in a narrow
                 // window collapse into a dotted smear. Crossing
                 // the two carries the other bound along (CallSession
                 // repairs the window, mirroring the engine), so the
                 // sliders can never show a range the engine refuses.
                 if session.rxJitterBuffer {
-                    HStack(spacing: 8) {
-                        sublabel("Min")
-                        Slider(
-                            value: rxJitterMinBinding,
-                            in: jitterRange
-                        )
-                        .tint(.green)
-                        .accessibilityLabel("Jitter buffer minimum depth")
-                        .accessibilityValue(
-                            AccessibilityValueFormatter.milliseconds(
-                                Double(session.rxJitterMinMS)))
-                        Text("\(session.rxJitterMinMS) ms")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .frame(width: 48, alignment: .trailing)
-                    }
-                    HStack(spacing: 8) {
-                        sublabel("Max")
-                        Slider(
-                            value: rxJitterMaxBinding,
-                            in: jitterRange
-                        )
-                        .tint(.green)
-                        .accessibilityLabel("Jitter buffer maximum depth")
-                        .accessibilityValue(
-                            AccessibilityValueFormatter.milliseconds(
-                                Double(session.rxJitterMaxMS)))
-                        Text("\(session.rxJitterMaxMS) ms")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .frame(width: 48, alignment: .trailing)
-                    }
+                    SliderRow(
+                        AstarSlider(
+                            "Jitter buffer minimum depth", value: rxJitterMinBinding,
+                            in: jitterRange, tint: AstarColor.receive,
+                            spokenValue: AccessibilityValueFormatter.milliseconds(
+                                Double(session.rxJitterMinMS))),
+                        readout: Text("\(session.rxJitterMinMS) ms"), readoutWidth: 48,
+                        label: sublabel("Min"))
+                    SliderRow(
+                        AstarSlider(
+                            "Jitter buffer maximum depth", value: rxJitterMaxBinding,
+                            in: jitterRange, tint: AstarColor.receive,
+                            spokenValue: AccessibilityValueFormatter.milliseconds(
+                                Double(session.rxJitterMaxMS))),
+                        readout: Text("\(session.rxJitterMaxMS) ms"), readoutWidth: 48,
+                        label: sublabel("Max"))
                 }
             }
 
@@ -316,16 +295,15 @@ struct QuickConfigView: View {
                     Text("Save changes to \(s.name)")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .astarButton(size: .small)
                 .help(
                     "Store the current devices, volume, TX volume, mic gain, compression, noise reduction, and VOX in this config"
                 )
             }
             if let err = deviceError ?? setups.lastError {
-                Label(err, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
+                Label(err, icon: .warningFill)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarColor.warnText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -360,18 +338,18 @@ struct QuickConfigView: View {
     )
         -> some View
     {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Self.rowGap) {
             HStack(spacing: 6) {
                 Text(title.uppercased())
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption2, .semibold))
+                    .foregroundStyle(AstarTone.secondary)
                 if let tag {
                     Text(tag)
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.white)
+                        .font(.astar(.caption2, .bold))
+                        .foregroundStyle(AstarColor.onFill)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
-                        .background(Color.accentColor, in: Capsule())
+                        .background(AstarColor.accent, in: Capsule())
                 }
             }
             content()
@@ -379,26 +357,14 @@ struct QuickConfigView: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            Color.secondary.opacity(0.06),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            AstarColor.card,
+            in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous))
     }
 
     /// A label + trailing switch, so every toggle aligns at the card's right edge
     /// (matching the sliders' value column) instead of floating after the label.
     private func switchRow(_ title: String, isOn: Binding<Bool>) -> some View {
-        HStack(spacing: 8) {
-            Text(title).font(.callout)
-            Spacer(minLength: 8)
-            // astar-a9c3 F2: the empty-string label left every switch
-            // anonymous to VoiceOver ("off, switch"); passing the title
-            // through gives it a real name while `.labelsHidden()` still
-            // keeps it out of the visual layout (the sibling Text above is
-            // the on-screen label).
-            Toggle(title, isOn: isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-        }
+        AstarSwitch(title, isOn: isOn).font(.astar(.callout))
     }
 
     // MARK: - Rows
@@ -407,53 +373,47 @@ struct QuickConfigView: View {
     /// profile. Selecting applies live; "+" starts a new profile; trash
     /// deletes the selected profile.
     private var micProfileRow: some View {
-        HStack(spacing: 8) {
+        LabelledRow {
             label("Mic Profile")
-            Picker(
-                "Mic Profile",
-                selection: Binding(
-                    get: { session.micProfileID },
-                    set: { session.setMicProfileSelection(id: $0) })
-            ) {
-                Text("Default (no filter)").tag(String?.none)
-                ForEach(session.micProfiles) { p in
-                    Text(p.name).tag(String?.some(p.id))
+        } control: {
+            HStack(spacing: AstarSpace.gutter) {
+                AstarPickerRow(
+                    "Mic Profile",
+                    selection: Binding(
+                        get: { session.micProfileID },
+                        set: { session.setMicProfileSelection(id: $0) }),
+                    options: AstarOption.micProfiles(session.micProfiles))
+                // It only ever created a new profile — Save never overwrites — so
+                // "+" is the honest label for what this button already did.
+                AddButton(help: "Add a mic profile") {
+                    micAnalyzer.startNew(input: selectedInput)
+                }
+                if let id = session.micProfileID {
+                    Button(role: .destructive) {
+                        session.deleteMicProfile(id: id)
+                    } label: {
+                        AstarIconView(.trash)
+                    }
+                    .astarIconButton(gap: AstarSpace.gutter)
+                    .help("Delete this mic profile")
+                    // astar-a9c3 F4: icon-only.
+                    .accessibilityLabel("Delete this mic profile")
                 }
             }
-            .labelsHidden()
-            // It only ever created a new profile — Save never overwrites — so
-            // "+" is the honest label for what this button already did.
-            AddButton(help: "Add a mic profile") {
-                micAnalyzer.startNew(input: selectedInput)
-            }
-            if let id = session.micProfileID {
-                Button(role: .destructive) {
-                    session.deleteMicProfile(id: id)
-                } label: {
-                    Image(systemName: "trash")
-                }
-                .buttonStyle(.borderless)
-                .help("Delete this mic profile")
-                // astar-a9c3 F4: icon-only.
-                .accessibilityLabel("Delete this mic profile")
-            }
-            Spacer()
         }
-        .font(.callout)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .font(.astar(.callout))
     }
 
     private var setupRow: some View {
-        HStack(spacing: 8) {
+        LabelledRow {
             label("Config")
-            Picker("Config", selection: setupBinding) {
-                if setups.setups.isEmpty {
-                    Text("None").tag(String?.none)
-                }
-                ForEach(setups.setups) { setup in
-                    Text(setup.name).tag(String?.some(setup.id))
-                }
-            }
-            .labelsHidden()
+        } control: {
+            AstarPickerRow(
+                "Config", selection: setupBinding,
+                options: (setups.setups.isEmpty
+                    ? [AstarOption(value: String?.none, title: "None")] : [])
+                    + setups.setups.map { AstarOption(value: $0.id, title: $0.name) })
         }
     }
 
@@ -468,29 +428,30 @@ struct QuickConfigView: View {
         let editable = PTTHardwarePickerModel.isEditable(current)
         let selection = PTTHardwarePickerModel.selection(for: current)
         let caption = PTTHardwarePickerModel.caption(for: current)
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        LabelledRow(alignment: .firstTextBaseline) {
             label(PTTHardwarePickerModel.rowLabel)
+        } control: {
             VStack(alignment: .leading, spacing: 3) {
-                PTTHardwarePicker(selection: selection, isEditable: editable) { choice in
-                    // Deferred past the pop-up's dismiss fade for the same
+                PTTHardwarePicker(
+                    selection: selection, isEditable: editable, hint: caption
+                ) { choice in
+                    // Deferred until the list has closed for the same
                     // reason as `setupBinding`: opening serial for the
                     // UCI150 or Custom serial blocks the main thread and
-                    // froze the fade mid-way.
+                    // would freeze the closing mid-way.
                     DispatchQueue.main.asyncAfter(deadline: .now() + Self.applyDelay) {
                         setups.setActivePTTHardware(choice)
                     }
                 }
-                .accessibilityHint(caption ?? "")
                 if let caption {
                     Text(caption)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption2))
+                        .foregroundStyle(AstarTone.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         // The picker's hint already says it to VoiceOver.
                         .accessibilityHidden(true)
                 }
             }
-            Spacer(minLength: 0)
         }
         if case .bluetooth = selection, editable {
             BluetoothPTTQuickStatus(
@@ -504,18 +465,20 @@ struct QuickConfigView: View {
                 selectedOutput = output
                 selectedInput = input
             }
-            .padding(.leading, Self.labelWidth + 8)
+            // Under the control, wherever `LabelledRow` puts that.
+            .padding(
+                .leading, textSize.isAccessibilitySize ? 0 : labelWidth + AstarSpace.gutter)
         }
     }
 
     /// Choosing a Setup applies it (serial + devices). Creating/editing Setups is
     /// in the Settings pane — this control only *picks* an existing one.
     ///
-    /// Apply is deferred until after the pop-up's dismiss animation: serial open +
-    /// engine `setDevices` briefly block the main thread (single-threaded by
-    /// contract, so they can't move off it), and running them while the menu is
-    /// still fading froze the fade mid-way. Waiting out the ~250 ms fade keeps it
-    /// smooth at the cost of a small delay before the rig actually switches.
+    /// Apply is deferred until the list has closed: serial open + engine
+    /// `setDevices` briefly block the main thread (single-threaded by contract, so
+    /// they can't move off it), and running them while the list is still closing
+    /// would freeze it mid-way. Waiting that out keeps it smooth at the cost of a
+    /// small delay before the rig actually switches.
     private static let applyDelay: TimeInterval = 0.3
 
     private var setupBinding: Binding<String?> {
@@ -536,78 +499,54 @@ struct QuickConfigView: View {
         readiness: DeviceReadiness?,
         onChange: @escaping () -> Void
     ) -> some View {
-        // astar-9d41 — names shared by more than one device. Coloured
-        // orange to match the warning under the dial card, so a selected
-        // ambiguous device is visible in the collapsed picker without
-        // opening the menu.
-        let ambiguous = Set(AudioDeviceList.duplicated(in: devices))
         let flagged = AudioDeviceList.isAmbiguous(selection.wrappedValue, in: devices)
         return VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 8) {
+            LabelledRow {
                 label(title)
-                Picker(title, selection: selection) {
-                    Text(Self.defaultLabel).tag(String?.none)
-                    // astar-9d41 — one row per DISTINCT name. Two devices
-                    // can report the same one, and the engine addresses
-                    // devices by name, so only the first is reachable; a
-                    // second row would be a choice that silently opens the
-                    // first device. It also duplicates the SwiftUI identity
-                    // and tag, which is what made every matching row read
-                    // as selected.
-                    ForEach(AudioDeviceList.selectable(from: devices), id: \.self) { name in
-                        Text(name)
-                            .foregroundStyle(
-                                ambiguous.contains(name) ? Color.orange : Color.primary
-                            )
-                            .tag(String?.some(name))
+            } control: {
+                HStack(spacing: AstarSpace.gutter) {
+                    AstarPickerRow(
+                        title, selection: selection,
+                        options: AstarOption.soundDevices(
+                            devices, saved: selection.wrappedValue,
+                            listed: deviceMonitor.hasListed),
+                        // Red outline + triangle when the CHOSEN device is one of
+                        // the ambiguous ones — the state that actually affects this
+                        // rig, as opposed to a clash sitting unselected in the list.
+                        outline: flagged ? AstarColor.bad : nil
+                    )
+                    // Locked during a call. The engine opened these devices at
+                    // connect and holds them for its duration, so a change here
+                    // would not take effect until the next call — a control
+                    // that silently does nothing is worse than one that is
+                    // visibly unavailable.
+                    .disabled(isInCall)
+                    .help(isInCall ? "Devices can't be changed during a call." : "")
+                    .onChange(of: selection.wrappedValue) { _ in onChange() }
+                    // One glyph, in this order. A device that cannot be opened
+                    // is the more urgent problem than an ambiguous name — and
+                    // both at once would be two triangles saying different
+                    // things in the same six points of space.
+                    if let readiness, readiness != .ready {
+                        AstarIconView(.warningFill)
+                            .foregroundStyle(AstarColor.bad)
+                            .font(.astar(.caption))
+                            .help(readiness.note(for: selection.wrappedValue) ?? "")
+                            .accessibilityLabel(
+                                readiness == .notFound ? "Device not connected" : "Device in use")
+                    } else if flagged {
+                        AmbiguousDeviceMark()
+                    } else if readiness == .ready {
+                        // The quiet half of the same signal: confirmation that
+                        // the thing you are about to dial with is actually
+                        // there. Only shown once a probe has answered, so it
+                        // never claims readiness it has not checked.
+                        AstarIconView(.success)
+                            .foregroundStyle(AstarColor.good)
+                            .font(.astar(.caption))
+                            .help("Connected and available")
+                            .accessibilityLabel("Device ready")
                     }
-                }
-                .labelsHidden()
-                // Locked during a call. The engine opened these devices at
-                // connect and holds them for its duration, so a change here
-                // would not take effect until the next call — a control
-                // that silently does nothing is worse than one that is
-                // visibly unavailable.
-                .disabled(isInCall)
-                .help(isInCall ? "Devices can't be changed during a call." : "")
-                // Red outline + triangle when the CHOSEN device is one of
-                // the ambiguous ones — the state that actually affects this
-                // rig, as opposed to a clash sitting unselected in the list.
-                .overlay(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .strokeBorder(Color.red, lineWidth: flagged ? 1.5 : 0)
-                )
-                .onChange(of: selection.wrappedValue) { _ in onChange() }
-                // One glyph, in this order. A device that cannot be opened
-                // is the more urgent problem than an ambiguous name — and
-                // both at once would be two triangles saying different
-                // things in the same six points of space.
-                if let readiness, readiness != .ready {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
-                        .font(.caption)
-                        .help(readiness.note(for: selection.wrappedValue) ?? "")
-                        .accessibilityLabel(
-                            readiness == .notFound ? "Device not connected" : "Device in use")
-                } else if flagged {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
-                        .font(.caption)
-                        .help(
-                            "More than one device reports this name. astar can only use "
-                                + "the first — rename one in Audio MIDI Setup to pick either."
-                        )
-                        .accessibilityLabel("Ambiguous device")
-                } else if readiness == .ready {
-                    // The quiet half of the same signal: confirmation that
-                    // the thing you are about to dial with is actually
-                    // there. Only shown once a probe has answered, so it
-                    // never claims readiness it has not checked.
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                        .font(.caption)
-                        .help("Connected and available")
-                        .accessibilityLabel("Device ready")
                 }
             }
             // The fact, under the control it applies to. The how-to-fix
@@ -616,15 +555,15 @@ struct QuickConfigView: View {
             // most one line ever appears here.
             if let note = readiness?.note(for: selection.wrappedValue) {
                 Text(note)
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarColor.warnText)
                     .fixedSize(horizontal: false, vertical: true)
             } else if let note = AudioDeviceList.ambiguityNote(
                 for: selection.wrappedValue, in: devices)
             {
                 Text(note)
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarColor.warnText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -639,60 +578,54 @@ struct QuickConfigView: View {
         let choices = AudioDeviceList.selectable(
             from: MonitorPickerModel.choices(
                 outputs: deviceMonitor.outputs, currentOutput: selectedOutput))
-        // A saved monitor that is unplugged still needs a row, or the
-        // picker would show a blank selection.
-        let missing = selectedMonitor.flatMap { choices.contains($0) ? nil : $0 }
         let unavailable = monitorUnavailableReason
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 8) {
+            LabelledRow {
                 label("Monitor")
-                Picker("Monitor", selection: $selectedMonitor) {
-                    Text("Off").tag(String?.none)
-                    if !choices.isEmpty || missing != nil { Divider() }
-                    ForEach(choices, id: \.self) { name in
-                        Text(name).tag(String?.some(name))
+            } control: {
+                HStack(spacing: AstarSpace.gutter) {
+                    AstarPickerRow(
+                        "Monitor", selection: $selectedMonitor,
+                        options: AstarOption.monitors(
+                            choices, saved: selectedMonitor, listed: deviceMonitor.hasListed)
+                    )
+                    .onChange(of: selectedMonitor) { _ in applyMonitor() }
+                    .help(Self.monitorHelp)
+                    .accessibilityHint(Self.monitorHelp)
+                    if selectedMonitor != nil && session.monitorMuted {
+                        MonitorMutedTag()
                     }
-                    if let missing {
-                        Text("\(missing) (not connected)").tag(String?.some(missing))
+                    if unavailable != nil {
+                        AstarIconView(.warningFill)
+                            .foregroundStyle(AstarColor.bad)
+                            .font(.astar(.caption))
+                            .help(unavailable ?? "")
+                            .accessibilityLabel("Monitor unavailable")
                     }
-                }
-                .labelsHidden()
-                .onChange(of: selectedMonitor) { _ in applyMonitor() }
-                .help(Self.monitorHelp)
-                .accessibilityHint(Self.monitorHelp)
-                if selectedMonitor != nil && session.monitorMuted {
-                    MonitorMutedTag()
-                }
-                if unavailable != nil {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
-                        .font(.caption)
-                        .help(unavailable ?? "")
-                        .accessibilityLabel("Monitor unavailable")
                 }
             }
             // One caption at most, in the same slot as Out's notes.
             if monitorTurnedOff {
                 Text("Monitor turned off: it was the same device as the output.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else if let unavailable {
                 Text("Monitor unavailable: \(unavailable)")
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarColor.warnText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         if selectedMonitor != nil {
             gainSlider(
-                "Volume", tint: .green, range: 0...4, value: $monitorGain,
+                "Volume", tint: AstarColor.receive, range: 0...4, value: $monitorGain,
                 subordinate: true, accessibilityLabel: "Monitor volume"
             ) {
                 try? session.setMonitorGain(Float($0))
                 persistGains()
             }
-            .padding(.top, 4)
+            .padding(.top, Self.extraGap / 2)
         }
     }
 
@@ -718,22 +651,15 @@ struct QuickConfigView: View {
         accessibilityLabel: String? = nil,
         apply: @escaping (Double) -> Void
     ) -> some View {
-        HStack(spacing: 8) {
-            if subordinate { sublabel(title) } else { label(title) }
-            Slider(value: value, in: range) { editing in
+        SliderRow(
+            AstarSlider(
+                accessibilityLabel ?? title, value: value, in: range, tint: tint,
+                spokenValue: AccessibilityValueFormatter.percent(value.wrappedValue)
+            ) { editing in
                 if !editing { apply(value.wrappedValue) }
-            }
-            .tint(tint)
-            // astar-a9c3 F3: unlabeled sliders read as a bare percent-of-range
-            // to VoiceOver — name it and report the same value the visible
-            // readout shows, in words.
-            .accessibilityLabel(accessibilityLabel ?? title)
-            .accessibilityValue(AccessibilityValueFormatter.percent(value.wrappedValue))
-            Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 40, alignment: .trailing)
-        }
+            },
+            readout: Text(value.wrappedValue, format: .percent.precision(.fractionLength(0))),
+            label: subordinate ? sublabel(title) : label(title))
     }
 
     /// VOX trigger-level slider + a live "where's my voice vs. the threshold"
@@ -741,43 +667,32 @@ struct QuickConfigView: View {
     /// threshold mark as you talk; tap again to stop. The mic is held open only
     /// while a test is running (see `startTest`/`stopTest`), never otherwise.
     private var voxCalibration: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                sublabel("VOX")
-                Slider(
-                    value: voxThresholdBinding,
+        VStack(alignment: .leading, spacing: Self.rowGap / 2) {
+            SliderRow(
+                AstarSlider(
+                    "VOX", value: voxThresholdBinding,
                     in: Double(
-                        VoxThreshold.range.lowerBound)...Double(VoxThreshold.range.upperBound)
-                )
-                .tint(.orange)
-                .accessibilityLabel("VOX")
-                .accessibilityValue(
-                    AccessibilityValueFormatter.decibels(Double(session.voxThresholdDBFS)))
-                Text("\(Int(session.voxThresholdDBFS)) dB")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 48, alignment: .trailing)
-            }
+                        VoxThreshold.range.lowerBound)...Double(VoxThreshold.range.upperBound),
+                    tint: AstarColor.warn,
+                    spokenValue: AccessibilityValueFormatter.decibels(
+                        Double(session.voxThresholdDBFS))),
+                readout: Text("\(Int(session.voxThresholdDBFS)) dB"), readoutWidth: 48,
+                label: sublabel("VOX"))
             // Live mic level row: "Audio Level" label + meter (aligned under the
             // slider track) + the current dBFS readout, matching the VOX/Hang rows.
             VoxLiveLevelRow(
                 meters: session.meters, testing: testing,
-                threshold: session.voxThresholdDBFS, labelWidth: Self.labelWidth)
+                threshold: session.voxThresholdDBFS, label: sublabel("Audio Level"))
             // VOX hang time: how long PTT holds after the voice drops below the
             // threshold, so brief pauses don't drop the transmit.
-            HStack(spacing: 8) {
-                sublabel("Hang Timeout")
-                Slider(value: voxHangtimeBinding, in: 100...1500, step: 50)
-                    .tint(.orange)
-                    .accessibilityLabel("Hang Timeout")
-                    .accessibilityValue(
-                        AccessibilityValueFormatter.milliseconds(
-                            Double(session.voxHangtimeMS)))
-                Text("\(session.voxHangtimeMS) ms")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 48, alignment: .trailing)
-            }
+            SliderRow(
+                AstarSlider(
+                    "Hang Timeout", value: voxHangtimeBinding, in: 100...1500, step: 50,
+                    tint: AstarColor.warn,
+                    spokenValue: AccessibilityValueFormatter.milliseconds(
+                        Double(session.voxHangtimeMS))),
+                readout: Text("\(session.voxHangtimeMS) ms"), readoutWidth: 48,
+                label: sublabel("Hang Timeout"))
             testControl
         }
         // Safety: if the panel/Settings closes mid-test, release the mic so a
@@ -813,10 +728,10 @@ struct QuickConfigView: View {
             Button(testing ? "Stop" : "Test") {
                 if testing { stopTest() } else { startTest() }
             }
-            .controlSize(.small)
+            .astarButton(size: .small)
             if testing {
                 Text("listening — watch the Audio Level bar")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.astar(.caption)).foregroundStyle(AstarTone.secondary)
             }
             Spacer()
         }
@@ -1000,23 +915,14 @@ struct QuickConfigView: View {
 
     /// A top-level row label — primary (white), matching the toggle rows
     /// so every control in a card carries the same visual weight.
-    private func label(_ text: String) -> some View {
-        Text(text)
-            .font(.callout)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .frame(width: Self.labelWidth, alignment: .leading)
+    private func label(_ text: String) -> QuickLabel {
+        QuickLabel(text: text, isSubordinate: false, width: labelWidth)
     }
 
     /// A conditional sub-control label (Strength, the VOX calibration
     /// rows) — secondary (grey) to read subordinate to its parent row.
-    private func sublabel(_ text: String) -> some View {
-        Text(text)
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .frame(width: Self.labelWidth, alignment: .leading)
+    private func sublabel(_ text: String) -> QuickLabel {
+        QuickLabel(text: text, isSubordinate: true, width: labelWidth)
     }
 
     // MARK: - Actions
@@ -1134,39 +1040,54 @@ struct QuickConfigView: View {
     }
 }
 
-/// A live mic-level bar (−60…0 dBFS) with a threshold marker. The fill turns
-/// green once the level reaches the threshold — i.e. when VOX would key — so the
-/// user can set the slider just under their normal speaking level.
+/// What a row of Quick settings is called, in a column of its own.
+private struct QuickLabel: View {
+    let text: String
+    let isSubordinate: Bool
+    let width: CGFloat
+
+    var body: some View {
+        Text(text)
+            .font(.astar(.callout))
+            .foregroundStyle(isSubordinate ? AstarTone.secondary : AstarTone.primary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(width: width, alignment: .leading)
+    }
+}
+
 /// The live "Audio Level" row of the VOX calibration block. A leaf that
 /// observes `CallMeters` directly so mic-level ticks during a test re-render
-/// only this row, not the whole settings pane (astar-3e04). Mirrors the
-/// `sublabel(_:)` styling of the sibling rows.
+/// only this row, not the whole settings pane (astar-3e04).
 private struct VoxLiveLevelRow: View {
     let meters: CallMeters
     let testing: Bool
     let threshold: Float
-    let labelWidth: CGFloat
+    let label: QuickLabel
+    /// As in the slider rows above and below it.
+    @ScaledMetric(relativeTo: .caption) private var readoutWidth: CGFloat = 48
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text("Audio Level")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(width: labelWidth, alignment: .leading)
-            // The VOX loudness, not the peak: the bar crosses the orange
-            // mark exactly when VOX would key.
-            VoxLevelMeter(level: testing ? meters.voxDB : -60, threshold: threshold)
-                .frame(height: 7)
-            Text(testing ? "\(Int(meters.voxDB.rounded())) dB" : "—")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 48, alignment: .trailing)
+        LabelledRow {
+            label
+        } control: {
+            HStack(spacing: AstarSpace.gutter) {
+                // The VOX loudness, not the peak: the bar crosses the orange
+                // mark exactly when VOX would key.
+                VoxLevelMeter(level: testing ? meters.voxDB : -60, threshold: threshold)
+                    .frame(height: 7)
+                Text(testing ? "\(Int(meters.voxDB.rounded())) dB" : "—")
+                    .font(.astar(.caption, face: .digits))
+                    .foregroundStyle(AstarTone.secondary)
+                    .frame(width: readoutWidth, alignment: .trailing)
+            }
         }
     }
 }
 
+/// A live mic-level bar (−60…0 dBFS) with a threshold marker. The fill turns
+/// green once the level reaches the threshold — i.e. when VOX would key — so the
+/// user can set the slider just under their normal speaking level.
 private struct VoxLevelMeter: View {
     let level: Float  // dBFS
     let threshold: Float  // dBFS
@@ -1182,12 +1103,12 @@ private struct VoxLevelMeter: View {
             // The gate's own rule: a floor reading never counts as loud.
             let keyed = level > VoxGate.meterFloorDBFS && level >= threshold
             ZStack(alignment: .leading) {
-                Capsule().fill(.quaternary)
+                Capsule().fill(AstarColor.track)
                 Capsule()
-                    .fill((keyed ? Color.green : Color.secondary).opacity(0.85))
+                    .fill((keyed ? AstarColor.good : AstarColor.secondary).opacity(0.85))
                     .frame(width: fraction(level) * w)
                 Rectangle()
-                    .fill(Color.orange)
+                    .fill(AstarColor.warn)
                     .frame(width: 2)
                     .offset(x: fraction(threshold) * w - 1)
             }

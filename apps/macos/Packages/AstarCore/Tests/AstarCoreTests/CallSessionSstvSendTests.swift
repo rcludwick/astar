@@ -3,6 +3,7 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -11,10 +12,7 @@ import XCTest
 /// `SstvSettings.sendShown`, and how it reaches the station.
 final class CallSessionSstvSendTests: XCTestCase {
     private func scratchDefaults() -> UserDefaults {
-        let suite = "astar.tests.sstvsend.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        ScratchSuite("sstvsend").defaults
     }
 
     private func session(
@@ -159,9 +157,7 @@ final class CallSessionSstvOutgoingTests: XCTestCase {
         decoding: Bool = true, shown: Bool = true, compiled: Bool = true,
         status: IaxStatus = .answered
     ) -> (CallSession, FakeStation) {
-        let suite = "astar.tests.sstvoutgoing.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let defaults = ScratchSuite("sstvoutgoing").defaults
         let fake = FakeStation()
         fake.pictureModesValue = PictureModes(defaultIndex: 0, leadSecs: 4, modes: [scottie2])
         fake.pictureStateAfterCancel = ended(.cancelled)

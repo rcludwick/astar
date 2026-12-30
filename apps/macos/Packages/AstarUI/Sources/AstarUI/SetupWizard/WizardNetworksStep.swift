@@ -41,8 +41,8 @@ struct WizardNetworksStep: View {
                 }
             }
             .background(
-                Color.secondary.opacity(0.06),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                AstarColor.card,
+                in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous))
 
             if keepsSomethingUnticked {
                 Label {
@@ -52,10 +52,10 @@ struct WizardNetworksStep: View {
                     )
                     .fixedSize(horizontal: false, vertical: true)
                 } icon: {
-                    Image(systemName: "info.circle")
+                    AstarIconView(.info)
                 }
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .font(.astar(.callout))
+                .foregroundStyle(AstarTone.secondary)
             }
         }
     }
@@ -83,37 +83,37 @@ private struct WizardNetworkTickRow: View {
             isTicked.toggle()
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: isTicked ? "checkmark.square.fill" : "square")
-                    .foregroundStyle(isTicked ? Color.accentColor : .secondary)
-                    .font(.body)
+                AstarIconView(isTicked ? .ticked : .unticked)
+                    .foregroundStyle(isTicked ? AstarColor.accent : AstarColor.secondary)
+                    .font(.astar(.body))
                     .frame(width: 16)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(network.wizardName).font(.body.weight(.medium))
+                        Text(network.wizardName).font(.astar(.body, .medium))
                         Spacer(minLength: 4)
                         if isSetUp {
-                            Label("Set up", systemImage: "checkmark.circle.fill")
+                            Label("Set up", icon: .success)
                                 .labelStyle(.titleAndIcon)
-                                .font(.caption)
-                                .foregroundStyle(.wizardGood)
+                                .font(.astar(.caption))
+                                .foregroundStyle(AstarColor.goodText)
                         }
                     }
                     Text(network.wizardNeeds)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption))
+                        .foregroundStyle(AstarTone.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .astarRowButton()
         .padding(.horizontal, 10)
-        .padding(.vertical, 9)
+        .padding(.vertical, AstarRowEdge.card)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(network.wizardName)
         .accessibilityValue(
-            (isTicked ? "ticked" : "not ticked") + (isSetUp ? ", set up" : ""))
+            (isTicked ? "ticked" : "not ticked") + (isSetUp ? ", set up" : "")
+        )
         .accessibilityHint(network.wizardNeeds)
         .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(isTicked ? [.isSelected] : [])

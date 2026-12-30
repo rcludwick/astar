@@ -115,43 +115,45 @@ struct SstvPanelView: View {
         .accessibilityLabel("SSTV picture")
     }
 
+    private static let headerGap: CGFloat = 6
+
     private var header: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "photo.on.rectangle")
-                .foregroundStyle(.secondary)
+        HStack(spacing: Self.headerGap) {
+            AstarIconView(.pictures)
+                .foregroundStyle(AstarTone.secondary)
                 .accessibilityHidden(true)
             Text("SSTV")
-                .font(.callout.weight(.semibold))
+                .font(.astar(.callout, .semibold))
             Spacer(minLength: 8)
             Button("All Pictures", action: onShowAll)
-                .linkButtonStyle()
-                .font(.callout)
+                .astarButton(.link)
+                .font(.astar(.callout))
                 .help("Open the window of every picture received")
             Button(action: onDismiss) {
-                Image(systemName: "xmark.circle.fill")
+                AstarIconView(.cancelFill)
                     .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(.secondary)
-                    .font(.body)
+                    .foregroundStyle(AstarTone.secondary)
+                    .font(.astar(.body))
             }
-            .buttonStyle(.plain)
+            .astarIconButton(gap: Self.headerGap)
             .help("Dismiss picture")
             .accessibilityLabel("Dismiss picture")
         }
     }
 
     private var picture: some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: AstarRadius.well, style: .continuous)
         return ZStack(alignment: .top) {
-            shape.fill(Color.secondary.opacity(0.12))
+            shape.fill(AstarColor.well)
             if let image = content.image {
                 Image(decorative: image, scale: 1)
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
             } else if content.lost {
-                placeholder(symbol: "exclamationmark.triangle", tint: .secondary)
+                placeholder(.warning)
             } else if content.finished {
-                placeholder(symbol: "photo", tint: .secondary)
+                placeholder(.picture)
             } else {
                 scan
             }
@@ -159,7 +161,7 @@ struct SstvPanelView: View {
         .aspectRatio(content.aspectRatio, contentMode: .fit)
         .frame(maxHeight: Self.maxPictureHeight)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+        .overlay(shape.strokeBorder(AstarColor.hairline, lineWidth: 1))
         .frame(maxWidth: .infinity)
         .accessibilityElement()
         .accessibilityLabel(pictureLabel)
@@ -174,39 +176,39 @@ struct SstvPanelView: View {
             let reached = geo.size.height * content.progress
             ZStack(alignment: .top) {
                 LinearGradient(
-                    colors: [Color.accentColor.opacity(0.10), Color.accentColor.opacity(0.22)],
+                    colors: [AstarColor.accent.opacity(0.10), AstarColor.accent.opacity(0.22)],
                     startPoint: .top, endPoint: .bottom
                 )
                 .frame(height: reached)
                 .frame(maxWidth: .infinity, alignment: .top)
                 Rectangle()
-                    .fill(Color.accentColor)
+                    .fill(AstarColor.accent)
                     .frame(height: 1.5)
                     .offset(y: max(reached - 0.75, 0))
-                Image(systemName: "photo")
-                    .font(.system(size: 28, weight: .light))
-                    .foregroundStyle(.tertiary)
+                AstarIconView(.picture)
+                    .font(.astarSymbol(28, .light))
+                    .foregroundStyle(AstarTone.tertiary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
-        .animation(.linear(duration: 0.5), value: content.progress)
+        .astarAnimation(.linear(duration: 0.5), value: content.progress)
     }
 
-    private func placeholder(symbol: String, tint: Color) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 28, weight: .light))
-            .foregroundStyle(tint)
+    private func placeholder(_ icon: AstarIcon) -> some View {
+        AstarIconView(icon)
+            .font(.astarSymbol(28, .light))
+            .foregroundStyle(AstarColor.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 2) {
             status
-                .font(.callout)
+                .font(.astar(.callout))
             Text(content.caption)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
@@ -214,8 +216,8 @@ struct SstvPanelView: View {
 
     @ViewBuilder private var status: some View {
         HStack(spacing: 4) {
-            if let symbol = statusSymbol {
-                Image(systemName: symbol)
+            if let icon = statusIcon {
+                AstarIconView(icon)
                     .foregroundStyle(statusTint)
                     .accessibilityHidden(true)
             }
@@ -225,17 +227,17 @@ struct SstvPanelView: View {
         .lineLimit(1)
     }
 
-    private var statusSymbol: String? {
-        if content.lost { return "xmark.circle.fill" }
+    private var statusIcon: AstarIcon? {
+        if content.lost { return .cancelFill }
         if content.finished {
-            return content.partial ? "exclamationmark.circle.fill" : "checkmark.circle.fill"
+            return content.partial ? .noticeCircleFill : .success
         }
         return nil
     }
 
     private var statusTint: Color {
-        if content.lost { return .red }
-        return content.partial ? .orange : .green
+        if content.lost { return AstarColor.bad }
+        return content.partial ? AstarColor.warn : AstarColor.good
     }
 
     private var pictureLabel: String {

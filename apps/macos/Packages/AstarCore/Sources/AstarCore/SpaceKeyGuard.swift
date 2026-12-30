@@ -19,14 +19,54 @@
         }
 
         /// True when Space belongs to something other than push-to-talk: a
-        /// text field being typed in, or a sheet, where it presses the focused
-        /// button. `windows` is every window of the app. The key monitor sees
-        /// the keys of all of them, and a sheet open on one means the person
-        /// is busy with it, so it counts whichever window the key came from.
+        /// text field being typed in, an option of an open list, which it
+        /// picks, or a sheet, where it presses the focused button. `window` is
+        /// the one the key came from. `windows` is every window of the app: the
+        /// key monitor sees the keys of all of them, and a sheet open on one
+        /// means the person is busy with it, so it counts whichever window the
+        /// key came from.
         @MainActor
-        public static func spaceIsTaken(firstResponder: NSResponder?, windows: [NSWindow]) -> Bool {
+        public static func spaceIsTaken(
+            firstResponder: NSResponder?, window: NSWindow?, windows: [NSWindow]
+        ) -> Bool {
             spaceIsTyping(firstResponder: firstResponder)
+                || spaceIsPicking(in: window)
                 || windows.contains { $0.attachedSheet != nil }
         }
+
+        /// True while an option of an open list in `window` has the keyboard.
+        @MainActor
+        public static func spaceIsPicking(in window: NSWindow?) -> Bool {
+            guard let window else { return false }
+            return SpaceClaim.held.contains { $0.claim?.window === window }
+        }
+    }
+
+    /// One control's claim on Space, held while pressing Space would work the
+    /// control and not push-to-talk.
+    ///
+    /// A claim that outlived its reason would leave the operator with a dead
+    /// Space bar, so it counts only in the window its control is in, for keys
+    /// that come from that window, and it ends with the control: each control
+    /// owns its own, and nothing else keeps it.
+    @MainActor
+    public final class SpaceClaim {
+        fileprivate struct Held {
+            weak var claim: SpaceClaim?
+        }
+
+        fileprivate static var held: [Held] = []
+
+        /// The window the control is in now.
+        public weak var window: NSWindow?
+
+        public var isHeld = false {
+            didSet {
+                Self.held.removeAll { $0.claim == nil || $0.claim === self }
+                if isHeld { Self.held.append(Held(claim: self)) }
+            }
+        }
+
+        public init() {}
     }
 #endif

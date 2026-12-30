@@ -9,22 +9,23 @@ import Foundation
 ///
 /// Two different gadgets can report the same name: an ICOM IC-7300 and an
 /// AllScan UCI150 both enumerate as "USB Audio Device". That matters because a
-/// device's name IS its identity in astar — `DeviceId` is `"in:<name>"`
-/// (`crates/astar-audio/src/device.rs`) and `find_device` returns the FIRST
-/// device whose name matches (`crates/astar-audio/src/stream.rs`). So of two
-/// same-named devices exactly one is reachable, and no selection the user makes
-/// can reach the other.
+/// device's name IS its identity in astar: the engine is asked for a device by
+/// name, and `find_device` (`crates/astar-console/src/session.rs`) refuses a
+/// name that more than one device has. So choosing a shared name opens neither
+/// device. (System Default is not looked up that way: with a shared name it
+/// opens the first device that has it, which may not be the Mac's default.)
 ///
 /// A picker listing both therefore offers a choice that does not exist. Worse,
 /// SwiftUI needs unique `ForEach` ids and unique `.tag`s: two rows carrying the
 /// same name are one identity to SwiftUI, so both render as selected — the
 /// symptom that surfaced this.
 ///
-/// The honest response is to show what is actually selectable — one entry per
-/// distinct name — and to say plainly that a collision happened, because
-/// renaming a device in **Audio MIDI Setup** is a real fix the user can apply
-/// today: the rename is stored by CoreAudio against the device's UID, survives
-/// replug, and immediately makes both devices addressable by name.
+/// The honest response is to show one entry per distinct name, and to say
+/// plainly that a collision happened and that the name can't be opened. The fix
+/// a person has today is to unplug one of the two. Renaming is not one: CoreAudio
+/// lets only aggregate devices, made in Audio MIDI Setup, change their name. For
+/// USB, built-in and display audio, and for BlackHole, the name is read-only
+/// (`kAudioObjectPropertyName` is not settable, checked 2026-12-27).
 ///
 /// Collapsing here is a stopgap for the name-as-identity model, not a defence
 /// of it. Stable per-device identity (`kAudioDevicePropertyDeviceUID`) is the
@@ -35,10 +36,9 @@ public enum AudioDeviceList {
     /// The device names a picker may offer: one entry per distinct name, in
     /// enumeration order.
     ///
-    /// The survivor of a collision is the FIRST occurrence, matching the device
-    /// `find_device` resolves to. Comparison is exact — CoreAudio names are
-    /// case-sensitive and the engine compares them byte for byte, so names
-    /// differing only in case are separately addressable and both survive.
+    /// A shared name keeps the place of its FIRST occurrence, so the list does
+    /// not reorder. Comparison is exact: names differing only in case are two
+    /// names, and both survive.
     public static func selectable(from names: [String]) -> [String] {
         var seen = Set<String>()
         return names.filter { seen.insert($0).inserted }
@@ -68,8 +68,8 @@ public enum AudioDeviceList {
             subject = "Devices share the names \(head), and \(quoted[quoted.count - 1])"
         }
         return
-            "\(subject). astar tells devices apart by name, so it can only use the first one. "
-            + "Rename one in Audio MIDI Setup to use either."
+            "\(subject). astar can't tell them apart, so it can't open the one you choose. "
+            + "Unplug one of them."
     }
 
     /// Collision warning limited to the devices actually in use.
@@ -121,7 +121,7 @@ public enum AudioDeviceList {
     /// One short line for under a picker whose selection is ambiguous, or `nil`.
     ///
     /// Deliberately just the fact, not the fix: it sits in a narrow column under
-    /// a control, and the how-to-fix ("rename one in Audio MIDI Setup") is
+    /// a control, and the how-to-fix ("unplug one of them") is
     /// carried by the main-page banner where there is room to read it.
     public static func ambiguityNote(for selection: String?, in names: [String]) -> String? {
         guard let selection, isAmbiguous(selection, in: names) else { return nil }

@@ -32,6 +32,9 @@ struct FavoritesSettingsView: View {
     @State private var newName = ""
     @State private var newNode = ""
 
+    @Environment(\.dynamicTypeSize) private var textSize
+    private var largeText: Bool { textSize.isAccessibilitySize }
+
     /// Global talk-timer default applied to nodes without a per-node override.
     @AppStorage(TalkTimerDefaults.enabledKey) private var defaultEnabled =
         TalkTimer.defaultEnabled
@@ -58,8 +61,8 @@ struct FavoritesSettingsView: View {
                 Text(
                     "No favorites yet. Add an AllStar node below, or tap the ☆ next to the dial field on the call screen — on any network."
                 )
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
                 .listRowSeparator(.hidden)
             } else {
                 ForEach(favorites) { entry in
@@ -81,26 +84,21 @@ struct FavoritesSettingsView: View {
     /// override below. The on-air dot uses this when a node is unconfigured.
     private var talkTimerDefaultRow: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Toggle(isOn: $defaultEnabled) {
-                Text("Talk timer (default)").font(.callout)
-            }
-            .toggleStyle(.switch)
-            .controlSize(.small)
+            AstarSwitch("Talk timer (default)", isOn: $defaultEnabled)
+                .font(.astar(.callout))
             if defaultEnabled {
-                Stepper(
-                    value: $defaultMinutes, in: 1...30
-                ) {
-                    Text("\(defaultMinutes) min limit")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .controlSize(.small)
+                AstarStepper(
+                    "\(defaultMinutes) min limit", value: $defaultMinutes, in: 1...30,
+                    spokenValue: "\(defaultMinutes)"
+                )
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
             }
             Text(
                 "Warns you to un-key before a repeater times out. Per-node settings below override this default."
             )
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+            .font(.astar(.caption2))
+            .foregroundStyle(AstarTone.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -110,26 +108,32 @@ struct FavoritesSettingsView: View {
     /// upsert dedupes by node, so re-adding an existing one just
     /// (re)labels/favorites it.
     private var addRow: some View {
-        HStack(spacing: 8) {
-            TextField("Name (callsign)", text: $newName)
-                .textFieldStyle(.roundedBorder)
-            TextField("AllStar node", text: $newNode)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 150)
+        FavoriteFields {
+            AstarTextField("Name (callsign)", text: $newName)
+            AstarTextField("AllStar node", text: $newNode)
+                .frame(maxWidth: largeText ? nil : Self.newNodeWidth)
                 .onSubmit(add)
                 .help("A node number, or node@address to always dial it at that address")
                 .accessibilityLabel("AllStar node number, or node at address")
             Button(action: add) {
-                Label("Add", systemImage: "plus")
+                HStack(spacing: 4) {
+                    AstarIconView(.plus).accessibilityHidden(true)
+                    Text("Add")
+                }
+                .fixedSize()
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
+            .astarButton(.prominent, size: .besideField)
             .disabled(!canAdd)
             .help(
                 "Add this AllStar node to favorites. To save a favorite on another "
                     + "network, star it beside the dial field on the call screen.")
         }
+        .font(.astar(.callout))
     }
+
+    /// Room for "AllStar node", and on the Mac for a node@address too. The
+    /// iPhone needs the rest for "Name (callsign)".
+    private static let newNodeWidth: CGFloat = AstarMetrics.touchTarget > 0 ? 112 : 150
 
     private func add() {
         guard canAdd else { return }
@@ -152,6 +156,22 @@ struct FavoritesSettingsView: View {
     }
 }
 
+/// A favorite's fields and button on one line, or one under the other at the
+/// iPhone's accessibility text sizes.
+private struct FavoriteFields<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        let layout =
+            textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: AstarSpace.gutter))
+            : AnyLayout(HStackLayout(spacing: AstarSpace.gutter))
+        layout { content() }
+    }
+}
+
 /// One favorite: an editable name field (rename in place), the node number, a
 /// trash button, and a per-node **talk-timer override** (Default / custom
 /// duration / Off). Mirrors the mic-profile / saved-config row styling.
@@ -159,6 +179,8 @@ private struct FavoriteRow: View {
     let entry: NodeEntry
     @Binding var directoryRevision: Int
     @Environment(CallSession.self) private var session
+    @Environment(\.dynamicTypeSize) private var textSize
+    private var largeText: Bool { textSize.isAccessibilitySize }
     @State private var name: String
     /// The editable dial target (astar-6b83). Held in @State like `name` so
     /// the field is live while typing and only written through on commit.
@@ -201,66 +223,62 @@ private struct FavoriteRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: AstarMetrics.touchTarget > 0 ? 0 : 6) {
+            FavoriteFields {
                 networkTag
-                TextField("Name", text: $name)
-                    .textFieldStyle(.roundedBorder)
+                AstarTextField("Name", text: $name)
                     .onSubmit(commitRename)
-                TextField("Node", text: $node)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.callout.monospacedDigit())
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 120)
-                    .onSubmit(commitNode)
-                    .onChange(of: node) { _ in nodeRejected = false }
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(Color.red, lineWidth: nodeRejected ? 1.5 : 0)
-                    )
-                    .help(
-                        "\(entry.network.displayName) target — edit to repoint this favorite"
-                    )
-                    .accessibilityLabel("\(entry.network.displayName) target")
+                AstarTextField(
+                    "Node", text: $node, face: .digits,
+                    outline: nodeRejected ? AstarColor.bad : nil
+                )
+                .font(.astar(.callout))
+                .multilineTextAlignment(largeText ? .leading : .trailing)
+                .frame(maxWidth: largeText ? nil : 120)
+                .onSubmit(commitNode)
+                .onChange(of: node) { _ in nodeRejected = false }
+                .help(
+                    "\(entry.network.displayName) target — edit to repoint this favorite"
+                )
+                .accessibilityLabel("\(entry.network.displayName) target")
                 Button(role: .destructive) {
                     session.directoryRemove(id: entry.id)
                     directoryRevision += 1
                 } label: {
-                    Image(systemName: "trash").foregroundStyle(.red)
+                    AstarIconView(.trash).foregroundStyle(AstarColor.bad)
                 }
-                .buttonStyle(.borderless)
+                .astarIconButton(gap: AstarSpace.gutter)
+                .frame(minHeight: AstarMetrics.touchTarget)
                 .help("Delete this favorite")
                 // astar-a9c3 F4: icon-only.
                 .accessibilityLabel("Delete this favorite")
             }
             if nodeRejected, let reason = nodeRejectionReason {
                 Text(reason)
-                    .font(.caption2)
-                    .foregroundStyle(.red)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarColor.badText)
             }
             talkTimerRow
         }
         .padding(8)
         .background(
-            Color.secondary.opacity(0.06),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            AstarColor.card,
+            in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous))
     }
 
     /// Which network the favorite dials on: the same capsule and symbol
     /// the call card's network badge uses, so a mixed list reads at a
     /// glance.
     private var networkTag: some View {
-        Label {
+        HStack(spacing: 4) {
+            AstarIconView(entry.network.icon)
             Text(entry.network.badge)
-        } icon: {
-            Image(systemName: entry.network.symbol)
         }
-        .labelStyle(.titleAndIcon)
-        .font(.caption2.weight(.semibold))
-        .foregroundStyle(.secondary)
+        .font(.astar(.caption2, .semibold))
+        .foregroundStyle(AstarTone.secondary)
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
-        .background(Color.secondary.opacity(0.15), in: Capsule())
+        .background(AstarColor.badge, in: Capsule())
         .fixedSize()
         .help(entry.network.displayName)
         .accessibilityElement(children: .ignore)
@@ -271,32 +289,35 @@ private struct FavoriteRow: View {
     /// Per-node talk-timer override: a mode picker (Default / Custom / Off)
     /// and, when Custom, a minutes stepper. Writes through to the node entry.
     private var talkTimerRow: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "timer")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Picker("Talk timer", selection: $timerMode) {
-                Text("Default").tag(TimerMode.useDefault)
-                Text("Custom").tag(TimerMode.custom)
-                Text("Off").tag(TimerMode.off)
+        LabelledRow {
+            HStack(spacing: AstarSpace.gutter) {
+                AstarIconView(.timer)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
+                AstarPickerRow(
+                    "Talk timer", selection: $timerMode,
+                    options: [
+                        AstarOption(value: .useDefault, title: "Default"),
+                        AstarOption(value: .custom, title: "Custom"),
+                        AstarOption(value: .off, title: "Off"),
+                    ]
+                )
+                .fixedSize()
+                .onChange(of: timerMode) { _ in commitTimer() }
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .controlSize(.small)
-            .fixedSize()
-            .onChange(of: timerMode) { _ in commitTimer() }
+        } control: {
             if timerMode == .custom {
-                Stepper(value: $timerMinutes, in: 1...30) {
-                    Text("\(timerMinutes) min")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .controlSize(.small)
+                AstarStepper(
+                    "\(timerMinutes) min", value: $timerMinutes, in: 1...30,
+                    spokenValue: "\(timerMinutes)"
+                )
+                .font(.astar(.caption))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize()
                 .onChange(of: timerMinutes) { _ in commitTimer() }
             }
-            Spacer(minLength: 0)
         }
+        .font(.astar(.callout))
     }
 
     /// Persist the current talk-timer mode/minutes onto the node entry.

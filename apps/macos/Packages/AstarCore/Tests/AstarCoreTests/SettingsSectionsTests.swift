@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -13,17 +14,10 @@ import XCTest
 final class SettingsSectionsTests: XCTestCase {
 
     private var defaults: UserDefaults!
-    private var suiteName = ""
 
     override func setUp() {
         super.setUp()
-        suiteName = "astar.test.settingsSections.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)
-    }
-
-    override func tearDown() {
-        UserDefaults.standard.removePersistentDomain(forName: suiteName)
-        super.tearDown()
+        defaults = ScratchSuite("settingsSections").defaults
     }
 
     func testOnlyOperatorAndAccountStartOpen() {
@@ -54,7 +48,7 @@ final class SettingsSectionsTests: XCTestCase {
     func testEverySectionHasATitleAndSymbol() {
         for id in SettingsSectionID.allCases {
             XCTAssertFalse(id.title.isEmpty, "\(id)")
-            XCTAssertFalse(id.systemImage.isEmpty, "\(id)")
+            XCTAssertFalse(id.icon.sfSymbol.isEmpty, "\(id)")
         }
     }
 
@@ -63,7 +57,7 @@ final class SettingsSectionsTests: XCTestCase {
         let recording = try! XCTUnwrap(all.firstIndex(of: .recording))
         XCTAssertEqual(all[recording + 1], .sstv)
         XCTAssertEqual(SettingsSectionID.sstv.title, "SSTV")
-        XCTAssertEqual(SettingsSectionID.sstv.systemImage, "photo.on.rectangle")
+        XCTAssertEqual(SettingsSectionID.sstv.icon, .pictures)
         XCTAssertFalse(SettingsSectionID.sstv.defaultExpanded)
     }
 

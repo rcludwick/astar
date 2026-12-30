@@ -26,7 +26,7 @@ final class BluetoothPTTLifecycleHookTests: XCTestCase {
     func testSleepWakeAndShutdownWithoutAttachCreateNoCentral() {
         let factory = CountingCentralFactory()
         let ticker = ManualTicker()
-        let store = UserDefaultsBluetoothPTTLocalStore(bluetoothScratchDefaults(cleanup: self))
+        let store = UserDefaultsBluetoothPTTLocalStore(bluetoothScratchDefaults())
         let controller = makeController(factory: factory, ticker: ticker, store: store)
 
         controller.systemWillSleep()
@@ -46,7 +46,7 @@ final class BluetoothPTTLifecycleHookTests: XCTestCase {
     func testSleepAndWakeBeforeAttachStillLetsAConfirmedUnitConnect() {
         let factory = CountingCentralFactory()
         let ticker = ManualTicker()
-        let defaults = bluetoothScratchDefaults(cleanup: self)
+        let defaults = bluetoothScratchDefaults()
         let store = UserDefaultsBluetoothPTTLocalStore(defaults)
         store.confirm(
             BLEConfirmation(

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -15,21 +16,10 @@ final class ConfigTransferTests: XCTestCase {
 
     private var suiteA: UserDefaults!
     private var suiteB: UserDefaults!
-    private var nameA = ""
-    private var nameB = ""
-
     override func setUp() {
         super.setUp()
-        nameA = "astar.test.transfer.a.\(UUID().uuidString)"
-        nameB = "astar.test.transfer.b.\(UUID().uuidString)"
-        suiteA = UserDefaults(suiteName: nameA)
-        suiteB = UserDefaults(suiteName: nameB)
-    }
-
-    override func tearDown() {
-        UserDefaults.standard.removePersistentDomain(forName: nameA)
-        UserDefaults.standard.removePersistentDomain(forName: nameB)
-        super.tearDown()
+        suiteA = ScratchSuite("transfer.a").defaults
+        suiteB = ScratchSuite("transfer.b").defaults
     }
 
     /// A session wired to one suite, so nothing here touches the real app.

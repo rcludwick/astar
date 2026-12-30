@@ -6300,6 +6300,24 @@ mod tests {
         assert_eq!(outputs, vec!["Speakers", "Loopback"]);
     }
 
+    /// Two microphones with one name cannot be told apart, so asking for that
+    /// name opens neither. An output of the same name does not count.
+    #[test]
+    fn a_name_two_inputs_share_is_refused_as_ambiguous() {
+        let backend = FixedBackend(vec![
+            dev("USB Audio Device", Direction::Input),
+            dev("USB Audio Device", Direction::Input),
+            dev("USB Audio Device", Direction::Output),
+        ]);
+        let err = resolve_device(&backend, Some("USB Audio Device"), Direction::Input)
+            .expect_err("two inputs share the name");
+        assert!(matches!(err, ConsoleError::Device(_)), "{err:?}");
+        assert!(err.to_string().contains("is ambiguous"), "{err}");
+
+        let output = resolve_device(&backend, Some("USB Audio Device"), Direction::Output);
+        assert_eq!(output.expect("one output"), "USB Audio Device");
+    }
+
     #[test]
     fn console_error_display_includes_node_on_resolve() {
         let e = ConsoleError::Resolve {

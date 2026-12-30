@@ -13,7 +13,7 @@ import SwiftUI
 /// whole app, not part of a `Setup`, and `saveCurrentToSelected` never
 /// copies it. It times continuous on-air time for every keying source
 /// together and can never be disabled, so the slider runs 1–10 minutes in
-/// whole-minute steps with no Off position (a stepped Slider draws a tick
+/// whole-minute steps with no Off position (a stepped slider draws a tick
 /// per step). Every move goes straight to `CallSession.setTxTimeoutSeconds`,
 /// which normalises the value, persists `audio.txTimeoutSeconds` and pushes
 /// it to the engine. The engine is what enforces it; this view only edits it.
@@ -25,7 +25,7 @@ struct TransmitTimeoutSettingsView: View {
 
     var body: some View {
         SettingsSection(.transmit) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: SettingsMetrics.captionGap) {
                 // Label and value on their own line, the slider under them:
                 // "Transmit time-out" is too long to share one row with a
                 // usable slider at the window's 310 pt minimum.
@@ -36,29 +36,24 @@ struct TransmitTimeoutSettingsView: View {
                         TransmitTimeoutPresentation.valueText(
                             seconds: session.txTimeoutSeconds)
                     )
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption, face: .digits))
+                    .foregroundStyle(AstarTone.secondary)
                 }
                 // The two Texts are the slider's visible label and value;
-                // the Slider carries both for VoiceOver and stays the one
+                // the slider carries both for VoiceOver and stays the one
                 // adjustable element.
                 .accessibilityHidden(true)
-                Slider(
-                    value: minutesBinding,
-                    in: TransmitTimeoutPresentation.sliderRange,
-                    step: 1
-                )
-                .controlSize(.small)
-                .accessibilityLabel(TransmitTimeoutPresentation.label)
-                .accessibilityValue(
-                    TransmitTimeoutPresentation.accessibilityValue(
+                AstarSlider(
+                    TransmitTimeoutPresentation.label, value: minutesBinding,
+                    in: TransmitTimeoutPresentation.sliderRange, step: 1,
+                    spokenValue: TransmitTimeoutPresentation.accessibilityValue(
                         seconds: session.txTimeoutSeconds))
                 Text(TransmitTimeoutPresentation.caption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.callout)
+            .font(.astar(.callout))
             .listRowSeparator(.hidden)
         }
     }

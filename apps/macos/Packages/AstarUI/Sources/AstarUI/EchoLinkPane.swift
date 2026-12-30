@@ -66,7 +66,7 @@ struct EchoLinkLoginLine: View {
             content
             EchoLinkKeychainNote()
         }
-        .font(.caption)
+        .font(.astar(.caption))
         // Keys only, on the worker: "is a password saved?" is read from
         // the session's copy after this, never from the Keychain per draw.
         .onAppear { session.refreshEchoLinkSavedCallsigns() }
@@ -77,16 +77,16 @@ struct EchoLinkLoginLine: View {
         switch session.echolinkLogin {
         case .loggedIn:
             HStack(spacing: 6) {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                AstarIconView(.success)
+                    .foregroundStyle(AstarColor.good)
                     .accessibilityHidden(true)
                 Text(verbatim: session.echolinkStatusLine)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AstarTone.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Text("·").foregroundStyle(.tertiary).accessibilityHidden(true)
+                Text("·").foregroundStyle(AstarTone.tertiary).accessibilityHidden(true)
                 Button("Log out", action: session.echolinkLogOut)
-                    .linkButtonStyle()
+                    .astarButton(.link)
                     .accessibilityHint("Logs off the EchoLink directory")
                 Spacer(minLength: 0)
             }
@@ -99,43 +99,48 @@ struct EchoLinkLoginLine: View {
                 Label {
                     Text(verbatim: session.echolinkStatusLine)
                 } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    AstarIconView(.warningFill)
                 }
-                .foregroundStyle(.orange)
+                .foregroundStyle(AstarColor.warnText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("EchoLink login failed")
                 .accessibilityValue(session.echolinkStatusLine)
             }
             if canLogIn {
-                HStack(spacing: 8) {
-                    Text(
+                LabelledRow {
+                    note(
                         refused
                             ? "Check your password in Settings, or try again."
-                            : "Not logged in to EchoLink."
-                    )
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    if refused {
-                        Button("Settings…", action: onOpenSettings)
-                            .controlSize(.small)
-                            .accessibilityLabel("Open EchoLink Settings")
+                            : "Not logged in to EchoLink.")
+                } control: {
+                    HStack(spacing: 8) {
+                        if refused {
+                            Button("Settings…", action: onOpenSettings)
+                                .astarButton(size: .small)
+                                .accessibilityLabel("Open EchoLink Settings")
+                        }
+                        Button(refused ? "Log In Again" : "Log In", action: logIn)
+                            .astarButton(size: .small)
+                            .accessibilityHint("Logs in to EchoLink as \(callsign)")
                     }
-                    Button(refused ? "Log In Again" : "Log In", action: logIn)
-                        .controlSize(.small)
-                        .accessibilityHint("Logs in to EchoLink as \(callsign)")
                 }
             } else {
-                HStack(spacing: 8) {
-                    Text("Add your EchoLink callsign and password in Settings to connect.")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
+                LabelledRow {
+                    note("Add your EchoLink callsign and password in Settings to connect.")
+                } control: {
                     Button("Open EchoLink Settings…", action: onOpenSettings)
-                        .controlSize(.small)
+                        .astarButton(size: .small)
                 }
             }
         }
+    }
+
+    /// What to do next, beside the button that does it.
+    private func note(_ words: String) -> some View {
+        Text(words)
+            .foregroundStyle(AstarTone.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// A login on its way, or one waiting to try the servers again.
@@ -145,12 +150,12 @@ struct EchoLinkLoginLine: View {
                 .controlSize(.mini)
                 .accessibilityHidden(true)
             Text(verbatim: session.echolinkStatusLine)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(AstarTone.secondary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             Button("Cancel", action: session.echolinkLogOut)
-                .controlSize(.small)
+                .astarButton(size: .small)
                 .accessibilityHint("Stops logging in to EchoLink")
         }
         .help(
@@ -189,20 +194,13 @@ struct EchoLinkStationsPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Button(action: onBack) {
-                    Label("Back", systemImage: "chevron.left")
-                        .labelStyle(.iconOnly)
-                        .frame(width: 22, height: 22)  // full hit area, no clip
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .keyboardShortcut("[", modifiers: .command)
-                .accessibilityLabel("Back to the call")
-                Text("EchoLink Stations").font(.headline)
+                PaneBackButton(label: "Back to the call", action: onBack)
+                    .keyboardShortcut("[", modifiers: .command)
+                Text("EchoLink Stations").font(.astar(.headline))
                 Spacer()
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, AstarSpace.paneH)
+            .padding(.vertical, PaneBackButton.headerEdge)
             Divider()
             Group {
                 switch mode {
@@ -215,16 +213,16 @@ struct EchoLinkStationsPane: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Label(
                             "Log in to EchoLink to see who is on.",
-                            systemImage: "person.badge.key"
+                            icon: .signIn
                         )
-                        .font(.callout)
+                        .font(.astar(.callout))
                         .fixedSize(horizontal: false, vertical: true)
                         EchoLinkLoginLine(onOpenSettings: onOpenSettings)
                         Link(
                             "How to register and validate your callsign",
                             destination: EchoLinkLinks.registrationHelp
                         )
-                        .font(.caption)
+                        .font(.astar(.caption))
                         .help("Opens the EchoLink page of the astar guide in your browser")
                         Spacer()
                     }
@@ -243,9 +241,9 @@ private struct EchoLinkKeychainNote: View {
 
     var body: some View {
         if let message = session.echolinkKeychainMessage {
-            Label(message, systemImage: "exclamationmark.triangle.fill")
-                .font(.caption)
-                .foregroundStyle(.orange)
+            Label(message, icon: .warningFill)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarColor.warnText)
                 .fixedSize(horizontal: false, vertical: true)
                 .onAppear {
                     AccessibilityAnnouncer.post(message, priority: .medium)
@@ -283,16 +281,16 @@ private struct EchoLinkStationList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                AstarIconView(.success)
+                    .foregroundStyle(AstarColor.good)
                     .accessibilityHidden(true)
                 Text(verbatim: session.echolinkStatusLine)
-                    .font(.callout)
+                    .font(.astar(.callout))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 8)
                 Button("Log out", action: session.echolinkLogOut)
-                    .controlSize(.small)
+                    .astarButton(size: .small)
                     .accessibilityHint("Logs off the EchoLink directory")
             }
 
@@ -301,17 +299,17 @@ private struct EchoLinkStationList: View {
             // Five segments do not fit the window's narrowest width, so
             // fold the way the network picker does.
             ViewThatFits(in: .horizontal) {
-                filterPicker(.segmented)
-                filterPicker(.segmented).controlSize(.small)
-                filterPicker(.menu)
+                filterSegments(.regular)
+                filterSegments(.small)
+                AstarPickerRow(
+                    Self.filterTitle, selection: $filter, options: Self.filterOptions)
             }
 
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
+                AstarIconView(.search)
+                    .foregroundStyle(AstarTone.secondary)
                     .accessibilityHidden(true)
-                TextField("Callsign or node number", text: $query)
-                    .textFieldStyle(.roundedBorder)
+                AstarTextField("Callsign or node number", text: $query)
                     .disableAutocorrection(true)
                     .accessibilityLabel("Search stations")
                     .focused($searchFocused)
@@ -324,11 +322,11 @@ private struct EchoLinkStationList: View {
 
             HStack {
                 Text(countLine)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                 Spacer()
                 Button("Choose", action: chooseSelected)
-                    .buttonStyle(.borderedProminent)
+                    .astarButton(.prominent)
                     .disabled(selection == nil)
                     .focused($chooseFocused)
                     .help(
@@ -350,15 +348,15 @@ private struct EchoLinkStationList: View {
         .onChange(of: query) { _ in refilter() }
     }
 
-    private func filterPicker<S: PickerStyle>(_ style: S) -> some View {
-        Picker("Show", selection: $filter) {
-            ForEach(EchoLinkFilter.allCases, id: \.self) { filter in
-                Text(filter.title).tag(filter)
-            }
-        }
-        .pickerStyle(style)
-        .labelsHidden()
-        .accessibilityLabel("Show stations")
+    private static let filterTitle = "Show stations"
+
+    private static let filterOptions = EchoLinkFilter.allCases.map {
+        AstarOption(value: $0, title: $0.title)
+    }
+
+    private func filterSegments(_ size: AstarButtonStyle.Size) -> some View {
+        AstarSegmented(
+            Self.filterTitle, selection: $filter, options: Self.filterOptions, size: size)
     }
 
     @ViewBuilder
@@ -367,11 +365,11 @@ private struct EchoLinkStationList: View {
             VStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("Waiting for the station list…")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+            .background(AstarColor.card, in: RoundedRectangle(cornerRadius: AstarRadius.well))
             .accessibilityElement(children: .combine)
         } else if rows.isEmpty {
             Text(
@@ -381,11 +379,11 @@ private struct EchoLinkStationList: View {
             )
             .multilineTextAlignment(.center)
             .padding(.horizontal, 12)
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.astar(.caption))
+            .foregroundStyle(AstarTone.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(
-                Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+                AstarColor.card, in: RoundedRectangle(cornerRadius: AstarRadius.well))
         } else {
             List(rows, selection: $selection) { row in
                 if let station = row.station {
@@ -405,7 +403,7 @@ private struct EchoLinkStationList: View {
             .listStyle(.inset)
             .focused($listFocused)
             .scrollContentBackground(.hidden)
-            .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+            .background(AstarColor.card, in: RoundedRectangle(cornerRadius: AstarRadius.well))
             // Double-click (and Return) on a row chooses it.
             .contextMenu(forSelectionType: UInt32.self) { nodes in
                 if let node = nodes.first {
@@ -459,22 +457,22 @@ private struct EchoLinkStationList: View {
         Button(action: session.echolinkRefreshStations) {
             switch session.echolinkRefresh {
             case .idle:
-                Label("Refresh", systemImage: "arrow.clockwise")
+                Label("Refresh", icon: .refresh)
                     .labelStyle(.iconOnly)
             case .refreshing:
                 ProgressView()
                     .controlSize(.small)
                     .frame(width: 14, height: 14)
             case .refreshed:
-                Label("Refreshed", systemImage: "checkmark")
+                Label("Refreshed", icon: .check)
                     .labelStyle(.titleAndIcon)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AstarTone.secondary)
             case .tooSoon:
                 Text("Try again in a moment")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AstarTone.secondary)
             }
         }
-        .controlSize(.small)
+        .astarButton(size: .besideField)
         .fixedSize()
         .disabled(session.echolinkRefresh == .refreshing)
         .help("Fetch a fresh station list from the EchoLink directory")
@@ -555,28 +553,28 @@ private struct EchoLinkStationRow: View {
     var body: some View {
         HStack(spacing: 8) {
             EchoLinkStatusDot(status: station.status)
-            Image(systemName: kindSymbol)
-                .foregroundStyle(.secondary)
+            AstarIconView(kindIcon)
+                .foregroundStyle(AstarTone.secondary)
                 .frame(width: 16)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 // Directory text is written by whoever runs the station:
                 // shown verbatim, never as markup.
                 Text(verbatim: station.call)
-                    .font(.callout.weight(.medium))
+                    .font(.astar(.callout, .medium))
                     .lineLimit(1)
                 if !station.description.isEmpty {
                     Text(verbatim: station.description)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption))
+                        .foregroundStyle(AstarTone.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
             }
             Spacer(minLength: 6)
             Text(verbatim: String(station.node))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption, face: .digits))
+                .foregroundStyle(AstarTone.secondary)
             EchoLinkFavoriteStar(isFavorite: isFavorite, action: onToggleFavorite)
         }
         .padding(.vertical, 2)
@@ -589,13 +587,13 @@ private struct EchoLinkStationRow: View {
             onToggleFavorite)
     }
 
-    private var kindSymbol: String {
+    private var kindIcon: AstarIcon {
         switch station.kind {
-        case .user: return "person.fill"
-        case .link: return "link"
-        case .repeater: return "antenna.radiowaves.left.and.right"
-        case .conference: return "person.3.fill"
-        case .unknown: return "questionmark.circle"
+        case .user: return .person
+        case .link: return .link
+        case .repeater: return .antenna
+        case .conference: return .group
+        case .unknown: return .question
         }
     }
 
@@ -627,21 +625,21 @@ private struct EchoLinkUnlistedFavoriteRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Circle()
-                .fill(Color.secondary.opacity(0.35))
+                .fill(AstarColor.off)
                 .frame(width: 9, height: 9)
                 .help("Not online")
-            Image(systemName: kindSymbol)
-                .foregroundStyle(.tertiary)
+            AstarIconView(kindIcon)
+                .foregroundStyle(AstarTone.tertiary)
                 .frame(width: 16)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: row.callsign)
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.callout, .medium))
+                    .foregroundStyle(AstarTone.secondary)
                     .lineLimit(1)
                 Text("Not online")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.tertiary)
             }
             Spacer(minLength: 6)
             EchoLinkFavoriteStar(isFavorite: true, action: onToggleFavorite)
@@ -656,12 +654,12 @@ private struct EchoLinkUnlistedFavoriteRow: View {
     /// From the callsign's shape, the way the directory itself sorts
     /// stations into kinds: `-L` a link, `-R` a repeater, stars a
     /// conference.
-    private var kindSymbol: String {
+    private var kindIcon: AstarIcon {
         let call = row.callsign.uppercased()
-        if call.hasPrefix("*") && call.hasSuffix("*") { return "person.3.fill" }
-        if call.hasSuffix("-L") { return "link" }
-        if call.hasSuffix("-R") { return "antenna.radiowaves.left.and.right" }
-        return "person.fill"
+        if call.hasPrefix("*") && call.hasSuffix("*") { return .group }
+        if call.hasSuffix("-L") { return .link }
+        if call.hasSuffix("-R") { return .antenna }
+        return .person
     }
 
     private var accessibilityText: String {
@@ -678,19 +676,14 @@ private struct EchoLinkFavoriteStar: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: isFavorite ? "star.fill" : "star")
+            AstarIconView(isFavorite ? .starFill : .star)
                 .foregroundStyle(
                     isFavorite
-                        ? AnyShapeStyle(Color.yellow)
-                        : AnyShapeStyle(
-                            hovering
-                                ? HierarchicalShapeStyle.secondary
-                                : HierarchicalShapeStyle.tertiary)
+                        ? AnyShapeStyle(AstarColor.favorite)
+                        : AnyShapeStyle(hovering ? AstarTone.secondary : AstarTone.tertiary)
                 )
-                .frame(width: 16, height: 16)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .astarIconButton()
         .onHover { hovering = $0 }
         .help(isFavorite ? "Remove from favorites" : "Add to favorites")
         .accessibilityLabel(isFavorite ? "Remove from favorites" : "Add to favorites")
@@ -707,9 +700,9 @@ private struct EchoLinkStatusDot: View {
     var body: some View {
         Group {
             switch status {
-            case .online: Circle().fill(Color.green)
-            case .busy: Circle().fill(Color.orange)
-            case .unknown: Circle().strokeBorder(Color.gray, lineWidth: 1.5)
+            case .online: Circle().fill(AstarColor.good)
+            case .busy: Circle().fill(AstarColor.warn)
+            case .unknown: Circle().strokeBorder(AstarColor.unknown, lineWidth: 1.5)
             }
         }
         .frame(width: 9, height: 9)
@@ -724,6 +717,7 @@ private struct EchoLinkStatusDot: View {
 /// and transmit time-out sit in the popover's call card above this.
 struct EchoLinkCallPane: View {
     @Environment(CallSession.self) private var session
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var onDisconnect: () -> Void
     @State private var draft = ""
     /// The chat with ids that stay with each line (see
@@ -742,17 +736,17 @@ struct EchoLinkCallPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: Network.echolink.symbol)
-                    .foregroundStyle(.secondary)
+                AstarIconView(Network.echolink.icon)
+                    .foregroundStyle(AstarTone.secondary)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: peerName)
-                        .font(.headline)
+                        .font(.astar(.headline))
                         .lineLimit(1)
                         .textSelection(.enabled)
                     Text(linkLine)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption))
+                        .foregroundStyle(AstarTone.secondary)
                 }
                 .accessibilityElement(children: .combine)
                 if let callStation = session.echolinkCallStation {
@@ -765,9 +759,9 @@ struct EchoLinkCallPane: View {
                 }
                 Spacer(minLength: 8)
                 Button(role: .destructive, action: onDisconnect) {
-                    Label("Disconnect", systemImage: "phone.down.fill")
+                    Label("Disconnect", icon: .hangUp)
                 }
-                .controlSize(.small)
+                .astarButton(.destructive, size: .small)
                 .accessibilityHint("Hangs up and stays logged in")
             }
 
@@ -776,10 +770,10 @@ struct EchoLinkCallPane: View {
                 Label {
                     Text(verbatim: notice)
                 } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    AstarIconView(.warningFill)
                 }
-                .font(.caption)
-                .foregroundStyle(.orange)
+                .font(.astar(.caption))
+                .foregroundStyle(AstarColor.warnText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityElement(children: .combine)
                 .onAppear { AccessibilityAnnouncer.post(notice, priority: .high) }
@@ -788,8 +782,8 @@ struct EchoLinkCallPane: View {
             if let info = session.echolinkInfo, !info.isEmpty {
                 // The far station's own text: verbatim, never markup.
                 Text(verbatim: info)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .lineLimit(4)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
@@ -804,14 +798,14 @@ struct EchoLinkCallPane: View {
                 .frame(height: 110)
 
             HStack(spacing: 6) {
-                TextField("Message", text: $draft)
-                    .textFieldStyle(.roundedBorder)
+                AstarTextField("Message", text: $draft)
                     .onSubmit(send)
                     .accessibilityLabel("Chat message")
                 Button(action: send) {
-                    Label("Send", systemImage: "paperplane.fill")
+                    Label("Send", icon: .send)
                         .labelStyle(.iconOnly)
                 }
+                .astarButton(size: .besideField)
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Send message")
             }
@@ -824,8 +818,8 @@ struct EchoLinkCallPane: View {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     if session.echolinkChat.isEmpty {
                         Text("No messages yet.")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
+                            .font(.astar(.caption))
+                            .foregroundStyle(AstarTone.tertiary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     ForEach(entries) { entry in
@@ -834,7 +828,7 @@ struct EchoLinkCallPane: View {
                 }
                 .padding(6)
             }
-            .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+            .background(AstarColor.card, in: RoundedRectangle(cornerRadius: AstarRadius.well))
             .onAppear {
                 updateEntries()
                 if let last = entries.last { proxy.scrollTo(last.id, anchor: .bottom) }
@@ -846,7 +840,9 @@ struct EchoLinkCallPane: View {
                 let lastBefore = entries.last?.id
                 updateEntries()
                 guard let last = entries.last, last.id != lastBefore else { return }
-                withAnimation(.easeOut(duration: 0.15)) {
+                withAnimation(
+                    AstarMotion.animation(.easeOut(duration: 0.15), reduceMotion: reduceMotion)
+                ) {
                     proxy.scrollTo(last.id, anchor: .bottom)
                 }
             }
@@ -858,10 +854,10 @@ struct EchoLinkCallPane: View {
         // Both strings come from the far station: verbatim, never markup.
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(verbatim: line.from)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(line.mine ? Color.accentColor : Color.primary)
+                .font(.astar(.caption, .semibold))
+                .foregroundStyle(line.mine ? AstarColor.accent : AstarColor.primary)
             Text(verbatim: line.text)
-                .font(.caption)
+                .font(.astar(.caption))
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }

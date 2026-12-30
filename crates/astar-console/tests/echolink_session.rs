@@ -891,6 +891,10 @@ fn a_far_end_bye_closes_without_a_reply() {
     let ours = s.local_addrs().expect("sockets open");
     station.send_bye();
     assert!(wait_for(WAIT, || link(&s) == CallLink::Closed));
+    // A keepalive sent just before the link read the BYE can still be on its
+    // way to the station: let it land before counting. A late BYE would still
+    // show below, in `bye_times`.
+    thread::sleep(ms(200));
     let after_close = station.controls_from(ours.control);
     // Past several keepalive periods: no BYE back, and no more SDES.
     thread::sleep(ms(300));

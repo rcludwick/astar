@@ -12,7 +12,7 @@ inline. All 228 issues (164 of them closed) were exported to
 `docs/issues-archive.jsonl`, which is gitignored and local-only; a committed copy of the
 tracker's final state survives in git history at the migration commit.
 
-## Open items (240)
+## Open items (241)
 
 ### astar-ios-spokenprompt — AstarCore does not build for iOS: SpokenPrompt.swift uses macOS-only CoreAudio device IDs
 *P2 medium · bug · labels: ios, build, remote-keys*
@@ -1002,13 +1002,46 @@ Left to do:
 
 Done when gh-runners' deploy calls `deploy/verify.sh`, prunes only after it passes, and a deploy with `ASTAR_PUBLIC_HOST` set goes green.
 
+### astar-device-match — match a chosen sound device by its whole name, and let a person choose between two with one name
+*P2 medium · bug · labels: audio, devices*
+
+`find_device` in `crates/astar-console/src/session.rs` takes any device whose
+name contains the chosen one, ignoring case, and returns an error when more than
+one does. Two things follow:
+
+- A chosen name that is part of another device's name is refused, although one
+  device has exactly that name. With "USB Audio" and "USB Audio Device" plugged
+  in, choosing "USB Audio" opens neither. Prefer an exact match, and fall back to
+  part of a name only when there is none.
+- Two devices with one name can't be told apart, so choosing that name opens
+  neither. Let a person choose between them. That needs the stable identity in
+  `astar-uid`. Until then the only way out is to unplug one: macOS lets a person
+  rename only aggregate devices. The name of a USB, built-in or display device is
+  read-only (`kAudioObjectPropertyName` is not settable, checked 2026-12-27), so
+  someone with two identical USB microphones can't use both.
+
+Matching part of a name can also open the wrong device for a moment. The mic
+analyzer keeps a saved microphone until the first list of devices arrives. If
+that microphone is unplugged and its name is part of another's, the analyzer
+listens to the other one until the list is here, then goes to System Default.
+
+System Default doesn't use `find_device`. Its id holds only the name
+(`in:<name>`), and `CpalBackend::find_device` in `crates/astar-audio/src/stream.rs`
+opens the first device with that name. So when the Mac's default shares its name,
+astar may open the other one.
+
+`resolve_device` in `crates/astar-console/src/parrot.rs` has the same rule as
+`find_device`, so change both. Found 2026-12-27 while reviewing the mic analyzer.
+
 ### astar-uid — Audio devices need a stable identity, not their name
 *P2 medium · bug · labels: audio, macos, migration, cx:5*
 
 A device's NAME is its identity today. `DeviceId` is `"in:<name>"` /
-`"out:<name>"` (`crates/astar-audio/src/device.rs`), built in `enumerate`
-and resolved by `find_device`, which returns the FIRST device whose
-`cpal::Device::name()` matches (`crates/astar-audio/src/stream.rs`). The app
+`"out:<name>"` (`crates/astar-audio/src/device.rs`), built in `enumerate`.
+A device chosen by name goes through `find_device` in
+`crates/astar-console/src/session.rs`, which refuses a name two devices share.
+System Default skips that check: `CpalBackend::find_device`
+(`crates/astar-audio/src/stream.rs`) opens the FIRST device with its name. The app
 persists the bare name too — `audio.input` / `audio.output` in
 `com.aj7hr.astar`, and `Setup.inputDevice` / `Setup.outputDevice`.
 
@@ -1027,12 +1060,13 @@ Three consequences, in increasing order of harm:
 1. Duplicate `ForEach` ids and duplicate `.tag`s made every row with that name
    read as selected. **Fixed** in astar-9d41 by offering one row per distinct
    name plus a warning; that is a stopgap, not this ticket.
-2. The second device is unreachable. No selection can open it.
-3. **A silent swap.** A stored `"USB Audio Device"` binds to whichever device
-   enumerates first. Plug in a second same-named gadget and astar may open it
-   instead, with no visible change — you key one radio over serial PTT and send
-   audio to another. Not a transmit-safety break (PTT is a separate line) but
-   silently wrong.
+2. Neither device can be opened by name. Plug in a second same-named gadget and
+   a stored `"USB Audio Device"` stops working: an AllStar call fails, and a
+   digital voice call has no microphone.
+3. **A silent swap, with System Default.** astar opens whichever device of that
+   name enumerates first, which may not be the Mac's default, with no visible
+   change — you key one radio over serial PTT and send audio to another. Not a
+   transmit-safety break (PTT is a separate line) but silently wrong.
 
 **Design:** switch identity to `kAudioDevicePropertyDeviceUID`, which is stable
 across replug — e.g. the UCI150 reports
@@ -1450,20 +1484,16 @@ wasn't sure he wants it, so nothing is built; the recipe covers it for now.
 
 Feed a capture's pcap and companion back through the jitter buffer and decoders, paced by arrival time, to reproduce what a call sounded like. The capture already keeps what this needs: exact bytes, arrival times, the network and the AllStar codec. See `docs/site/reference/packet-logs.md`.
 
-### astar-echolink-bye-flake — an EchoLink far-end BYE test fails about 1 run in 40 under load
+### astar-echolink-bye-flake — DONE 2026-12-27: an EchoLink far-end BYE test failed now and then
 *P3 low · bug · labels: echolink, test, flaky, cx:1*
 
-`echolink_session::a_far_end_bye_closes_without_a_reply` fails about 1 run in
-40 under load, on main too. The likely cause is a keepalive SDES already in
-flight on the control port when the BYE arrives, but that is unproven. Next time
-it fails, keep the run's output and check what the control port had received.
-
-It failed again on 2026-11-06, in a full `cargo test` run on `work/packet-log`.
-The assertion was `crates/astar-console/tests/echolink_session.rs:705`,
-`controls_from(ours.control)` against `after_close`, with left 2 and right 1. So
-one more control packet arrived after the link read `Closed`, which fits the
-in-flight SDES idea but doesn't prove it, as the run didn't show that packet's
-contents. Twenty reruns of the same test binary straight after all passed.
+`echolink_session::a_far_end_bye_closes_without_a_reply` failed 24 runs in 200
+on a busy Mac. The test was wrong, not the engine. Timestamps on both sides
+showed the same thing in all five failures looked at: the link sent its
+ordinary keepalive SDES 0.1 to 2 ms before it read the BYE and closed, and the
+station read that packet just after the test had taken its count. The test now
+lets that packet land before it counts, and passes 200 runs in 200 under the
+same load.
 
 ### astar-audio-tap-timing-flake — a router timing test failed once under full `just ci` load
 *P4 lowest · bug · labels: ci, audio, test, flaky, cx:1*

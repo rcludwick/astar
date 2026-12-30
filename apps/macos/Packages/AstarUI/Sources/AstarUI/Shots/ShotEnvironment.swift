@@ -11,9 +11,9 @@ import SwiftUI
 /// check), then `tearDown()` throws it away.
 ///
 /// What "nothing real" means, object by object:
-/// - Preferences: a fresh suite `astar.shots.<uuid>`, through
-///   `ProcessStorage.isolate`, so every default store and every
-///   `@AppStorage` reads it rather than `com.aj7hr.astar`. Removed at
+/// - Preferences: a fresh suite `astar.shots.<uuid>` in the temporary
+///   folder, through `ProcessStorage.isolate`, so every default store and
+///   every `@AppStorage` reads it rather than `com.aj7hr.astar`. Removed at
 ///   tear-down.
 /// - Keychain: an in-memory backend (the same `isolate` call).
 /// - Station: `ShotStation`, fixed answers, no engine.
@@ -136,7 +136,12 @@ public final class ShotEnvironment {
     }
 
     public init() {
-        suiteName = "astar.shots.\(UUID().uuidString)"
+        // Named by a path in the temporary folder, so the suite's file is
+        // made there and not in ~/Library/Preferences.
+        suiteName =
+            Self.suiteFolder
+            .appendingPathComponent("astar.shots.\(UUID().uuidString)").path
+        // suite-guard-ok: a path in this process's temporary folder
         defaults = ProcessStorage.isolate(suiteName: suiteName)
         ShotCatalog.seed(defaults)
 
@@ -406,8 +411,14 @@ public final class ShotEnvironment {
         return checks
     }
 
-    /// Whether the environment's preferences suite is a `astar.shots.*` one.
-    public var suiteIsShots: Bool { suiteName.hasPrefix("astar.shots.") }
+    /// Whether the process is using this environment's preferences suite, and
+    /// that suite is a `astar.shots.*` one in the temporary folder. Only true
+    /// for the environment made last, since each one takes the process over.
+    public var suiteIsShots: Bool {
+        ProcessStorage.defaultsSuiteName == suiteName
+            && suiteName.hasPrefix(FileManager.default.temporaryDirectory.path)
+            && (suiteName as NSString).lastPathComponent.hasPrefix("astar.shots.")
+    }
 
     /// Whether the Send Picture sheet is up and ready to send, or `nil`
     /// when no sheet is up.
@@ -429,6 +440,17 @@ public final class ShotEnvironment {
         // before the preferences daemon would get round to it.
         CFPreferencesAppSynchronize(suiteName as CFString)
     }
+
+    /// Where this process's preferences suites are kept, made on first use
+    /// and removed when the process exits, which also covers an environment
+    /// that nothing tore down.
+    private static let suiteFolder: URL = {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("astar-shots-\(getpid())", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        atexit { try? FileManager.default.removeItem(at: ShotEnvironment.suiteFolder) }
+        return url
+    }()
 }
 
 /// A clock that stands still until it is told to move.

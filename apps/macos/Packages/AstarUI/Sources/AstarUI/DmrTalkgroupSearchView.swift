@@ -38,8 +38,7 @@ struct DmrTalkgroupSearchView: View {
     var body: some View {
         let shown = shown
         VStack(alignment: .leading, spacing: 0) {
-            TextField("Search talkgroups", text: $query)
-                .textFieldStyle(.roundedBorder)
+            AstarTextField("Search talkgroups", text: $query)
                 .focused($searchFocused)
                 .onSubmit {
                     if let first = shown.recent.first ?? shown.published.first {
@@ -51,7 +50,7 @@ struct DmrTalkgroupSearchView: View {
             Divider()
             if shown.isEmpty {
                 Text("No talkgroup matches “\(query)”")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AstarTone.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
@@ -76,8 +75,8 @@ struct DmrTalkgroupSearchView: View {
                         .lineLimit(2)
                 }
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            .font(.astar(.footnote))
+            .foregroundStyle(AstarTone.secondary)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -93,14 +92,13 @@ struct DmrTalkgroupSearchView: View {
             HStack(spacing: 6) {
                 Text(String(row.tg)).monospacedDigit()
                 if let name = row.name {
-                    Text("·").foregroundStyle(.secondary)
+                    Text("·").foregroundStyle(AstarTone.secondary)
                     Text(verbatim: name).lineLimit(1).truncationMode(.tail)
                 }
                 Spacer(minLength: 0)
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .astarListRowButton()
         .accessibilityLabel(
             row.name.map { "Talkgroup \(row.tg), \($0)" } ?? "Talkgroup \(row.tg)")
     }

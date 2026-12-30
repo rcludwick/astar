@@ -9,8 +9,8 @@ import SwiftUI
 struct PhoneDevicesCaption: View {
     var body: some View {
         Text("Uses this iPhone's microphone and speaker.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.astar(.caption))
+            .foregroundStyle(AstarTone.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

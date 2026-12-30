@@ -34,28 +34,20 @@ struct SetupWizardView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Button {
-                model.leave()
-            } label: {
-                Label("Leave setup", systemImage: "chevron.left")
-                    .labelStyle(.iconOnly)
-                    .frame(width: 22, height: 22)  // full hit area, no clip
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .keyboardShortcut(.cancelAction)  // Escape leaves
-            .help("Leave setup. What you saved stays saved.")
-            Text("Set up astar").font(.headline)
+            PaneBackButton(label: "Leave setup") { model.leave() }
+                .keyboardShortcut(.cancelAction)  // Escape leaves
+                .help("Leave setup. What you saved stays saved.")
+            Text("Set up astar").font(.astar(.headline))
             Spacer(minLength: 8)
             if let progress = model.progressText {
                 Text(progress)
-                    .font(.callout)
+                    .font(.astar(.callout))
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AstarTone.secondary)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, AstarSpace.paneH)
+        .padding(.vertical, PaneBackButton.headerEdge)
     }
 
     @ViewBuilder
@@ -74,35 +66,63 @@ struct SetupWizardView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let error = model.saveError {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .foregroundStyle(.red)
+                Label(error, icon: .warningFill)
+                    .font(.astar(.callout))
+                    .foregroundStyle(AstarColor.badText)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 8) {
-                Button("Back") { model.back() }
-                    .keyboardShortcut("[", modifiers: .command)
-                    .disabled(!model.canGoBack)
-                    .help("The previous step (⌘[)")
-                Spacer(minLength: 8)
-                if model.current == .ready {
-                    Button("Start using astar") { model.finish() }
-                        .keyboardShortcut(.defaultAction)
-                        .buttonStyle(.borderedProminent)
-                        .help("Close setup and show the dial card. Nothing connects.")
-                } else {
-                    Button("Skip") { model.skipStep() }
-                        .help("Go on without saving this step")
-                    Button("Continue") { model.continueStep() }
-                        .keyboardShortcut(.defaultAction)
-                        .buttonStyle(.borderedProminent)
-                        .help("Save this step and go on")
+            // On one line, or at large text with the way on below the rest.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    backButton
+                    Spacer(minLength: 8)
+                    skipButton
+                    goOnButton
+                }
+                VStack(alignment: .trailing, spacing: 8) {
+                    HStack(spacing: 8) {
+                        backButton
+                        Spacer(minLength: 8)
+                        skipButton
+                    }
+                    goOnButton
                 }
             }
-            .controlSize(.large)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, AstarSpace.paneH)
         .padding(.vertical, 12)
+    }
+
+    private var backButton: some View {
+        Button("Back") { model.back() }
+            .astarButton()
+            .keyboardShortcut("[", modifiers: .command)
+            .disabled(!model.canGoBack)
+            .help("The previous step (⌘[)")
+    }
+
+    @ViewBuilder
+    private var skipButton: some View {
+        if model.current != .ready {
+            Button("Skip") { model.skipStep() }
+                .astarButton()
+                .help("Go on without saving this step")
+        }
+    }
+
+    @ViewBuilder
+    private var goOnButton: some View {
+        if model.current == .ready {
+            Button("Start using astar") { model.finish() }
+                .astarButton(.prominent)
+                .keyboardShortcut(.defaultAction)
+                .help("Close setup and show the dial card. Nothing connects.")
+        } else {
+            Button("Continue") { model.continueStep() }
+                .astarButton(.prominent)
+                .keyboardShortcut(.defaultAction)
+                .help("Save this step and go on")
+        }
     }
 }
 
@@ -115,11 +135,11 @@ struct WizardStepHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.title2.weight(.semibold))
+                .font(.astar(.title2, .semibold))
                 .accessibilityAddTraits(.isHeader)
             Text(explanation)
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .font(.astar(.callout))
+                .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

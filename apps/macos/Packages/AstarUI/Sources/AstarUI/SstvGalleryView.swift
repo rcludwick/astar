@@ -37,16 +37,16 @@ public struct SstvGalleryView: View {
 
     private var empty: some View {
         VStack(spacing: 8) {
-            Image(systemName: "photo.on.rectangle.angled")
-                .font(.system(size: 40, weight: .light))
-                .foregroundStyle(.tertiary)
+            AstarIconView(.gallery)
+                .font(.astarSymbol(40, .light))
+                .foregroundStyle(AstarTone.tertiary)
                 .accessibilityHidden(true)
             Text("No pictures yet")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .font(.astar(.title3, .semibold))
+                .foregroundStyle(AstarTone.secondary)
             Text("SSTV pictures heard on AllStar and EchoLink appear here.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .font(.astar(.callout))
+                .foregroundStyle(AstarTone.secondary)
                 .multilineTextAlignment(.center)
         }
         .padding(24)
@@ -61,13 +61,13 @@ private struct SstvGalleryCell: View {
     let onShowInFinder: (URL) -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: AstarRadius.well, style: .continuous)
         VStack(alignment: .leading, spacing: 6) {
             // One shape for every cell, filled edge to edge as Photos
             // does: a 640×496 picture loses a sliver at its sides rather
             // than the grid going ragged. The panel and Finder show it
             // whole.
-            Color.secondary.opacity(0.12)
+            AstarColor.well
                 .aspectRatio(5.0 / 4.0, contentMode: .fit)
                 .overlay {
                     if let image = SstvThumbnails.shared.thumbnail(for: item.file) {
@@ -76,23 +76,23 @@ private struct SstvGalleryCell: View {
                             .interpolation(.high)
                             .aspectRatio(contentMode: .fill)
                     } else {
-                        Image(systemName: "photo")
-                            .font(.system(size: 24, weight: .light))
-                            .foregroundStyle(.tertiary)
+                        AstarIconView(.picture)
+                            .font(.astarSymbol(24, .light))
+                            .foregroundStyle(AstarTone.tertiary)
                     }
                 }
                 .clipShape(shape)
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+                .overlay(shape.strokeBorder(AstarColor.hairline, lineWidth: 1))
                 .overlay(alignment: .topTrailing) {
                     if item.partial {
                         Text("Partial")
-                            .font(.caption2.weight(.semibold))
+                            .font(.astar(.caption2, .semibold))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             // Black on orange reads at about 9:1 in
                             // both appearances; white managed barely 2:1.
-                            .background(Color.orange, in: Capsule())
-                            .foregroundStyle(.black)
+                            .background(AstarColor.warn, in: Capsule())
+                            .foregroundStyle(AstarColor.onWarn)
                             .padding(6)
                             .accessibilityHidden(true)
                     }
@@ -100,12 +100,12 @@ private struct SstvGalleryCell: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(Self.title(item))
-                    .font(.callout.weight(.medium))
+                    .font(.astar(.callout, .medium))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Text(Self.subtitle(item))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }

@@ -8,9 +8,9 @@ import XCTest
 
 /// astar-9d41 — two physical devices can report the SAME CoreAudio name (an
 /// IC-7300 and an AllScan UCI150 both enumerate as "USB Audio Device"). The
-/// engine addresses devices by name and resolves the FIRST match, so only one
-/// of them is reachable; a picker that lists both offers a choice that does not
-/// exist, and duplicate SwiftUI tags make every matching row read as selected.
+/// engine is asked for a device by name and refuses a name two devices share, so
+/// choosing it opens neither; a picker that lists both offers a choice that does
+/// not exist, and duplicate SwiftUI tags make every matching row read as selected.
 final class AudioDeviceListTests: XCTestCase {
 
     // MARK: - Collapsing
@@ -28,8 +28,8 @@ final class AudioDeviceListTests: XCTestCase {
     }
 
     func testPreservesEnumerationOrder() {
-        // The surviving entry must be the FIRST occurrence, because that is the
-        // one find_device() resolves to. Order is the contract, not a detail.
+        // A shared name keeps the place of its FIRST occurrence, so the list
+        // reads in the order the Mac gives it.
         let names = ["KT USB Audio", "USB Audio Device", "KT USB Audio"]
         XCTAssertEqual(
             AudioDeviceList.selectable(from: names),
@@ -85,14 +85,15 @@ final class AudioDeviceListTests: XCTestCase {
         XCTAssertNil(AudioDeviceList.collisionWarning(for: ["USB Audio Device"]))
     }
 
-    func testWarningNamesTheDeviceAndSaysWhichOneIsUsed() {
+    func testWarningNamesTheDeviceAndSaysItCannotBeOpened() {
         let warning = AudioDeviceList.collisionWarning(
             for: ["USB Audio Device", "USB Audio Device"])
         let text = try! XCTUnwrap(warning)
         XCTAssertTrue(text.contains("USB Audio Device"), "must name the offender: \(text)")
-        XCTAssertTrue(
-            text.lowercased().contains("audio midi setup"),
-            "must point at the fix the user can apply today: \(text)")
+        XCTAssertTrue(text.contains("can't open the one you choose"), text)
+        XCTAssertTrue(text.contains("Unplug one"), "must say what to do: \(text)")
+        XCTAssertFalse(
+            text.lowercased().contains("rename"), "macOS can't rename a real device: \(text)")
     }
 
     func testWarningCoversEveryCollidingName() {
@@ -203,7 +204,7 @@ final class AudioDeviceListTests: XCTestCase {
                 for: "USB Audio Device", in: ["USB Audio Device", "USB Audio Device"]))
         XCTAssertLessThan(text.count, 60, "too long for a caption: \(text)")
         XCTAssertFalse(
-            text.lowercased().contains("audio midi setup"),
+            text.lowercased().contains("unplug"),
             "the how-to-fix belongs in the banner, not the caption: \(text)")
     }
 

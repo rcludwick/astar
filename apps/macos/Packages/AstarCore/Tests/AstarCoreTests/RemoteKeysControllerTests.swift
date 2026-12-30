@@ -64,10 +64,10 @@ final class RemoteKeysRig {
     private(set) var accessRequests = 0
 
     init(
-        _ test: XCTestCase, favorites: [NodeEntry] = [], session: CallSession? = nil,
+        favorites: [NodeEntry] = [], session: CallSession? = nil,
         station: FakeStation? = nil, defaults: UserDefaults? = nil
     ) {
-        let defaults = defaults ?? bluetoothScratchDefaults(cleanup: test)
+        let defaults = defaults ?? bluetoothScratchDefaults()
         self.defaults = defaults
         let station = station ?? FakeStation()
         self.station = station
@@ -147,14 +147,14 @@ final class RemoteKeysControllerTests: XCTestCase {
     // MARK: - Nothing without the extra keys
 
     func testAttachWithoutRemoteKeysStartsNothing() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.controller.attach(device: BLETestFixtures.device)
         XCTAssertEqual(rig.reader.started, [], "a button without extra keys opens no HID reader")
         XCTAssertNil(rig.session.onIdlePress, "and changes nothing about its PTT")
     }
 
     func testAttachStartsTheReaderAndPresenceRunsTheTicker() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.controller.attach(device: RemoteKeysFixtures.m600)
         XCTAssertEqual(rig.reader.started, ["PTT-M600"])
         XCTAssertFalse(rig.ticker.isRunning, "no ticks until the HID device is there")
@@ -179,7 +179,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     // MARK: - Input Monitoring
 
     func testAccessGrantedLaterRestartsTheReaderWithoutARelaunch() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.accessAnswer = .unknown
         rig.controller.attach(device: RemoteKeysFixtures.m600)
         XCTAssertEqual(rig.accessRequests, 1, "asked once, at attach")
@@ -208,7 +208,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testDevicePresentAtStartKeepsTheKeyTickerWhileAccessIsUnsettled() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.accessAnswer = .unknown
         rig.reader.presentOnStart = true
         rig.controller.attach(device: RemoteKeysFixtures.m600)
@@ -231,7 +231,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testNoTickerRunsWhileTheDeviceIsPresentAndNoKeyIsHeld() {
-        let rig = RemoteKeysRig(self, favorites: entries("a", "b"))
+        let rig = RemoteKeysRig(favorites: entries("a", "b"))
         rig.attach()
         XCTAssertFalse(rig.ticker.isRunning, "present, nothing held")
 
@@ -248,7 +248,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testAppBecomingActiveRefreshesAccess() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.accessAnswer = .denied
         rig.controller.attach(device: RemoteKeysFixtures.m600)
         rig.accessAnswer = .granted
@@ -260,7 +260,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testGrantedAtAttachAsksNothingAndDoesNotPoll() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.controller.attach(device: RemoteKeysFixtures.m600)
         XCTAssertEqual(rig.accessRequests, 0)
         XCTAssertFalse(rig.ticker.isRunning)
@@ -269,7 +269,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     // MARK: - Volume
 
     func testVolumeUpStepsAndSaves() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.attach()
         XCTAssertEqual(rig.session.outputGain, 1.0)
 
@@ -282,7 +282,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testVolumeHeldRepeatsThroughTheTicker() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.attach()
         rig.reader.send(RemoteKeysFixtures.up)
         rig.tick(8)  // 400 ms: the first repeat is due
@@ -292,7 +292,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testVolumeClampedAtBoundsSavesNothing() throws {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.attach()
         // At the bottom: − changes nothing.
         rig.reader.send(RemoteKeysFixtures.down)
@@ -318,7 +318,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     // MARK: - Repeater
 
     func testRepeaterTapSelectsNextAndSpeaksLabel() {
-        let rig = RemoteKeysRig(self, favorites: entries("a", "b"))
+        let rig = RemoteKeysRig(favorites: entries("a", "b"))
         rig.attach()
 
         rig.tapRepeater()
@@ -332,7 +332,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testRepeaterHoldSelectsPrevious() {
-        let rig = RemoteKeysRig(self, favorites: entries("a", "b", "c"))
+        let rig = RemoteKeysRig(favorites: entries("a", "b", "c"))
         rig.attach()
         rig.reader.send(RemoteKeysFixtures.repeater)
         rig.tick(12)  // 600 ms
@@ -342,7 +342,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testRepeaterIgnoredWhileTransmitting() {
-        let rig = RemoteKeysRig(self, favorites: entries("a", "b"))
+        let rig = RemoteKeysRig(favorites: entries("a", "b"))
         rig.attach()
         rig.snapshot(.answered, ptt: true)
 
@@ -354,7 +354,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testRepeaterOnAnsweredCallDisconnectsThenSelects() {
-        let rig = RemoteKeysRig(self, favorites: entries("a", "b"))
+        let rig = RemoteKeysRig(favorites: entries("a", "b"))
         rig.attach()
         rig.snapshot(.answered)
         rig.dialer.target = "typed"
@@ -367,7 +367,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testRepeaterWhileDialingCancelsThenSelects() {
-        let rig = RemoteKeysRig(self, favorites: entries("a", "b"))
+        let rig = RemoteKeysRig(favorites: entries("a", "b"))
         rig.attach()
         rig.snapshot(.dialing)
 
@@ -378,14 +378,14 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testRepeaterWithNoCallDoesNotDisconnect() {
-        let rig = RemoteKeysRig(self, favorites: entries("a"))
+        let rig = RemoteKeysRig(favorites: entries("a"))
         rig.attach()
         rig.tapRepeater()
         XCTAssertEqual(rig.station.disconnectCount, 0)
     }
 
     func testSpeakNamesOffSpeaksNothing() {
-        let rig = RemoteKeysRig(self, favorites: entries("a", "b"))
+        let rig = RemoteKeysRig(favorites: entries("a", "b"))
         rig.defaults.set(false, forKey: RemoteKeysController.speakNamesKey)
         rig.attach()
 
@@ -396,7 +396,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testNoFavoritesSpeaksNoStarredRepeaters() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.defaults.set(false, forKey: RemoteKeysController.speakNamesKey)
         rig.attach()
 
@@ -409,7 +409,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     // MARK: - The HID device going away
 
     func testPresenceLostMidHoldStopsRepeats() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.attach()
         rig.reader.send(RemoteKeysFixtures.up)
         XCTAssertEqual(rig.saved, [1.25])
@@ -431,7 +431,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     // MARK: - Spoken dial failures
 
     func testFailedButtonDialSpeaksTheFavoriteLabel() {
-        let rig = RemoteKeysRig(self, favorites: entries("a"))
+        let rig = RemoteKeysRig(favorites: entries("a"))
         rig.attach()
         rig.station.connectWTError = StationError(code: -6, text: "address resolution failed")
         rig.tapRepeater()
@@ -442,7 +442,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testFailedButtonDialOfTypedTextSpeaksTheNode() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.attach()
         rig.station.connectWTError = StationError(code: -6, text: "address resolution failed")
         rig.dialer.target = "77777@127.0.0.1"
@@ -455,7 +455,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     /// A DMR password test in Settings holds off every dial for a few seconds.
     /// Nothing is wrong with the repeater, so its name isn't in the reason.
     func testAButtonDialDuringADMRTestSaysATestIsRunning() {
-        let defaults = bluetoothScratchDefaults(cleanup: self)
+        let defaults = bluetoothScratchDefaults()
         let station = FakeStation()
         let session = CallSession(
             station: station, hasCredentials: true,
@@ -463,7 +463,7 @@ final class RemoteKeysControllerTests: XCTestCase {
             userDefaults: defaults)
         session.dmrRadioID = "1234567"
         let rig = RemoteKeysRig(
-            self, favorites: entries("a"), session: session, station: station, defaults: defaults)
+            favorites: entries("a"), session: session, station: station, defaults: defaults)
         rig.attach()
         rig.tapRepeater()
 
@@ -491,7 +491,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testIdlePressOnTextThatNamesNothingSaysSoAndDoesNotDial() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.attach()
         rig.dialer.target = "not a node!"
         XCTAssertFalse(rig.session.onIdlePress?() ?? true)
@@ -500,7 +500,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testRepeaterCancellingAButtonDialSilencesItsFailure() {
-        let rig = RemoteKeysRig(self, favorites: entries("a"))
+        let rig = RemoteKeysRig(favorites: entries("a"))
         rig.attach()
         let entered = DispatchSemaphore(value: 0)
         let gate = DispatchSemaphore(value: 0)
@@ -522,7 +522,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testFailedPopoverDialIsNotSpoken() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.attach()
         rig.station.connectWTError = StationError(code: -6, text: "address resolution failed")
         rig.dialer.target = "77777@127.0.0.1"
@@ -533,7 +533,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testUnansweredButtonDialIsSpokenOnce() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.attach()
         rig.dialer.target = "77777@127.0.0.1"
         XCTAssertTrue(rig.session.onIdlePress?() == true)
@@ -551,7 +551,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testUnansweredButtonDialOfAFavoriteSpeaksItsLabel() {
-        let rig = RemoteKeysRig(self, favorites: entries("a"))
+        let rig = RemoteKeysRig(favorites: entries("a"))
         rig.attach()
         rig.tapRepeater()
         XCTAssertTrue(rig.session.onIdlePress?() == true)
@@ -563,7 +563,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testAnsweredButtonDialSpeaksNothingLater() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.attach()
         rig.dialer.target = "77777@127.0.0.1"
         XCTAssertTrue(rig.session.onIdlePress?() == true)
@@ -580,7 +580,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testRepeaterKeyAfterAButtonDialSilencesTheNoAnswer() {
-        let rig = RemoteKeysRig(self, favorites: entries("a"))
+        let rig = RemoteKeysRig(favorites: entries("a"))
         rig.attach()
         rig.dialer.target = "77777@127.0.0.1"
         XCTAssertTrue(rig.session.onIdlePress?() == true)
@@ -595,9 +595,9 @@ final class RemoteKeysControllerTests: XCTestCase {
     // MARK: - The selection after a relaunch
 
     func testIdlePressAfterRelaunchDialsTheRestoredSelection() {
-        let defaults = bluetoothScratchDefaults(cleanup: self)
+        let defaults = bluetoothScratchDefaults()
         defaults.set("b", forKey: RepeaterCycler.selectedKey)
-        let rig = RemoteKeysRig(self, favorites: entries("a", "b"), defaults: defaults)
+        let rig = RemoteKeysRig(favorites: entries("a", "b"), defaults: defaults)
         rig.attach()
         XCTAssertEqual(rig.dialer.target, "", "the popover's field starts empty")
 
@@ -608,7 +608,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testIdlePressWithEmptyFieldAndNoSelectionSaysNothingToDial() {
-        let rig = RemoteKeysRig(self, favorites: entries("a"))
+        let rig = RemoteKeysRig(favorites: entries("a"))
         rig.attach()
         XCTAssertFalse(rig.session.onIdlePress?() ?? true)
         XCTAssertEqual(rig.speaker.spoken, ["Nothing to dial"])
@@ -616,7 +616,7 @@ final class RemoteKeysControllerTests: XCTestCase {
     }
 
     func testSucceededButtonDialThenFailedPopoverDialIsNotSpoken() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.attach()
         rig.dialer.target = "77777@127.0.0.1"
         XCTAssertTrue(rig.session.onIdlePress?() == true)

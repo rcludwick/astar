@@ -33,11 +33,11 @@ private final class FeedRig {
     /// With `answered`, the session is already on an answered call before the
     /// feed starts following it, so the call itself is not news.
     init(
-        _ test: XCTestCase, answered: Bool = false, bluetooth: BluetoothPTTController? = nil,
+        answered: Bool = false, bluetooth: BluetoothPTTController? = nil,
         session: CallSession? = nil
     ) {
         self.session =
-            session ?? hermeticSession(station, defaults: bluetoothScratchDefaults(cleanup: test))
+            session ?? hermeticSession(station, defaults: bluetoothScratchDefaults())
         if answered {
             station.snapshotToReturn = CallSnapshot(
                 status: .answered, ptt: false, remotePTT: false, txDB: -60, rxDB: -60, rttMS: 20)
@@ -106,14 +106,14 @@ final class AnnouncementWatchTests: XCTestCase {
     // MARK: - Session channels
 
     func testNothingIsSpokenAtStart() async {
-        let rig = FeedRig(self)
+        let rig = FeedRig()
         rig.session.poll()
         await settle()
         XCTAssertEqual(rig.posted, [])
     }
 
     func testCallConnectsAndEnds() async {
-        let rig = FeedRig(self)
+        let rig = FeedRig()
         rig.session.poll()
         await settle()
         rig.session.setDialedNode("77777")
@@ -143,7 +143,7 @@ final class AnnouncementWatchTests: XCTestCase {
     }
 
     func testTransmitStartAndStop() async {
-        let rig = FeedRig(self, answered: true)
+        let rig = FeedRig(answered: true)
         await settle()
 
         // The planner counts its first, priming value as an edge, so a key
@@ -167,7 +167,7 @@ final class AnnouncementWatchTests: XCTestCase {
     }
 
     func testForcedStopSpeaksOncePerStop() async {
-        let rig = FeedRig(self, answered: true)
+        let rig = FeedRig(answered: true)
         await settle()
 
         rig.station.snapshotToReturn.pttForcedSeq = 1
@@ -188,7 +188,7 @@ final class AnnouncementWatchTests: XCTestCase {
     }
 
     func testAPictureSpeaksItsStartAndItsEndThroughTheFeed() async {
-        let rig = FeedRig(self, answered: true)
+        let rig = FeedRig(answered: true)
         await settle()
         var outgoing = SstvOutgoing(mode: "Scottie 2", totalSecs: 77.1, phase: .starting)
         rig.session.sstvOutgoing = outgoing
@@ -217,7 +217,7 @@ final class AnnouncementWatchTests: XCTestCase {
     /// "Sending picture" is spoken as Send is pressed, so a refusal that
     /// follows must be spoken too. The same refusal twice is two presses.
     func testARefusedPictureIsSpokenEachTime() async {
-        let rig = FeedRig(self, answered: true)
+        let rig = FeedRig(answered: true)
         await settle()
         rig.session.pictureSendingCompiled = true
         rig.session.sstvSettings.sendShown = true
@@ -243,7 +243,7 @@ final class AnnouncementWatchTests: XCTestCase {
     }
 
     func testTxDisabledAndEnabled() async {
-        let rig = FeedRig(self)
+        let rig = FeedRig()
         rig.session.poll()
         await settle()
 
@@ -260,7 +260,7 @@ final class AnnouncementWatchTests: XCTestCase {
     }
 
     func testDialFailureIsSpoken() async {
-        let rig = FeedRig(self)
+        let rig = FeedRig()
         rig.session.poll()
         await settle()
         rig.session.setDialedNode("2001")
@@ -276,7 +276,7 @@ final class AnnouncementWatchTests: XCTestCase {
     }
 
     func testCommandSentWhenTheSequenceFinishes() async {
-        let rig = FeedRig(self, answered: true)
+        let rig = FeedRig(answered: true)
         await settle()
 
         rig.station.snapshotToReturn.dtmfTotal = 4
@@ -295,7 +295,7 @@ final class AnnouncementWatchTests: XCTestCase {
     /// The talk timer ticks only while keyed: keying starts the tick,
     /// unkeying stops it, and a phase crossing during the hold is spoken.
     func testTalkTimerTicksOnlyWhileKeyed() async {
-        let rig = FeedRig(self, answered: true)
+        let rig = FeedRig(answered: true)
         await settle()
         XCTAssertEqual(rig.ticksStarted, 0, "nothing ticks at rest")
 
@@ -332,7 +332,7 @@ final class AnnouncementWatchTests: XCTestCase {
     // MARK: - The menu-bar icon
 
     func testStatusIconFollowsTheCall() throws {
-        let defaults = bluetoothScratchDefaults(cleanup: self)
+        let defaults = bluetoothScratchDefaults()
         let fake = FakeStation()
         let session = CallSession(
             station: fake, hasCredentials: true, audioStore: MemoryAudioStore(),
@@ -370,7 +370,7 @@ final class AnnouncementWatchTests: XCTestCase {
     /// item does: one report per change, none for a poll that changes
     /// nothing the icon shows.
     func testStatusIconWatchFollowsTheCall() async {
-        let rig = FeedRig(self)
+        let rig = FeedRig()
         rig.session.setDialedNode("2000")
         var icons: [StatusIcon] = []
         let session = rig.session
@@ -405,7 +405,7 @@ final class AnnouncementWatchTests: XCTestCase {
     /// A Bluetooth controller wired to the rig's session, with unit A
     /// confirmed, the adapter on and the link up on epoch 1.
     private func linkedBluetooth() -> (FeedRig, BluetoothPTTController, FakeBLECentral, TestClock) {
-        let defaults = bluetoothScratchDefaults(cleanup: self)
+        let defaults = bluetoothScratchDefaults()
         let station = FakeStation()
         station.snapshotToReturn = answeredSnapshot()
         let session = hermeticSession(station, defaults: defaults)
@@ -430,7 +430,7 @@ final class AnnouncementWatchTests: XCTestCase {
         ]
         central.setAdapter(.on)
         central.linkUp(BLETestFixtures.unitA, epoch: 1)
-        let rig = FeedRig(self, bluetooth: controller, session: session)
+        let rig = FeedRig(bluetooth: controller, session: session)
         return (rig, controller, central, clock)
     }
 

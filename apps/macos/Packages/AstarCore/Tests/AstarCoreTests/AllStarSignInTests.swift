@@ -3,24 +3,17 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
 
 final class AllStarSignInTests: XCTestCase {
-    private var suite: String!
     private var defaults: UserDefaults!
 
     override func setUp() {
         super.setUp()
-        suite = "astar.tests.signin.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)
-        defaults.removePersistentDomain(forName: suite)
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
-        super.tearDown()
+        defaults = ScratchSuite("signin").defaults
     }
 
     func testDefaultIsWebTransceiverThenAppAuth() {
@@ -97,9 +90,7 @@ final class AllStarSignInTests: XCTestCase {
             ConfigArchive.make(sections: [.interface], from: sources)
                 .interface?[AllStarSignIn.defaultsKey])
 
-        let otherSuite = "astar.tests.signin.import.\(UUID().uuidString)"
-        let other = UserDefaults(suiteName: otherSuite)!
-        defer { other.removePersistentDomain(forName: otherSuite) }
+        let other = ScratchSuite("signin.import").defaults
         let fake = FakeStation()
         let session = hermeticSession(fake, defaults: other)
         XCTAssertEqual(session.signInMethod, .wtFirst)

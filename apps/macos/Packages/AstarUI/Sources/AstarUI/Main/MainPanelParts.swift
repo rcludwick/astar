@@ -15,13 +15,13 @@ struct InTestingTag: View {
     let network: Network
 
     var body: some View {
-        Label("In testing", systemImage: "testtube.2")
+        Label("In testing", icon: .inTesting)
             .labelStyle(.titleAndIcon)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(Color.secondary)
+            .font(.astar(.caption2, .semibold))
+            .foregroundStyle(AstarColor.secondary)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(Color.secondary.opacity(0.15), in: Capsule())
+            .background(AstarColor.badge, in: Capsule())
             .fixedSize()
             .help(
                 "\(network.displayName) is new in this release and still being tested. "
@@ -63,8 +63,8 @@ struct RTTLabel: View {
             // "grow the window to fit me".
             ViewThatFits(in: .horizontal) {
                 Text("\(rtt) ms")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption, face: .digits))
+                    .foregroundStyle(AstarTone.secondary)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                 Color.clear.frame(width: 0, height: 0)
@@ -86,10 +86,11 @@ struct VUMetersPane: View {
             // TX = what you transmit: the mic level only while keyed, else floor
             // (the mic stays open for metering, so ungated it never returns to 0).
             LevelMeter(
-                label: "TX", db: session.ptt ? meters.txDBHeld : -60, tint: .red,
+                label: "TX", db: session.ptt ? meters.txDBHeld : -60, tint: AstarColor.transmit,
                 active: session.ptt)
             LevelMeter(
-                label: "RX", db: meters.rxDBHeld, tint: .green, active: session.receiving)
+                label: "RX", db: meters.rxDBHeld, tint: AstarColor.receive,
+                active: session.receiving)
             // The call-quality line (iax-rxjb): what the receive path is
             // costing right now, directly under the RX meter it explains.
             // AllStarLink and EchoLink only, and only once answered — the formatter
@@ -123,8 +124,8 @@ struct VUMetersPane: View {
                 quality: meters.rxQuality)
             {
                 Text(line)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption, face: .digits))
+                    .foregroundStyle(AstarTone.secondary)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -165,12 +166,12 @@ private struct LevelMeter: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(label)
-                .font(.caption2.weight(.semibold).monospaced())
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2, .semibold, face: .mono))
+                .foregroundStyle(AstarTone.secondary)
                 .frame(width: 22, alignment: .leading)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.quaternary)
+                    Capsule().fill(AstarColor.track)
                     Capsule()
                         .fill(tint.opacity(active ? 1.0 : 0.7))
                         .frame(width: geo.size.width * fraction)
@@ -181,8 +182,8 @@ private struct LevelMeter: View {
             // for "100%") so the bar's trailing edge doesn't jiggle as the value
             // changes. Matches the bar fill exactly (same `fraction`).
             Text("\(percent)%")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption, face: .digits))
+                .foregroundStyle(AstarTone.secondary)
                 .frame(width: 34, alignment: .trailing)
         }
         // astar-a9c3 F5: the label, bar, and percent were three separate
@@ -212,33 +213,36 @@ struct DialpadKey: View {
     @ViewBuilder
     private var face: some View {
         if label == "*" {
-            Image(systemName: "asterisk")
-                .font(.title3.weight(.semibold))
+            AstarIconView(.asterisk)
+                .font(.astar(.title3, .semibold))
         } else {
             Text(label)
-                .font(.title2.weight(.medium).monospacedDigit())
+                .font(.astar(.title2, .medium, face: .digits))
         }
     }
+
+    private static let height: CGFloat = 38
 
     var body: some View {
         Button(action: action) {
             face
                 .frame(maxWidth: .infinity)
-                .frame(height: 38)
+                .frame(height: Self.height)
                 .background(
-                    flashed ? Color.accentColor.opacity(0.85) : Color.secondary.opacity(0.12),
-                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    flashed ? AstarColor.accent.opacity(0.85) : AstarColor.key,
+                    in: RoundedRectangle(cornerRadius: AstarRadius.key, style: .continuous)
                 )
-                .foregroundStyle(flashed ? Color.white : Color.primary)
+                .foregroundStyle(flashed ? AstarColor.onFill : AstarColor.primary)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(Color.secondary.opacity(0.12), lineWidth: 0.5)
+                    RoundedRectangle(cornerRadius: AstarRadius.key, style: .continuous)
+                        .strokeBorder(AstarColor.key, lineWidth: 0.5)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: AstarRadius.key, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .astarButton(.quiet)
+        // A finger's reach goes into the gaps between the rows.
+        .padding(.vertical, -max(0, AstarMetrics.touchTarget - Self.height) / 2)
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.4)
         .accessibilityLabel("Key \(label)")
     }
 }
@@ -248,7 +252,7 @@ extension View {
     /// reads as a stack of cards over the window's blur.
     func mainCard() -> some View {
         background(
-            Color.secondary.opacity(0.06),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            AstarColor.card,
+            in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous))
     }
 }

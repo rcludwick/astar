@@ -7,8 +7,8 @@ import Foundation
 /// One selectable part of an exported configuration (astar-b52e).
 ///
 /// Sections partition the settings — no key belongs to two — so the export
-/// sheet's checkboxes compose without overlap and an import can apply exactly
-/// what the user ticked.
+/// sheet's switches compose without overlap and an import can apply exactly
+/// what the user turned on.
 public enum ConfigSection: String, CaseIterable, Codable, Sendable {
     /// Audio configs and the mic profiles they reference.
     case rigs
@@ -29,7 +29,7 @@ public enum ConfigSection: String, CaseIterable, Codable, Sendable {
     /// Window and panel state.
     case interface
 
-    /// Checkbox label.
+    /// The title of its switch.
     public var title: String {
         switch self {
         case .rigs: return "Audio configs"
@@ -40,7 +40,7 @@ public enum ConfigSection: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    /// One line of "what am I actually ticking".
+    /// One line of "what am I actually turning on".
     public var detail: String {
         switch self {
         case .rigs: return "Your rigs and their mic profiles"
@@ -129,7 +129,7 @@ public enum SettingValue: Codable, Equatable, Sendable {
 /// username and node stay in the Keychain; an import leaves existing
 /// credentials alone and the user re-enters the account on the new Mac. That
 /// keeps an exported file safe to hand to someone regardless of which sections
-/// were ticked (bar `callsign`, which is why it is its own checkbox).
+/// were turned on (bar `callsign`, which is why it has a switch of its own).
 public struct ConfigArchive: Codable, Equatable {
     /// The config version this build writes. See `ConfigVersion` for the rule
     /// that governs when it moves — it marks translation, not change.
@@ -145,12 +145,12 @@ public struct ConfigArchive: Codable, Equatable {
     public var callsign: String?
     /// The operator's DMR radio ID. Travels with the callsign because it is
     /// the same kind of fact — who you are, not what you own — and so is
-    /// withheld by the same checkbox.
+    /// withheld by the same switch.
     public var radioID: String?
     /// The operator's NXDN id. A separate number from `radioID`, because NXDN
     /// ids are 16-bit and a registered DMR ID does not fit in one — see
     /// `NxdnID`. Travels with the callsign for the same reason `radioID`
-    /// does, and is withheld by the same checkbox.
+    /// does, and is withheld by the same switch.
     ///
     /// Adding it does NOT move `ConfigVersion`: a v1 reader ignores a key it
     /// does not know, and this reader treats an absent one as unset.

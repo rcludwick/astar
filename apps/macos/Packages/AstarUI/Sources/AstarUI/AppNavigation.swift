@@ -45,12 +45,12 @@ public enum AppPane: Equatable {
 /// Which pane the main window is showing (astar-1f7d).
 ///
 /// `MainPanel` used to own this as private `@State`, which was fine while the
-/// only way into Settings was its own footer button. The main menu's
+/// only way into Settings was its own button. The main menu's
 /// `Settings…` item (⌘,) has to reach the same pane from outside the view
 /// tree, so the flag moved out here and the popover observes it.
 ///
 /// There is exactly ONE settings surface in astar, and this is what keeps it
-/// that way: ⌘, and the footer button drive the same pane rather than the menu
+/// that way: ⌘, and the gear buttons drive the same pane rather than the menu
 /// opening a second, competing settings window.
 @MainActor
 @Observable
@@ -73,7 +73,7 @@ public final class AppNavigation {
 
     /// True while the main window shows Settings instead of the call UI.
     ///
-    /// Derived rather than stored — the menu bar and the footer button both
+    /// Derived rather than stored — the menu bar and the gear buttons both
     /// speak in these terms, and a second stored flag is a second thing that
     /// can disagree with `pane`.
     public var showsSettings: Bool {

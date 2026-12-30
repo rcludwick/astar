@@ -41,8 +41,8 @@ extension MainPanel {
                                 // a recording that could not start or
                                 // stopped by itself (disk, folder).
                                 Text(recordingError)
-                                    .font(.caption)
-                                    .foregroundStyle(.red)
+                                    .font(.astar(.caption))
+                                    .foregroundStyle(AstarColor.badText)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
                                     .help(recordingError)
@@ -55,8 +55,8 @@ extension MainPanel {
                                 // A press that was refused or a capture
                                 // that stopped by itself, shown here.
                                 Text(packetLogError)
-                                    .font(.caption)
-                                    .foregroundStyle(.red)
+                                    .font(.astar(.caption))
+                                    .foregroundStyle(AstarColor.badText)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
                                     .help(packetLogError)
@@ -110,14 +110,14 @@ extension MainPanel {
 
                     if let errorText = dialer.errorText {
                         Text(errorText)
-                            .font(.caption)
+                            .font(.astar(.caption))
                             // Orange, not red: this is the app's warning
                             // colour everywhere else — the credentials
                             // prompt, the config-transfer notice, the
                             // serial warnings, the mic analyzer's own
                             // error line. A dial that failed is something
                             // to fix, not a fault in the app.
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(AstarColor.warnText)
                             .padding(.horizontal, 6)
                         // Vocoder trust: the one connect failure with a
                         // single obvious fix gets a button to it.
@@ -126,8 +126,9 @@ extension MainPanel {
                                 Button {
                                     navigation.showSettings(at: .hardware)
                                 } label: {
-                                    Label("Open Hardware Settings…", systemImage: "cpu")
+                                    Label("Open Hardware Settings…", icon: .cpu)
                                 }
+                                .astarButton(size: .small)
                                 // D-Star only, and only where this build
                                 // has the software vocoder: the one-click
                                 // alternative to finding a stick. Still the
@@ -140,15 +141,15 @@ extension MainPanel {
                                     } label: {
                                         Label(
                                             "Use the Software Vocoder for D-Star",
-                                            systemImage: "cpu")
+                                            icon: .cpu)
                                     }
+                                    .astarButton(size: .small)
                                     .help(
                                         "D-Star runs its voice on this Mac instead of a "
                                             + "vocoder stick. Change it back in Settings → Vocoders."
                                     )
                                 }
                             }
-                            .controlSize(.small)
                             .padding(.horizontal, 6)
                         }
                     }
@@ -168,9 +169,9 @@ extension MainPanel {
                     // colour as the dial failures above: the call is up
                     // but deaf (or mute), and this says which device.
                     if let warning = session.audioDeviceWarning {
-                        Label(warning, systemImage: "speaker.slash")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
+                        Label(warning, icon: .speakerOff)
+                            .font(.astar(.caption))
+                            .foregroundStyle(AstarColor.warnText)
                             .padding(.horizontal, 6)
                             .accessibilityLabel(warning)
                     }
@@ -193,9 +194,9 @@ extension MainPanel {
                         selectedInput: selectedInputDevice,
                         selectedOutput: selectedOutputDevice)
                     {
-                        Label(clash, systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
+                        Label(clash, icon: .warningFill)
+                            .font(.astar(.caption))
+                            .foregroundStyle(AstarColor.warnText)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 6)
                             .accessibilityLabel("Duplicate device names")
@@ -220,7 +221,7 @@ extension MainPanel {
                 // below (`isInCall` card, `levelsAndSpectrum`) are driven by
                 // `session`/`CallMeters` state, not `networkRaw`, so they stay
                 // un-animated here — no risk of mushy VU meters.
-                .animation(.easeInOut(duration: 0.18), value: dialer.networkRaw)
+                .astarAnimation(.easeInOut(duration: 0.18), value: dialer.networkRaw)
             }
 
             Divider()
@@ -247,7 +248,7 @@ extension MainPanel {
                 // is a fixed, known word rather than user data. Same treatment the
                 // badges below and the TX toggle at the trailing edge already use.
                 Text(statusTitle)
-                    .font(.callout.weight(.medium))
+                    .font(.astar(.callout, .medium))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                     .layoutPriority(1)
@@ -264,10 +265,13 @@ extension MainPanel {
                         // negotiated codec whenever the call has one — green only
                         // for wideband (slin16), muted for the narrowband baseline.
                         if let format = session.negotiatedFormat {
-                            let tint: Color = format.isWideband ? .green : .secondary
+                            let tint = format.isWideband ? AstarColor.good : AstarColor.secondary
                             Text(format.badge)
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(tint)
+                                .font(.astar(.caption2, .semibold))
+                                .foregroundStyle(
+                                    format.isWideband
+                                        ? AstarColor.goodText : AstarColor.secondary
+                                )
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
                                 .background(tint.opacity(0.15), in: Capsule())
@@ -292,11 +296,11 @@ extension MainPanel {
                         // read from the snapshot like the AllStar tag does.
                         if isInCall, session.activeCallNetwork == .m17 {
                             Text("C2 3200")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(Color.secondary)
+                                .font(.astar(.caption2, .semibold))
+                                .foregroundStyle(AstarColor.secondary)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
-                                .background(Color.secondary.opacity(0.15), in: Capsule())
+                                .background(AstarColor.badge, in: Capsule())
                                 .fixedSize()
                                 .help("Codec 2 voice at 3,200 bit/s (M17)")
                                 // astar-a9c3 F5: same "Codec" context as the
@@ -314,11 +318,11 @@ extension MainPanel {
                             let network = session.activeCallNetwork
                         {
                             Text(network.badge)
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(Color.secondary)
+                                .font(.astar(.caption2, .semibold))
+                                .foregroundStyle(AstarColor.secondary)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
-                                .background(Color.secondary.opacity(0.15), in: Capsule())
+                                .background(AstarColor.badge, in: Capsule())
                                 .fixedSize()
                                 .help("Connected via \(network.displayName)")
                                 // astar-a9c3 F5: name the badge so VO reads
@@ -353,8 +357,8 @@ extension MainPanel {
                         // can be arbitrarily long, which makes it the right
                         // thing to elide, unlike the fixed status title.
                         Text(connectedNodeLabel(for: dialedNode))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .font(.astar(.caption2))
+                            .foregroundStyle(AstarTone.secondary)
                             .lineLimit(1)
                             .truncationMode(.tail)
                         talkTimerDot
@@ -385,23 +389,18 @@ extension MainPanel {
             Spacer()
             // Enable TX on the trailing edge: on by default. Off = listen-only
             // (monitor) mode. Green when transmit is enabled, red when disabled.
-            Toggle(
+            AstarSwitch(
+                session.txDisabled ? "TX disabled" : "TX enabled",
                 isOn: Binding(
                     get: { !session.txDisabled },
                     set: { session.setTxDisabled(!$0) }
                 )
-            ) {
-                Text(session.txDisabled ? "TX disabled" : "TX enabled")
-                    .foregroundStyle(session.txDisabled ? Color.red : Color.green)
-            }
-            .toggleStyle(.switch)
-            // astar-a9c3 F24: .mini was a very small hit target for
-            // low-vision/motor users flipping listen-only mode — an
-            // operating-state change as important as PTT.
-            .controlSize(.small)
-            .font(.caption)
+            )
+            .foregroundStyle(session.txDisabled ? AstarColor.badText : AstarColor.goodText)
+            .font(.astar(.caption))
             .fixedSize()
-            .tint(.green)
+            // On the iPhone a finger's reach goes into the row's padding.
+            .padding(.vertical, AstarMetrics.touchTarget > 0 ? -8 : 0)
             .help(session.txDisabled ? "Transmit disabled — listen only" : "Transmit enabled")
         }
         .padding(.horizontal, 14)
@@ -424,7 +423,7 @@ extension MainPanel {
             Circle()
                 .fill(talkTimerColor(phase))
                 .frame(width: 8, height: 8)
-                .animation(.easeInOut(duration: 0.25), value: phase)
+                .astarAnimation(.easeInOut(duration: 0.25), value: phase)
                 .help(talkTimerHelp(phase))
                 .accessibilityLabel("Talk timer")
                 .accessibilityValue(talkTimerHelp(phase))
@@ -433,9 +432,9 @@ extension MainPanel {
 
     private func talkTimerColor(_ phase: TalkTimer.Phase) -> Color {
         switch phase {
-        case .green: return .green
-        case .amber: return .orange
-        case .red: return .red
+        case .green: return AstarColor.good
+        case .amber: return AstarColor.warn
+        case .red: return AstarColor.bad
         }
     }
 
@@ -494,7 +493,8 @@ extension MainPanel {
     /// Verbatim: the header holds a talker the far end chose.
     private func talkerHeader(_ header: String, note: String?) -> Text {
         guard let note else { return Text(verbatim: header) }
-        return Text(verbatim: header + " · ") + Text(Image(systemName: "lock.fill"))
+        return Text(verbatim: header + " · ")
+            + Text(Image(systemName: AstarIcon.lockedFill.sfSymbol))
             + Text(verbatim: " " + note)
     }
 
@@ -516,8 +516,8 @@ extension MainPanel {
                     headerAge.map { "Last heard \(talker) · \($0)" } ?? "Last heard \(talker)",
                     note: session.lastHeardNote
                 )
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarTone.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .accessibilityLabel("Last heard")
@@ -535,9 +535,9 @@ extension MainPanel {
                 if session.activeCallNetwork == .dstar,
                     let message = session.dstarSlowText, !message.isEmpty
                 {
-                    Label(message, systemImage: "text.bubble")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                    Label(message, icon: .slowData)
+                        .font(.astar(.caption2))
+                        .foregroundStyle(AstarTone.tertiary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .help(message)
@@ -550,8 +550,8 @@ extension MainPanel {
                 ForEach(Array(rest.enumerated()), id: \.offset) { index, row in
                     let age = HeardAge.label(ms: row.ageMs)
                     Text("\(row.callsign) · \(age)")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .font(.astar(.caption2))
+                        .foregroundStyle(AstarTone.tertiary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .padding(.top, index == 0 ? 2 : 0)
@@ -584,12 +584,12 @@ extension MainPanel {
             // Every control in this row wears `callControlChrome`, which
             // fixes one height for all of them (this button's natural one).
             Button(role: .destructive, action: disconnect) {
-                Image(systemName: "phone.down.fill")
+                AstarIconView(.hangUp)
+                    .foregroundStyle(AstarColor.bad)
                     .padding(.horizontal, 14)
-                    .callControlChrome(fill: Color.secondary.opacity(0.18))
+                    .callControlChrome(fill: AstarColor.control)
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.red)
+            .callControlButton()
             .help("Disconnect")
             // astar-a9c3 F4: icon-only (phone.down.fill) — the single most
             // important in-call control after PTT.
@@ -616,9 +616,10 @@ extension MainPanel {
         return Text(PTTButtonPresentation.title(onAir: session.ptt, localPress: keyed))
             .frame(maxWidth: .infinity)
             .callControlChrome(
-                fill: onAir ? Color.red : Color.secondary.opacity(keyed ? 0.3 : 0.18)
+                fill: onAir
+                    ? AstarColor.transmit : (keyed ? AstarColor.controlPressed : AstarColor.control)
             )
-            .foregroundStyle(onAir ? .white : .primary)
+            .foregroundStyle(onAir ? AstarColor.onFill : AstarColor.primary)
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { _ in setKeyed(true) }
@@ -626,7 +627,7 @@ extension MainPanel {
             )
             .disabled(session.status != .answered)
             .opacity(session.status == .answered ? 1 : 0.4)
-            .animation(.easeOut(duration: 0.08), value: session.ptt)
+            .astarAnimation(.easeOut(duration: 0.08), value: session.ptt)
             // astar-a9c3 F1: a DragGesture's onChanged/onEnded is unreachable
             // through the accessibility system, and press-and-hold isn't
             // performable through VoiceOver anyway — so this is exposed as one
@@ -676,9 +677,9 @@ extension MainPanel {
     private var voxIndicator: some View {
         Text(session.ptt ? "ON AIR (VOX)" : "VOX listening…")
             .frame(maxWidth: .infinity)
-            .callControlChrome(fill: session.ptt ? Color.red : Color.secondary.opacity(0.18))
-            .foregroundStyle(session.ptt ? .white : .primary)
-            .animation(.easeOut(duration: 0.08), value: session.ptt)
+            .callControlChrome(fill: session.ptt ? AstarColor.transmit : AstarColor.control)
+            .foregroundStyle(session.ptt ? AstarColor.onFill : AstarColor.primary)
+            .astarAnimation(.easeOut(duration: 0.08), value: session.ptt)
             // astar-a9c3 F1: a labeled read-only status element — no action,
             // VOX keys itself from voice.
             .accessibilityElement()
@@ -701,11 +702,11 @@ extension MainPanel {
         let name = (session.activeCallNetwork ?? .allstar).displayName
         return Label(
             "Receive only — astar can't transmit \(name) yet",
-            systemImage: "antenna.radiowaves.left.and.right"
+            icon: .antenna
         )
         .frame(maxWidth: .infinity)
-        .callControlChrome(fill: Color.secondary.opacity(0.18))
-        .foregroundStyle(.secondary)
+        .callControlChrome(fill: AstarColor.control)
+        .foregroundStyle(AstarTone.secondary)
         .accessibilityElement()
         .accessibilityLabel("Receive only, astar cannot transmit \(name) yet")
     }
@@ -713,23 +714,23 @@ extension MainPanel {
     /// Replaces the PTT/VOX control while listen-only (Disable TX) is on: makes it
     /// obvious the radio can't transmit.
     private var listenOnlyIndicator: some View {
-        Label("TX disabled — listening only", systemImage: "mic.slash")
+        Label("TX disabled — listening only", icon: .microphoneOff)
             .frame(maxWidth: .infinity)
-            .callControlChrome(fill: Color.secondary.opacity(0.18))
-            .foregroundStyle(.secondary)
+            .callControlChrome(fill: AstarColor.control)
+            .foregroundStyle(AstarTone.secondary)
             // astar-a9c3 F1: labeled read-only status element, no action.
             .accessibilityElement()
             .accessibilityLabel("TX disabled, listening only")
     }
 
     /// The in-call "Levels & Spectrum" disclosure (astar-8b5b): the TX/RX level
-    /// history graph plus the call spectrum, in 2D or 3D, behind a native
-    /// `DisclosureGroup`. Collapsed by default (`ui.spectrumExpanded`).
+    /// history graph plus the call spectrum, in 2D or 3D, behind an
+    /// `AstarDisclosure`. Collapsed by default (`ui.spectrumExpanded`).
     /// Only shown while connected (it lives inside the `isInCall` card). The FFT
     /// poll is gated on "expanded AND connected" — it starts on expand and stops
     /// on collapse / disconnect / disappear, so it's zero-cost when collapsed.
     private var levelsAndSpectrum: some View {
-        DisclosureGroup(isExpanded: $spectrumExpanded) {
+        AstarDisclosure(isExpanded: $spectrumExpanded) {
             VStack(alignment: .leading, spacing: 8) {
                 LevelGraphView(session: session)
                     .frame(height: 60)
@@ -737,17 +738,19 @@ extension MainPanel {
                     .frame(minHeight: spectrum3D ? 200 : 120)
                     .overlay(alignment: .topTrailing) {
                         SpectrumViewSwitch(is3D: $spectrum3D, seconds: spectrumPace.seconds)
+                            .padding(SpectrumViewSwitch.cornerInsets)
                             .darkWhen3D(spectrum3D)
                     }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 6)
+            .padding(.top, AstarMetrics.touchTarget > 0 ? 0 : 6)
+            .padding(.bottom, AstarMetrics.disclosureTail)
         } label: {
-            Label("Levels & Spectrum", systemImage: "waveform")
-                .font(.callout.weight(.medium))
+            Label("Levels & Spectrum", icon: .waveform)
+                .font(.astar(.callout, .medium))
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.vertical, AstarMetrics.disclosureEdge)
         .onAppear { callSpectrum.attach(session: session) }
         .onChange(of: spectrumExpanded) { _ in updateSpectrumPolling() }
         .onChange(of: isInCall) { _ in updateSpectrumPolling() }
@@ -768,8 +771,8 @@ extension MainPanel {
                 tx: callSpectrum.tx, rx: callSpectrum.rx, topHz: callSpectrum.topHz
             )
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(.quaternary.opacity(0.5)))
+                RoundedRectangle(cornerRadius: AstarRadius.well, style: .continuous)
+                    .fill(AstarColor.wellFaint))
         }
     }
 
@@ -804,12 +807,12 @@ extension MainPanel {
     }
 
     private var statusColor: Color {
-        if !isInCall, session.p25LostTarget != nil { return .orange }
+        if !isInCall, session.p25LostTarget != nil { return AstarColor.warn }
         switch session.status {
-        case .idle: return .secondary.opacity(0.5)
-        case .dialing: return .orange
-        case .answered: return .green
-        case .hangup: return .secondary.opacity(0.5)
+        case .idle: return AstarColor.idle
+        case .dialing: return AstarColor.warn
+        case .answered: return AstarColor.good
+        case .hangup: return AstarColor.idle
         }
     }
 }

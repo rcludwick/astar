@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
 
 final class RadioIDSettingsTests: XCTestCase {
     private func freshDefaults() -> UserDefaults {
-        UserDefaults(suiteName: "radioid-\(UUID().uuidString)")!
+        ScratchSuite("radioid-settings").defaults
     }
 
     func testAbsentKeysLoadOffAndWeekly() {

@@ -19,32 +19,36 @@ struct RadioIDSettingsView: View {
     var body: some View {
         SettingsSection(.radioid) {
             VStack(alignment: .leading, spacing: 6) {
-                Toggle("Sync RadioID database", isOn: enabled)
+                AstarSwitch("Sync RadioID database", isOn: enabled)
                 notice
                 if radioID.settings.syncEnabled {
-                    Picker("Check for updates", selection: interval) {
-                        ForEach(RadioIDInterval.allCases, id: \.self) { Text($0.title).tag($0) }
+                    LabelledRow {
+                        Text("Check for updates")
+                    } control: {
+                        AstarPickerRow(
+                            "Check for updates", selection: interval,
+                            options: RadioIDInterval.allCases.map {
+                                AstarOption(value: $0, title: $0.title)
+                            })
                     }
-                    .pickerStyle(.menu)
                 }
                 if radioID.settings.syncEnabled || hasData {
                     status
                 }
                 if let outcome = radioID.lastOutcome {
                     Text(outcome)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption2))
+                        .foregroundStyle(AstarTone.secondary)
                 }
                 if let error = radioID.lastSyncError {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    SettingsNote(error, icon: .warning)
+                        .font(.astar(.caption2))
+                        .foregroundStyle(AstarTone.secondary)
                         .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if hasData { removeButton }
             }
-            .font(.callout)
+            .font(.astar(.callout))
             .listRowSeparator(.hidden)
         }
     }
@@ -65,8 +69,8 @@ struct RadioIDSettingsView: View {
         Text(
             "RadioID.net's user lists are for non-commercial use only. When this is on, astar downloads them from RadioID.net straight to this Mac. It never bundles or shares them. [radioid.net](https://radioid.net)"
         )
-        .font(.caption)
-        .foregroundStyle(.secondary)
+        .font(.astar(.caption))
+        .foregroundStyle(AstarTone.secondary)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -79,12 +83,12 @@ struct RadioIDSettingsView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(RadioIDStatus.syncedLine(radioID.stats, now: now))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.astar(.caption))
+                        .foregroundStyle(AstarTone.secondary)
                     if let wait {
                         Text(wait)
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                            .font(.astar(.caption2))
+                            .foregroundStyle(AstarTone.tertiary)
                     }
                 }
                 Spacer(minLength: 8)
@@ -103,7 +107,7 @@ struct RadioIDSettingsView: View {
                 Text("Sync Now")
             }
         }
-        .controlSize(.small)
+        .astarButton(size: .small)
         .disabled(
             !radioID.settings.syncEnabled || radioID.isSyncing || radioID.isRemoving
                 || radioID.nextManualSync != nil
@@ -116,7 +120,7 @@ struct RadioIDSettingsView: View {
         Button("Remove Downloaded Data", role: .destructive) {
             confirmRemove = true
         }
-        .controlSize(.small)
+        .astarButton(.destructive, size: .small)
         .disabled(radioID.isSyncing || radioID.isRemoving)
         .confirmationDialog(
             radioID.settings.syncEnabled

@@ -41,10 +41,10 @@ struct WizardDongleStep: View {
                 )
                 .fixedSize(horizontal: false, vertical: true)
             } icon: {
-                Image(systemName: "lock.shield")
+                AstarIconView(.lockShield)
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.astar(.caption))
+            .foregroundStyle(AstarTone.secondary)
         }
     }
 
@@ -62,24 +62,24 @@ struct WizardDongleStep: View {
 
     private var emptyState: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "memorychip")
-                .font(.title2)
-                .foregroundStyle(.secondary)
+            AstarIconView(.memoryChip)
+                .font(.astar(.title2))
+                .foregroundStyle(AstarTone.secondary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text("No dongle found yet")
-                    .font(.callout.weight(.medium))
+                    .font(.astar(.callout, .medium))
                 Text("You can skip this and set one up later in Settings.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            Color.secondary.opacity(0.06),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            AstarColor.card,
+            in: RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }

@@ -4,6 +4,7 @@
 
 #if os(macOS)
     import AstarCore
+    import AstarTestSupport
     import SwiftUI
     import XCTest
 
@@ -17,12 +18,9 @@
         private var defaults: UserDefaults!
 
         override func setUp() async throws {
-            suite = "astar.spectrum3d.\(UUID().uuidString)"
-            defaults = UserDefaults(suiteName: suite)
-        }
-
-        override func tearDown() async throws {
-            defaults.removePersistentDomain(forName: suite)
+            let scratch = ScratchSuite("spectrum3d")
+            suite = scratch.name
+            defaults = scratch.defaults
         }
 
         /// The settings bound the way the views bind them, to this test's
@@ -73,6 +71,63 @@
         func testTheFloorIsWrittenWithAMinusSignAndSpokenInWords() {
             XCTAssertEqual(Spectrum3DFloorPref.shown(-50), "\u{2212}50 dB")
             XCTAssertEqual(Spectrum3DFloorPref.spoken(-50), "-50 decibels")
+        }
+
+        // MARK: - Angle
+
+        /// The two keys bound as `RidgeAngle` binds them.
+        private var elevation: AppStorage<Double?> {
+            AppStorage(SpectrumCameraPref.elevationKey, store: defaults)
+        }
+        private var turn: AppStorage<Double?> {
+            AppStorage(SpectrumCameraPref.turnKey, store: defaults)
+        }
+        private var camera: RidgeCamera { camera(in: defaults) }
+        private func camera(in defaults: UserDefaults) -> RidgeCamera {
+            func number(_ key: String) -> Double? {
+                SpectrumCameraPref.number(
+                    AppStorage<Double?>(key, store: defaults).wrappedValue,
+                    storedAs: AppStorage<String?>(key, store: defaults).wrappedValue)
+            }
+            return SpectrumCameraPref.camera(
+                elevation: number(SpectrumCameraPref.elevationKey),
+                turn: number(SpectrumCameraPref.turnKey))
+        }
+
+        func testAGraphThatWasNeverTurnedIsAtTheStandardAngle() {
+            XCTAssertEqual(SpectrumCameraPref.elevationKey, "ui.spectrum3DElevation")
+            XCTAssertEqual(SpectrumCameraPref.turnKey, "ui.spectrum3DTurn")
+            XCTAssertEqual(camera, .standard)
+            // One without the other, as a file can have it.
+            defaults.set(60.0, forKey: "ui.spectrum3DElevation")
+            XCTAssertEqual(camera, RidgeCamera(elevation: 60, turn: 0))
+        }
+
+        func testAStoredAngleIsKeptInItsRange() {
+            for (stored, read) in [
+                (500, 90), (-5, 0), (90, 90), (0, 0), (33.5, 33.5),
+                (.nan, 20), (.infinity, 20), (-.infinity, 20),
+            ] as [(Double, Double)] {
+                defaults.set(stored, forKey: "ui.spectrum3DElevation")
+                XCTAssertEqual(camera, RidgeCamera(elevation: read, turn: 0), "\(stored)")
+            }
+            defaults.removeObject(forKey: "ui.spectrum3DElevation")
+            for (stored, read) in [
+                (-300, -45), (300, 45), (-45, -45), (12.5, 12.5),
+                (.nan, 0), (.infinity, 0), (-.infinity, 0),
+            ] as [(Double, Double)] {
+                defaults.set(stored, forKey: "ui.spectrum3DTurn")
+                XCTAssertEqual(camera, RidgeCamera(elevation: 20, turn: read), "\(stored)")
+            }
+        }
+
+        func testAStoredTextIsNoAngle() {
+            // The last ones are numbers to Swift, and 0 to the preferences.
+            for text in ["steep", "nan", "inf", "-inf", "infinity", "1e999"] {
+                defaults.set(text, forKey: "ui.spectrum3DElevation")
+                defaults.set(text, forKey: "ui.spectrum3DTurn")
+                XCTAssertEqual(camera, .standard, text)
+            }
         }
 
         // MARK: - Colours
@@ -196,13 +251,53 @@
             colors.wrappedValue = .rainbow
             updates.wrappedValue = 60
             seconds.wrappedValue = 6
+            elevation.wrappedValue = 60
+            turn.wrappedValue = -12.5
             let exported = ConfigArchive.interfaceSlice(
                 from: defaults.persistentDomain(forName: suite) ?? [:])
             XCTAssertEqual(exported["ui.spectrum3DFloorDb"], .double(-65))
             XCTAssertEqual(exported["ui.spectrum3DColors"], .string("rainbow"))
             XCTAssertEqual(exported["ui.spectrumUpdatesPerSec"], .int(60))
             XCTAssertEqual(exported["ui.spectrum3DSeconds"], .int(6))
+            XCTAssertEqual(exported["ui.spectrum3DElevation"], .double(60))
+            XCTAssertEqual(exported["ui.spectrum3DTurn"], .double(-12.5))
             XCTAssertTrue(exported.keys.allSatisfy(ConfigArchive.isImportable(key:)))
+            XCTAssertEqual(ConfigVersion.current, 1)
+        }
+
+        /// Out to a `.astarconfig` file and into another Mac's preferences.
+        /// JSON has one kind of number, so 60.0 comes back as a whole one.
+        func testTheAngleGoesThroughAConfigFile() throws {
+            let target = ScratchSuite("spectrum3d.import").defaults
+            func session(_ defaults: UserDefaults) -> CallSession {
+                CallSession(
+                    station: NullStation(),
+                    directoryStore: UserDefaultsNodeDirectoryStore(defaults),
+                    userDefaults: defaults)
+            }
+            for (stored, read) in [
+                ((60, -12.5), (60, -12.5)), ((33.5, 30), (33.5, 30)), ((0, 0), (0, 0)),
+                ((500, -300), (90, -45)), ((-5.5, 45.5), (0, 45)),
+            ] as [((Double, Double), (Double, Double))] {
+                defaults.set(stored.0, forKey: "ui.spectrum3DElevation")
+                defaults.set(stored.1, forKey: "ui.spectrum3DTurn")
+                let archive = ConfigTransfer.archive(
+                    sections: [.interface], session: session(defaults),
+                    setupStore: UserDefaultsSetupStore(defaults),
+                    profileStore: UserDefaultsMicProfileStore(defaults), defaults: defaults)
+                XCTAssertEqual(
+                    archive.interface?["ui.spectrum3DElevation"], .double(stored.0))
+                XCTAssertEqual(archive.interface?["ui.spectrum3DTurn"], .double(stored.1))
+                ConfigTransfer.apply(
+                    try ConfigArchive.decode(try ConfigArchive.encode(archive)),
+                    session: session(target), setupStore: UserDefaultsSetupStore(target),
+                    profileStore: UserDefaultsMicProfileStore(target), defaults: target)
+                XCTAssertEqual(
+                    target.object(forKey: "ui.spectrum3DElevation") as? Double, stored.0)
+                XCTAssertEqual(target.object(forKey: "ui.spectrum3DTurn") as? Double, stored.1)
+                XCTAssertEqual(
+                    camera(in: target), RidgeCamera(elevation: read.0, turn: read.1), "\(stored)")
+            }
         }
     }
 #endif

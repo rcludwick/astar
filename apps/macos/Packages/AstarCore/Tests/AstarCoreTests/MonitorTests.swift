@@ -3,6 +3,7 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -32,7 +33,7 @@ final class MonitorTests: XCTestCase {
     }
 
     func testAudioSettingsStoreRoundTripsAndDefaults() {
-        let defaults = UserDefaults(suiteName: "monitor-\(UUID().uuidString)")!
+        let defaults = ScratchSuite("monitor").defaults
         let store = UserDefaultsAudioSettingsStore(defaults)
         XCTAssertNil(store.load().monitor)
         XCTAssertEqual(store.load().monitorGain, 1.0)
@@ -90,7 +91,7 @@ final class MonitorTests: XCTestCase {
     }
 
     func testReapplyMonitorResendsSavedDeviceUnlessPlaying() {
-        let defaults = UserDefaults(suiteName: "monitor-\(UUID().uuidString)")!
+        let defaults = ScratchSuite("monitor").defaults
         let store = UserDefaultsAudioSettingsStore(defaults)
         var s = store.load()
         s.monitor = "Speakers"
@@ -120,7 +121,7 @@ final class MonitorTests: XCTestCase {
     }
 
     func testSelectDevicesClearsMonitorWhenOutputBecomesIt() throws {
-        let defaults = UserDefaults(suiteName: "monitor-\(UUID().uuidString)")!
+        let defaults = ScratchSuite("monitor").defaults
         let store = UserDefaultsAudioSettingsStore(defaults)
         var s = store.load()
         s.monitor = "Speakers"
@@ -139,13 +140,13 @@ final class MonitorTests: XCTestCase {
     }
 
     func testMonitorGainLoadIsClamped() {
-        let defaults = UserDefaults(suiteName: "monitor-\(UUID().uuidString)")!
+        let defaults = ScratchSuite("monitor").defaults
         defaults.set(9.0, forKey: "audio.monitorGain")
         XCTAssertEqual(UserDefaultsAudioSettingsStore(defaults).load().monitorGain, 4)
     }
 
     func testReapplyMonitorTurnsOffWhenNoneSaved() {
-        let defaults = UserDefaults(suiteName: "monitor-\(UUID().uuidString)")!
+        let defaults = ScratchSuite("monitor").defaults
         let fake = FakeStation()
         let session = CallSession(
             station: fake, audioStore: UserDefaultsAudioSettingsStore(defaults),

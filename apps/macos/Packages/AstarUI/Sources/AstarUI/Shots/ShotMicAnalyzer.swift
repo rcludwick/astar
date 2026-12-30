@@ -77,6 +77,12 @@ extension ShotCatalog {
         return [largeText.only([.phone]), comb, narrowComb.only([.mac])]
             + both("mic-analyzer", size: analyzerSize) { $0.navigation.pane = .micAnalyzer }
             + both("mic-analyzer-narrow", size: narrow, analyzedMic).map { $0.only([.mac]) }
+            // Two microphones with the chosen one's name. A phone lists none.
+            + both("mic-analyzer-clash", size: analyzerSize) { env in
+                env.deviceSource.plugIn(input: clashingInput)
+                env.micCharacterization.selectedInput = clashingInput
+                env.navigation.pane = .micAnalyzer
+            }.map { $0.only([.mac]) }
             + both("mic-analyzer-3d", size: analyzerSize, analyzedMic3D)
             + both("mic-analyzer-3d-narrow", size: narrow, analyzedMic3D).map { $0.only([.mac]) }
             + both("mic-analyzer-3d-rainbow", size: analyzerSize, analyzedMic3DRainbow)

@@ -24,7 +24,7 @@
         private var bluetooth: BluetoothPTTController { objects.bluetooth }
         private var setups: SetupController { objects.setups }
         /// Which pane the window shows. Shared with the main menu so ⌘, and the
-        /// popover's own footer button drive the same settings pane (astar-1f7d).
+        /// popover's own gear buttons drive the same settings pane (astar-1f7d).
         private var navigation: AppNavigation { objects.navigation }
         private var vocoders: VocoderSettings { objects.vocoders }
         private var dialer: Dialer { objects.dialer }
@@ -224,7 +224,7 @@
 
         /// Show the window already switched to Settings — what the main menu's
         /// `Settings…` item (⌘,) does (astar-1f7d). Deliberately routes to the same
-        /// pane as the popover's footer button rather than opening a second window:
+        /// pane as the popover's gear buttons rather than opening a second window:
         /// astar has one settings surface.
         func showSettings() {
             navigation.showsSettings = true
@@ -372,7 +372,8 @@
         /// used only if the brand asset fails to load: template (system-tinted)
         /// when `color` is nil, else rendered in that color.
         private func asterisk(_ color: NSColor?) -> NSImage? {
-            let base = NSImage(systemSymbolName: "asterisk", accessibilityDescription: "astar")
+            let base = NSImage(
+                systemSymbolName: AstarIcon.asterisk.sfSymbol, accessibilityDescription: "astar")
             let size = NSImage.SymbolConfiguration(pointSize: Self.markPointSize, weight: .bold)
             guard let color else {
                 let img = base?.withSymbolConfiguration(size)

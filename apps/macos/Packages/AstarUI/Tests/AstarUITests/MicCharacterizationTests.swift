@@ -5,6 +5,7 @@
 #if os(macOS)
     import AstarCore
     import AstarStation
+    import AstarTestSupport
     import XCTest
 
     @testable import AstarUI
@@ -17,18 +18,16 @@
         private let station = ShotStation()
         private let mic = MicCharacterization()
         private var session: CallSession!
-        private var suite = ""
 
         private let notDelivering = [Float](repeating: -120, count: 256)
         private func flat(_ level: Float) -> [Float] { [Float](repeating: level, count: 256) }
 
         override func setUp() async throws {
-            suite = "astar.mic.\(UUID().uuidString)"
             session = CallSession(
                 station: station, hasCredentials: false,
                 dmrPasswords: InMemoryDmrPasswordStore(),
                 echolinkPasswords: InMemoryEchoLinkCredentialStore(),
-                userDefaults: UserDefaults(suiteName: suite)!)
+                userDefaults: ScratchSuite("mic-characterization").defaults)
             mic.attach(session: session)
             mic.clock = { [weak self] in self?.time ?? 0 }
         }
@@ -36,7 +35,6 @@
         override func tearDown() async throws {
             mic.stop()
             session = nil
-            UserDefaults.standard.removePersistentDomain(forName: suite)
         }
 
         private var time = 1000.0

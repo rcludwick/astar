@@ -3,6 +3,7 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
+import AstarTestSupport
 import Foundation
 import XCTest
 
@@ -31,14 +32,9 @@ func bluetoothKeyLog(_ station: FakeStation) -> [String] {
     station.pttLog.filter { !$0.hasPrefix("setTxTimeout") && $0 != BLETestFixtures.renew }
 }
 
-/// A fresh defaults suite that `test` removes in its teardown, so no Bluetooth
-/// test leaves a domain behind or reads one an earlier run wrote.
-func bluetoothScratchDefaults(cleanup test: XCTestCase) -> UserDefaults {
-    let suite = "astar.tests.bleptt.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    defaults.removePersistentDomain(forName: suite)
-    test.addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
-    return defaults
+/// A fresh defaults suite, so no Bluetooth test reads one another test wrote.
+func bluetoothScratchDefaults() -> UserDefaults {
+    ScratchSuite("bleptt").defaults
 }
 
 /// A session whose every store points at `defaults`, so nothing a test does

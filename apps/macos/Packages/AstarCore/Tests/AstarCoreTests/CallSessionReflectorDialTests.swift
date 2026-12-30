@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -15,10 +16,7 @@ import XCTest
 final class CallSessionReflectorDialTests: XCTestCase {
 
     private func scratchDefaults() -> UserDefaults {
-        let suite = "astar.tests.refldial.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        ScratchSuite("refldial").defaults
     }
 
     private var m17Index: ReflectorIndex {

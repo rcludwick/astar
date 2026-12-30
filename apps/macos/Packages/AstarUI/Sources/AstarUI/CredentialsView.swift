@@ -66,30 +66,30 @@ struct CredentialsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("AllStarLink account").font(.subheadline.weight(.semibold))
+        VStack(alignment: .leading, spacing: SettingsMetrics.rowGap) {
+            Text("AllStarLink account").font(.astar(.subheadline, .semibold))
 
             // What it costs you to leave this blank (astar-4e8a). The red field
             // below says the password is missing; this says what that means.
             if CredentialsValidation.showsAllStarUnavailable(hasCredentials: saved) {
                 HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                    AstarIconView(.warningFill)
+                        .foregroundStyle(AstarColor.warn)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(CredentialsValidation.allStarUnavailable)
-                            .font(.caption.weight(.medium))
+                            .font(.astar(.caption, .medium))
                         Text(CredentialsValidation.allStarUnavailableDetail)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .font(.astar(.caption2))
+                            .foregroundStyle(AstarTone.secondary)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
                 .padding(8)
                 .background(
-                    Color.orange.opacity(0.12),
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    AstarColor.warn.opacity(0.12),
+                    in: RoundedRectangle(cornerRadius: AstarRadius.well, style: .continuous)
                 )
                 // One announcement, not three fragments.
                 .accessibilityElement(children: .combine)
@@ -99,26 +99,25 @@ struct CredentialsView: View {
                     ? "Saved. Toggle “Use my account” when you dial for an authenticated WebTransceiver connection."
                     : "Sign in with your allstarlink.org account to dial via the WebTransceiver. Changes save automatically."
             )
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+            .font(.astar(.caption2))
+            .foregroundStyle(AstarTone.secondary)
 
             // Which callsign this signs in as, since the field is no longer
             // here to answer that (astar-d3e6). Silent coupling is the failure
             // mode to avoid: an account quietly logging in under a callsign the
             // operator can't see is worse than one more line of caption.
             if loginCallsign.isEmpty {
-                Label(
+                SettingsNote(
                     "Set your callsign in Operator above — it is your "
                         + "allstarlink.org login.",
-                    systemImage: "arrow.up"
+                    icon: .arrowUp
                 )
-                .font(.caption2)
-                .foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
+                .font(.astar(.caption2))
+                .foregroundStyle(AstarColor.warnText)
             } else {
                 Text("Signs in as \(loginCallsign), the callsign in Operator above.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -126,33 +125,29 @@ struct CredentialsView: View {
                 // The placeholder is the one hint a label cannot carry: an
                 // empty box here means "unchanged", not "blank", because astar
                 // never pre-fills a saved password.
-                SecureField(saved ? "Re-enter to change" : "", text: $accountPassword)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Your allstarlink.org account password")
-                    // Red outline when the password is missing or the portal
-                    // rejected it (astar-4e8a). An overlay rather than a
-                    // background so the native field keeps its focus ring.
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .stroke(Color.red, lineWidth: passwordStatus.isInvalid ? 1.5 : 0)
-                    )
-                    .animation(.easeInOut(duration: 0.15), value: passwordStatus)
-                    .accessibilityValue(passwordStatus.message ?? "")
+                AstarTextField(
+                    saved ? "Re-enter to change" : "", text: $accountPassword, isSecure: true,
+                    // The password is missing or the portal rejected it
+                    // (astar-4e8a).
+                    outline: passwordStatus.isInvalid ? AstarColor.bad : nil
+                )
+                .accessibilityLabel("Your allstarlink.org account password")
+                .astarAnimation(.easeInOut(duration: 0.15), value: passwordStatus)
+                .accessibilityValue(passwordStatus.message ?? "")
             }
             // The reason replaces the standing hint while something is wrong —
             // two captions stacked under one field is noise, and the red one is
             // the one that matters.
             if let problem = passwordStatus.message {
-                Label(problem, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
+                SettingsNote(problem, icon: .warningFill)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarColor.badText)
                     .transition(.opacity)
                     .settingsCaptionIndent()
             } else {
                 Text("Your allstarlink.org account password — not the node’s IAX secret.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.tertiary)
                     .settingsCaptionIndent()
             }
 
@@ -175,10 +170,10 @@ struct CredentialsView: View {
             HStack(spacing: 10) {
                 if saved {
                     Button("Clear", role: .destructive) { confirmingClear = true }
-                        .buttonStyle(.bordered)
+                        .astarButton(.destructive)
                 }
                 if let message {
-                    Text(message).font(.caption2).foregroundStyle(.secondary)
+                    Text(message).font(.astar(.caption2)).foregroundStyle(AstarTone.secondary)
                 }
                 Spacer()
             }
@@ -214,33 +209,41 @@ struct CredentialsView: View {
     /// Advanced: how astar signs in to AllStarLink. Folded, because the
     /// default (WebTransceiver, then AppAuth) is right for nearly everyone
     /// until AllStarLink retires WebTransceiver sign-in.
+    ///
+    /// astar's own disclosure and not a `DisclosureGroup`: inside the Settings
+    /// list the Mac turns one of those into a heading that opens nothing
+    /// (astar-signinadv).
     private var advancedSection: some View {
-        DisclosureGroup(
-            "Advanced",
+        AstarDisclosure(
             isExpanded: Binding(
                 get: { showAdvanced || advancedHeldOpen },
                 set: { showAdvanced = $0 })
         ) {
-            VStack(alignment: .leading, spacing: 6) {
-                Picker(
-                    "Sign-in method",
-                    selection: Binding(
-                        get: { session.signInMethod },
-                        set: { session.setSignInMethod($0) })
-                ) {
-                    ForEach(PortalAuth.allCases, id: \.self) { method in
-                        Text(AllStarSignIn.label(method)).tag(method)
-                    }
+            VStack(alignment: .leading, spacing: SettingsMetrics.captionGap) {
+                SettingsField("Sign-in method") {
+                    AstarPickerRow(
+                        "Sign-in method",
+                        selection: Binding(
+                            get: { session.signInMethod },
+                            set: { session.setSignInMethod($0) }),
+                        options: PortalAuth.allCases.map {
+                            AstarOption(value: $0, title: AllStarSignIn.label($0))
+                        },
+                        fillsWidth: true
+                    )
+                    .help("Which AllStarLink sign-in astar uses for each call")
                 }
-                .help("Which AllStarLink sign-in astar uses for each call")
                 Text(AllStarSignIn.retirementNote)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.astar(.caption2))
+                    .foregroundStyle(AstarTone.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .settingsCaptionIndent()
             }
-            .padding(.top, 6)
+            .padding(.top, 2)
+        } label: {
+            Text("Advanced")
         }
-        .font(.callout)
+        .font(.astar(.callout))
     }
 
     /// How to draw the password field (astar-4e8a). `saved` is what keeps a

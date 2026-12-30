@@ -59,9 +59,9 @@ Audio, serial and sign-in settings include the app-wide transmit timeout and the
 
 !!! warning "Callsign is what makes a file personal"
 
-    Callsign is a separate checkbox so you can omit it when sharing a rig config with someone else. Also consider whether to include the node directory, which records the nodes you have dialed.
+    Callsign has a switch of its own, so you can leave it off when sharing a rig config with someone else. Also consider whether to include the node directory, which records the nodes you have dialed.
 
-Credentials are **never** exported regardless of what you check. EchoLink settings (password, callsign, location, and **Log in automatically**) are also excluded so a shared file cannot log another user in as you.
+Credentials are **never** exported whatever you turn on. EchoLink settings (password, callsign, location, and **Log in automatically**) are also excluded so a shared file cannot log another user in as you.
 
 ## Import
 
@@ -76,11 +76,11 @@ Partial imports let you bring in someone else's node list without changing your 
 | Audio configs, mic profiles | By id — a config edited elsewhere updates in place and keeps its position |
 | Node directory | By **network and target** — the same node is never stored twice, your label and ★ are kept |
 
-After importing, astar summarizes what changed (for example, *"2 configs added, 15 nodes added, 31 settings applied, callsign set."*). Unchecked sections are omitted from the summary.
+After importing, astar summarizes what changed (for example, *"2 configs added, 15 nodes added, 31 settings applied, callsign set."*). Sections you left off are not in the summary.
 
 !!! note "Devices are matched by name"
 
-    Configs record input and output devices by the name macOS reports. If you import onto a Mac that does not have that device, the config keeps the saved name and falls back to the system default until the device is connected. See [Hardware](hardware.md) for how duplicate device names are handled.
+    Configs record input and output devices by the name macOS reports. If you import onto a Mac that does not have that device, the config keeps the saved name, and astar won't switch to that config until the device is connected. If two connected devices have the same name, astar can't open the one you choose; [Making a mic profile](mic-analyzer.md#making-a-mic-profile) says what to do.
 
 ## Config version
 

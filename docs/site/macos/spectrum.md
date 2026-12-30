@@ -68,6 +68,9 @@ Click **3D** in the graph's top right corner. astar remembers the choice; click
   <figcaption>The 3D view of a sentence spoken by a computer's voice: receiving, then transmitting (red), then receiving again.</figcaption>
 </figure>
 
+This is the angle you see first, and the one described here. You can also
+[look from another angle](#looking-from-another-angle).
+
 Picture the 2D line standing at the front of a dark stage. It never leaves, and it
 follows the sound right now. Behind it stand the lines from just before, each a
 **ridge** that slides toward the back as it gets older. A ridge takes three seconds
@@ -95,7 +98,7 @@ front ridge; the ridges behind are narrower, so a tone that holds one pitch draw
 trail leaning toward the middle.
 
 **Height and color both show loudness.** The louder a pitch, the taller the ridge
-there. Color follows height, and changes as the sound gets louder:
+there, and the further its color has moved along this list:
 
 | | Quiet to loud |
 |---|---|
@@ -137,8 +140,78 @@ once.
 
 The ridges are solid, like hills. A loud one at the front covers quieter ones
 behind it. The hidden sound was still heard and measured; it is only out of
-sight. Wait for the tall ridge to move back, or switch to 2D to look at the
-current sound by itself.
+sight. Drag the graph downward to look over the tall ridge from higher up. The
+next section shows how. You can also wait for the ridge to move back, or switch to
+2D to look at the current sound by itself.
+
+## Looking from another angle
+
+Put the pointer on the 3D graph, hold the mouse button down and drag. The stage
+moves as if you had taken hold of its front edge:
+
+* **Drag left or right** to turn the stage that way. It turns up to 45 degrees to
+  either side.
+* **Drag down** to look from higher up, until you are straight above it. **Drag up**
+  to come down again, until you are level with the floor.
+
+The graph stops at those limits, and moves again as soon as you drag the other way.
+
+<figure markdown="span">
+  ![The 3D call spectrum from high above and turned to the right: separate hills of sound stand on a dark floor, colored all over. Green ones, received, are at the front and at the back, and red ones, sent, in between](../images/macos-spectrum-3d-turned.png){ width="422" }
+  <figcaption>Made-up sound with a few short syllables, from 60 degrees above the floor and turned 25 degrees to the right. The arrow beside RX goes back to the usual angle.</figcaption>
+</figure>
+
+From higher up you look down between the ridges, so a loud one hides less of what is
+behind it. The colors change on the way up, too. At first only the lines have color,
+and the surface between them is as dark as the floor. As you rise, the surface takes
+on the color of the sound, and the lines at the back stop getting fainter.
+
+From level with the floor you see the opposite: the ridges stand right behind one
+another, and only what rises above the ones in front is visible.
+
+Some of the marks for pitch disappear when the stage is turned far to one side. The
+front edge is shorter then, and there is no room for all of them.
+
+### Straight above
+
+<figure markdown="span">
+  ![The 3D call spectrum from straight above: a flat, dark rectangle with rows of colored patches. The rows at the bottom and at the top are green, and one between them is red](../images/macos-spectrum-3d-above.png){ width="422" }
+  <figcaption>The same sound from straight above. The newest is at the bottom.</figcaption>
+</figure>
+
+Keep dragging down and the hills end up flat, like a map. Radio operators call this
+kind of picture a **waterfall**. Left to right is still pitch. The bottom edge is the
+sound right now, and the top edge is the oldest.
+
+That is how it looks when the stage isn't turned. If you turned it to one side first, it
+stays turned as you rise, and the whole map lies at a slant. Drag left or right until it
+is straight. A double-click straightens it too, but it also takes you back down to the
+usual 20 degrees.
+
+You can't see height from here, so **color alone shows loudness**. The
+[colors](#choosing-the-3d-colors) mean the same as before. In green and red, a pale
+yellow patch is a loud one. In rainbow colors, a loud patch is red. Nothing hides
+anything else: a held note is a stripe from the front edge to the back, and a word is a
+patch with dark floor around it.
+
+### Going back to the usual angle
+
+As soon as you turn the graph, a small round arrow appears near its top left corner.
+Click the arrow, or double-click the graph, to go back to the usual angle. That is 20
+degrees above the floor, and not turned.
+
+astar remembers the angle when you let go of the mouse button, and still has it the
+next time you start the app. The call spectrum and the
+[mic analyzer](mic-analyzer.md) share it, so turning one turns the other.
+
+Dragging changes only the picture. You can hold Space to talk while you drag.
+
+Only your Mac's graphics chip can draw the graph turned. If the chip reports an error
+while it does, or can't do it at all, the graph goes back to the usual angle. It then
+can't be turned, and has no arrow, until you next start astar. The mic analyzer stops
+turning as well. astar keeps the angle you chose and tries it again at that next start.
+The same goes for a graph that
+[the processor draws](#changing-how-often-the-graph-moves).
 
 ## Changing how fast peaks fall
 
@@ -178,9 +251,13 @@ the last. Peaks fall at the same speed, too.
 The ridges of the 3D view are drawn by your Mac's graphics chip, the GPU, which
 leaves the processor less to do. There is nothing to set. When you first open the
 3D view, astar checks that the GPU can draw it. If it can't, or if it reports an
-error later, the processor draws the ridges instead until you next start astar. That
-is more work for it, so it draws only about 30 of them, spread evenly from front to
-back. You see the same sound, with wider gaps between the lines.
+error later at the usual angle, the processor draws the ridges instead until you next
+start astar. The same happens if the GPU ever keeps astar waiting for half a second,
+from whatever angle you are looking. Drawing is more work for the processor, so it draws
+only about 30 of the ridges, spread evenly from front to back, and only from the usual
+angle. You see the same sound, with wider gaps between the lines. If the GPU reports an
+error while the graph is turned, you lose less: it goes on drawing every ridge, but
+[only from the usual angle](#going-back-to-the-usual-angle).
 
 ## Choosing how far back 3D goes
 
@@ -234,8 +311,9 @@ place. The 2D view stays red and green.
 The [mic analyzer](mic-analyzer.md) has a 3D view as well. It follows these settings
 too, all but the noise floor.
 
-All of these settings are remembered. They are part of **Window and panel state** when
-you [export your settings](configs.md#export).
+All of these settings are remembered, and so is the angle you turned the 3D view to.
+They are part of **Window and panel state** when you
+[export your settings](configs.md#export).
 
 ## Reduce Motion and VoiceOver
 
@@ -244,6 +322,10 @@ Settings → Accessibility, they stand still and move back in steps instead: ten
 second, or five with the 6-second history. The new ridges of that time come in
 together at each step. The line at the front still follows the sound.
 
+Reduce Motion doesn't change dragging: the graph still turns with the pointer.
+
 VoiceOver reads the 2D / 3D switch as "Spectrum view", with the current choice.
-It skips the drawing itself. In Settings it reads the noise floor as, for example,
+It skips the drawing itself. When the graph is turned, VoiceOver also finds the arrow
+that takes it back, and reads it as "Reset the 3D angle". Turning the graph needs a
+mouse or trackpad for now. In Settings it reads the noise floor as, for example,
 "-50 decibels".

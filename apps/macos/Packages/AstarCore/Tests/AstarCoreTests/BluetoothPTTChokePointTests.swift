@@ -18,7 +18,7 @@ final class BluetoothPTTChokePointTests: XCTestCase {
         fake.snapshotToReturn = CallSnapshot(
             status: status, ptt: false, remotePTT: false,
             txDB: -60, rxDB: -60, inputDB: -60, rttMS: 20)
-        let session = hermeticSession(fake, defaults: bluetoothScratchDefaults(cleanup: self))
+        let session = hermeticSession(fake, defaults: bluetoothScratchDefaults())
         session.poll()
         return (session, fake)
     }
@@ -31,7 +31,7 @@ final class BluetoothPTTChokePointTests: XCTestCase {
             status: .idle, ptt: false, remotePTT: false, txDB: -60, rxDB: -60, rttMS: nil,
             nxdnAvailable: true)
         // Scratch defaults: the callsign and radio id below persist on set.
-        let session = hermeticSession(fake, defaults: bluetoothScratchDefaults(cleanup: self))
+        let session = hermeticSession(fake, defaults: bluetoothScratchDefaults())
         session.operatorCallsign = "AJ7HR"
         session.nxdnRadioID = "1234"
         session.reflectorIndex = ReflectorIndex(entries: [

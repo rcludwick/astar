@@ -53,17 +53,21 @@ enum RidgeGeometry {
         )
     }
 
-    /// The corners of the floor the ridges stand on: the front row's left end,
-    /// the back row's left and right ends, and the front row's right end.
-    static let floor: [CGPoint] = {
-        let (front, back) = (frame(depth: 0), frame(depth: 1))
-        return [
-            CGPoint(x: front.left, y: front.baseline),
-            CGPoint(x: back.left, y: back.baseline),
-            CGPoint(x: back.left + back.width, y: back.baseline),
-            CGPoint(x: front.left + front.width, y: front.baseline),
-        ]
-    }()
+    /// Room above the ridges' box, in points. The loudest back ridge already
+    /// stops short of the box's top; this makes that enough to clear the legend
+    /// and the 2D / 3D switch.
+    static let topStrip: CGFloat = 8
+
+    /// How high the drawing is in a graph `height` points high, its strip at
+    /// the top included, so that the floor's lowest point is `room` points
+    /// above the graph's bottom. That point is as far down the drawing at every
+    /// angle, so turning the graph moves nothing up or down.
+    ///
+    /// The drawing is mostly higher than the graph and goes past its bottom.
+    /// Below the floor there is nothing in it but the marks, which have `room`.
+    static func drawingHeight(in height: CGFloat, room: CGFloat) -> CGFloat {
+        topStrip + max(0, height - topStrip - room) / RidgeProjection.bottom
+    }
 
     /// How many points a ridge is drawn with, wherever it stands. With fewer
     /// at the back, its peaks would move and change shape on the way there.
@@ -152,12 +156,16 @@ struct RidgeMoment {
     let now: Double
     /// Which of `history.ridges` are in it.
     let shown: Range<Int>
+    /// How much of the floor at the back no line ever stands on, not even when
+    /// the history is full, as a part of the floor's length.
+    let emptyBack: Double
 
     init(_ history: SpectrumHistory, reduceMotion: Bool) {
         let ridges = history.ridges
         guard reduceMotion, history.seconds > 0 else {
             now = history.now
             shown = ridges.indices
+            emptyBack = 0
             return
         }
         let step = history.seconds / 30
@@ -166,6 +174,7 @@ struct RidgeMoment {
         let last = (history.now / step + 1e-6).rounded(.down) * step
         let now = last - step
         self.now = now
+        emptyBack = (last + step - now) / history.seconds
         let first = ridges.firstIndex { last + step - $0.time <= history.seconds + 1e-6 }
         let end = ridges.lastIndex { $0.time <= now + 1e-6 }.map { $0 + 1 } ?? 0
         shown = min(first ?? end, end)..<end
@@ -397,7 +406,11 @@ struct RidgePalette {
 /// line is drawn, so it hides whatever it stands in front of.
 ///
 /// The graph is dark in light mode too, with everything drawn on it.
-struct SpectrumRidges: View {
+///
+/// Where it is looked at from is decided here and nowhere else, and handed to
+/// everything that is drawn. So when a GPU error leaves only the standard
+/// angle, all of it goes back there together.
+struct SpectrumRidges<Marks: View>: View {
     private let liveHistory: SpectrumHistory
     /// The top of the band the bins cover. Unknown, no frequency is marked.
     private let topHz: Double?
@@ -406,6 +419,10 @@ struct SpectrumRidges: View {
     /// Whether the sound is sent and received, so that a TX / RX legend means
     /// something.
     private let showsDirections: Bool
+    /// Whether `marks` has a row between the floor and the frequencies.
+    private let hasRowAbove: Bool
+    /// What else is drawn over the ridges, as the camera sees it.
+    private let marks: (RidgeProjection) -> Marks
 
     /// A history to draw instead of the live one. `nil` in the app. The
     /// offscreen picture check sets it, because the live one never holds
@@ -413,76 +430,115 @@ struct SpectrumRidges: View {
     @Environment(\.spectrumFixedHistory) private var fixedHistory
     /// Set by the picture checks and tests only.
     @Environment(\.ridgeRenderer) private var forcedRenderer
+    /// Set by the tests only.
+    @Environment(\.ridgeCamera) private var forcedCamera
     #if canImport(Metal)
         /// Set by the tests only.
         @Environment(\.ridgeGPU) private var ownGPU
         private var gpu: RidgeGPU { ownGPU ?? .shared }
+
+        /// What the GPU draws with, or `nil` when the shapes draw.
+        private var program: RidgeProgram? {
+            guard let program = gpu.program,
+                RidgeRenderer.choose(gpuReady: true, forced: forcedRenderer) == .gpu
+            else { return nil }
+            return program
+        }
+        /// Whether the graph can be drawn at another angle than the standard
+        /// one, and so be dragged.
+        private var turns: Bool { program != nil && gpu.canTurn }
+
+        /// Whether it is still being found out if the GPU works, and the answer
+        /// decides which angle the graph is seen from.
+        private var isWaiting: Bool {
+            forcedRenderer != .shapes && !gpu.isDecided && !chosenCamera.isStandard
+        }
+    #else
+        private var turns: Bool { false }
+        private var isWaiting: Bool { false }
     #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Where a person turned the graph to.
+    private var angle = RidgeAngle()
 
-    /// Room above the ridges' box. The loudest back ridge already stops
-    /// short of the box's top; this makes that enough to clear the legend and
-    /// the 2D / 3D switch.
-    static let topStrip: CGFloat = 8
+    /// The angle to draw at if the graph turns.
+    private var chosenCamera: RidgeCamera { forcedCamera ?? angle.camera }
+
+    /// The angle everything is drawn at.
+    private var camera: RidgeCamera { turns ? chosenCamera : .standard }
+
+    /// The drag is over, or its graph is gone. If turning was given up during
+    /// it, its angle was not chosen, and the one from before is kept for the
+    /// next run of the app.
+    private func endDrag() {
+        if turns { angle.endDrag() } else { angle.dropDrag() }
+    }
 
     init(
         history: SpectrumHistory, topHz: Double?, scale: RidgeScale, colors: RidgeColors,
-        showsDirections: Bool = true
+        showsDirections: Bool = true, hasRowAbove: Bool = false,
+        @ViewBuilder marks: @escaping (RidgeProjection) -> Marks
     ) {
         liveHistory = history
         self.topHz = topHz
         self.scale = scale
         self.colors = colors
         self.showsDirections = showsDirections
+        self.hasRowAbove = hasRowAbove
+        self.marks = marks
     }
 
     var body: some View {
-        graph(fixedHistory?.history ?? liveHistory)
-            .overlay(alignment: .topLeading) {
-                RidgeLegend(colors: colors, showsDirections: showsDirections)
-            }
-            .environment(\.colorScheme, .dark)
-            // A picture of sound; the meters above carry the levels.
-            .accessibilityHidden(true)
-            #if canImport(Metal)
-                .task {
-                    if forcedRenderer != .shapes { await gpu.prepare() }
-                }
-            #endif
-    }
-
-    /// The panel, the floor, the ridges and the frequencies, in that order. The
-    /// ridges are the only part that changes from one reading to the next, so
-    /// they get a layer to themselves and the rest stays as it was drawn.
-    private func graph(_ history: SpectrumHistory) -> some View {
+        let camera = camera
         ZStack {
-            RidgePanel()
-            Group {
-                RidgeFloor()
-                ridges(history)
-            }
-            .padding(.top, Self.topStrip)
-            if let topHz {
-                SpectrumFrequencyTicks(binCount: RidgeGeometry.engineBins, topHz: topHz)
-                    .drawingGroup()
+            if isWaiting {
+                // For a moment. The usual angle now and another one right after
+                // would be a jump.
+                RidgePanel().accessibilityHidden(true)
+            } else {
+                RidgeGraph(
+                    projection: RidgeProjection(camera), topHz: topHz, colors: colors,
+                    showsDirections: showsDirections, hasRowAbove: hasRowAbove,
+                    ridges: ridges(fixedHistory?.history ?? liveHistory, camera), marks: marks)
             }
         }
+        .overlay {
+            if turns {
+                RidgeTurningArea(dragged: angle.drag, ended: endDrag, reset: angle.reset)
+                    .equatable()
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if !camera.isStandard {
+                RidgeResetCorner(
+                    colors: colors, showsDirections: showsDirections, reset: angle.reset
+                )
+                .equatable()
+            }
+        }
+        // The graph can go in the middle of a drag, when the call ends.
+        .onDisappear(perform: endDrag)
+        // The GPU can fail in the middle of one.
+        .onChange(of: turns) { _, turns in if !turns { angle.dropDrag() } }
+        #if canImport(Metal)
+            .task {
+                if forcedRenderer != .shapes { await gpu.prepare() }
+            }
+        #endif
     }
 
     #if canImport(Metal)
         @ViewBuilder
-        private func ridges(_ history: SpectrumHistory) -> some View {
+        private func ridges(_ history: SpectrumHistory, _ camera: RidgeCamera) -> some View {
             let gpu = gpu
-            if let program = gpu.program,
-                RidgeRenderer.choose(gpuReady: true, forced: forcedRenderer) == .gpu
-            {
+            if let program {
                 RidgeSurface(
                     program: program,
                     drawing: RidgeDrawing(
                         history: history, reduceMotion: reduceMotion, scale: scale,
-                        colors: colors),
+                        colors: colors, camera: camera),
                     hooks: gpu.hooks,
-                    failed: { gpu.fail($0) }
+                    failed: { gpu.fail($0, cost: $1) }
                 )
                 .allowsHitTesting(false)
             } else {
@@ -490,7 +546,9 @@ struct SpectrumRidges: View {
             }
         }
     #else
-        private func ridges(_ history: SpectrumHistory) -> some View { shapes(history) }
+        private func ridges(_ history: SpectrumHistory, _ camera: RidgeCamera) -> some View {
+            shapes(history)
+        }
     #endif
 
     /// The ridges as SwiftUI shapes.
@@ -500,27 +558,231 @@ struct SpectrumRidges: View {
     }
 }
 
+extension SpectrumRidges where Marks == EmptyView {
+    /// With nothing over the ridges.
+    init(
+        history: SpectrumHistory, topHz: Double?, scale: RidgeScale, colors: RidgeColors,
+        showsDirections: Bool = true
+    ) {
+        self.init(
+            history: history, topHz: topHz, scale: scale, colors: colors,
+            showsDirections: showsDirections
+        ) { _ in EmptyView() }
+    }
+}
+
+/// The panel, then the drawing (the floor, the ridges, the frequencies and
+/// the marks), then the legend on top. The ridges are the only part that changes from one
+/// reading to the next, so they get a layer to themselves and the rest stays
+/// as it was drawn.
+struct RidgeGraph<Ridges: View, Marks: View>: View {
+    let projection: RidgeProjection
+    /// The top of the band. Unknown, no frequency is marked.
+    let topHz: Double?
+    let colors: RidgeColors
+    let showsDirections: Bool
+    /// Whether `marks` has a row between the floor and the frequencies.
+    var hasRowAbove = false
+    let ridges: Ridges
+    @ViewBuilder let marks: (RidgeProjection) -> Marks
+    @ScaledMetric(relativeTo: .caption2)
+    private var letterWidth = RidgeFrequencyMarks.usualLetterWidth
+
+    var body: some View {
+        let room = RidgeFrequencyMarks.room(letterWidth: letterWidth, hasRowAbove: hasRowAbove)
+        ZStack {
+            RidgePanel()
+            GeometryReader { geo in
+                drawing.frame(
+                    width: geo.size.width,
+                    height: RidgeGeometry.drawingHeight(in: geo.size.height, room: room))
+            }
+            // It goes past the graph's bottom, over what is there.
+            .allowsHitTesting(false)
+        }
+        .overlay(alignment: .topLeading) {
+            RidgeLegend(colors: colors, showsDirections: showsDirections)
+        }
+        .environment(\.colorScheme, .dark)
+        // A picture of sound; the meters above carry the levels.
+        .accessibilityHidden(true)
+    }
+
+    private var drawing: some View {
+        ZStack {
+            Group {
+                RidgeFloor(projection: projection)
+                ridges
+            }
+            .padding(.top, RidgeGeometry.topStrip)
+            if let topHz {
+                RidgeFrequencyMarks(
+                    projection: projection, topHz: topHz, hasRowAbove: hasRowAbove
+                )
+                .drawingGroup()
+            }
+            marks(projection)
+        }
+    }
+}
+
+extension RidgeProjection {
+    /// Where a place in the box is in a drawing of `size`, in points. The box
+    /// is drawn under the strip at the drawing's top.
+    func point(along: Double, age: Double, level: Double, in size: CGSize) -> CGPoint {
+        let place = point(along: along, age: age, level: level)
+        let strip = RidgeGeometry.topStrip
+        return CGPoint(x: size.width * place.x, y: strip + (size.height - strip) * place.y)
+    }
+
+    /// How far down the floor's front edge gets between `start` and `end`, in
+    /// points across a drawing of `size`. Past an end of the edge, it is as far
+    /// down as that end.
+    func lowestFront(from start: CGFloat, to end: CGFloat, in size: CGSize) -> CGFloat {
+        let left = point(along: 0, age: 0, level: 0, in: size)
+        let right = point(along: 1, age: 0, level: 0, in: size)
+        guard right.x > left.x else { return max(left.y, right.y) }
+        func height(at x: CGFloat) -> CGFloat {
+            let part = min(1, max(0, (x - left.x) / (right.x - left.x)))
+            return left.y + (right.y - left.y) * part
+        }
+        return max(height(at: start), height(at: end))
+    }
+}
+
 /// What everything else is drawn on.
 struct RidgePanel: View {
     var body: some View {
-        RoundedRectangle(cornerRadius: 6, style: .continuous).fill(RidgePalette.panel)
+        RoundedRectangle(cornerRadius: AstarRadius.well, style: .continuous)
+            .fill(RidgePalette.panel)
     }
 }
 
 /// The floor the ridges rise from. In silence it is all there is to see.
 struct RidgeFloor: View {
-    var body: some View { RidgeFloorShape().fill(RidgePalette.plane) }
+    let projection: RidgeProjection
+
+    var body: some View { RidgeFloorShape(projection: projection).fill(RidgePalette.plane) }
 }
 
 struct RidgeFloorShape: Shape {
+    let projection: RidgeProjection
+
+    /// The front row's left end, the back row's left and right ends, and the
+    /// front row's right end, in fractions of the box.
+    var corners: [CGPoint] {
+        [(0.0, 0.0), (0, 1), (1, 1), (1, 0)].map {
+            projection.point(along: $0.0, age: $0.1, level: 0)
+        }
+    }
+
     func path(in rect: CGRect) -> Path {
         var path = Path()
         path.addLines(
-            RidgeGeometry.floor.map {
+            corners.map {
                 CGPoint(x: rect.minX + rect.width * $0.x, y: rect.minY + rect.height * $0.y)
             })
         path.closeSubpath()
         return path
+    }
+}
+
+/// The frequencies, each below its place on the floor's front edge.
+struct RidgeFrequencyMarks: View {
+    let projection: RidgeProjection
+    /// The top of the band the bins cover.
+    let topHz: Double
+    /// About as wide as a letter of a label, at the text size in use.
+    @ScaledMetric(relativeTo: .caption2) private var letterWidth = Self.usualLetterWidth
+    /// The same at the usual text size.
+    static let usualLetterWidth: CGFloat = 6.5
+    /// Whether other marks have a row between the floor and the labels.
+    var hasRowAbove = false
+
+    /// The height of that row.
+    static let rowHeight: CGFloat = 14
+    /// The widest a mark in it is.
+    static let rowMarkWidth: CGFloat = 26
+
+    /// The room the marks need under the floor's lowest point, with a point
+    /// above them and one below. A label is two letters high.
+    static func room(letterWidth: CGFloat, hasRowAbove: Bool) -> CGFloat {
+        (hasRowAbove ? rowHeight : 0) + 1 + letterWidth * 2 + 1
+    }
+
+    struct Mark: Equatable {
+        let label: String
+        /// The middle of the label's bottom edge. A label that would cross the
+        /// graph's side there is moved in until it touches it.
+        let point: CGPoint
+        /// About where the label is.
+        let frame: CGRect
+
+        /// `top` says how high up a label may start that goes from one place
+        /// across the graph to another.
+        init(
+            label: String, x: CGFloat, letterWidth: CGFloat, within width: CGFloat,
+            top: (CGFloat, CGFloat) -> CGFloat
+        ) {
+            self.label = label
+            let size = CGSize(width: letterWidth * CGFloat(label.count), height: letterWidth * 2)
+            let start = max(0, min(x - size.width / 2, width - size.width))
+            frame = CGRect(
+                origin: CGPoint(x: start, y: top(start, start + size.width)), size: size)
+            point = CGPoint(x: x, y: frame.maxY)
+        }
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let marks = Self.marks(
+                projection, topHz: topHz, size: geo.size, letterWidth: letterWidth,
+                hasRowAbove: hasRowAbove)
+            ForEach(marks, id: \.label) { mark in
+                Text(mark.label).font(.astar(.caption2)).foregroundColor(AstarColor.secondary)
+                    .pinned(.bottom, at: mark.point, within: geo.size.width)
+            }
+        }
+    }
+
+    /// The marks there is room for in a drawing of `size`, right under the
+    /// floor's front edge, or a row lower with `hasRowAbove`. Where the edge is
+    /// at a slant, each is under the lowest part of the edge above it, so none
+    /// is on the floor. With a row, that takes in what the edge falls along a
+    /// mark there that is partly above the label.
+    ///
+    /// The last is always there, and the first unless it would touch the last.
+    /// Another is left out if it would come within 3 points of the one before
+    /// it or of the last. At the standard angle all of them are there.
+    static func marks(
+        _ projection: RidgeProjection, topHz: Double, size: CGSize, letterWidth: CGFloat,
+        hasRowAbove: Bool = false
+    ) -> [Mark] {
+        let (row, reach) = hasRowAbove ? (rowHeight, rowMarkWidth) : (0, 0)
+        let all: [Mark] = SpectrumAxis.ticks(topHz: topHz).compactMap { tick in
+            SpectrumAxis.binFraction(
+                tick.hz, binCount: RidgeGeometry.engineBins, topHz: topHz
+            ).map {
+                let place = projection.point(along: $0, age: 0, level: 0, in: size)
+                return Mark(
+                    label: tick.label, x: place.x, letterWidth: letterWidth, within: size.width
+                ) { start, end in
+                    projection.lowestFront(from: start - reach, to: end + reach, in: size)
+                        + row + 1
+                }
+            }
+        }
+        guard !projection.camera.isStandard, let last = all.last else { return all }
+
+        var free = -CGFloat.infinity
+        let others = all.dropLast().filter { mark in
+            guard mark.frame.minX >= free, mark.frame.maxX + 3 <= last.frame.minX else {
+                return false
+            }
+            free = mark.frame.maxX + 3
+            return true
+        }
+        return others + [last]
     }
 }
 
@@ -558,7 +820,7 @@ struct RidgeShapes: View {
 }
 
 /// What the colours mean, in the top left corner.
-private struct RidgeLegend: View {
+struct RidgeLegend: View {
     let colors: RidgeColors
     let showsDirections: Bool
 
@@ -585,8 +847,8 @@ private struct RidgeLoudnessLegend: View {
                 .frame(width: 48, height: 6)
             Text("loud")
         }
-        .font(.caption2.weight(.semibold))
-        .foregroundStyle(.secondary)
+        .font(.astar(.caption2, .semibold))
+        .foregroundStyle(AstarTone.secondary)
         .lineLimit(1)
         .fixedSize()
         // Longer than "TX" and "RX", so at the largest text sizes it would
@@ -613,101 +875,37 @@ struct SpectrumViewSwitch: View {
     @Binding var is3D: Bool
     /// How much of the past 3D shows.
     let seconds: Int
-    /// Filled in behind the switch. One that stands beside its dark graph,
-    /// not on it, needs that where the page is light.
+    /// Filled in behind the switch's face. One that stands beside its dark
+    /// graph, not on it, needs that where the page is light.
     var backing: Color?
-    #if os(iOS)
-        @Environment(\.colorScheme) private var colorScheme
-    #endif
 
     var hint: String { "Show the sound now (2D), or the last \(seconds) seconds (3D)" }
 
     var body: some View {
-        #if os(iOS)
-            phoneSwitch
-        #else
-            Picker("Spectrum view", selection: $is3D) {
-                Text("2D").tag(false)
-                Text("3D").tag(true)
+        AstarSegmented(
+            "Spectrum view", selection: $is3D,
+            options: [
+                AstarOption(value: false, title: "2D"), AstarOption(value: true, title: "3D"),
+            ], size: .small, help: hint
+        )
+        .fixedSize()
+        // At the accessibility sizes it would cover too much of the trace.
+        // Holding a part shows its words large there.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .background {
+            if let backing {
+                RoundedRectangle(cornerRadius: AstarMetrics.controlRadius, style: .continuous)
+                    .fill(backing)
+                    .padding(.vertical, AstarMetrics.pickerTouchInset)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.mini)
-            .fixedSize()
-            .padding(3)
-            .background {
-                if let backing {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(backing)
-                }
-            }
-            .help(hint)
-        #endif
+        }
     }
 
-    #if os(iOS)
-        /// A phone's own segmented control is 32 points tall, which would
-        /// cover the top quarter of the 2D trace, and scaling it down shrinks
-        /// what a finger can hit too. So this one is drawn 24 points tall
-        /// inside a larger area that responds to touch. All of that area is
-        /// one button that changes the view: with two choices, a tap anywhere
-        /// on the switch can only mean the other one. The area stays inside
-        /// the graph, which responds to nothing else.
-        private var phoneSwitch: some View {
-            Button {
-                is3D.toggle()
-            } label: {
-                HStack(spacing: 0) {
-                    segment("2D", isOn: !is3D)
-                    segment("3D", isOn: is3D)
-                }
-                .padding(1.5)
-                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-                .background {
-                    if let backing { Capsule().fill(backing) }
-                }
-                .padding(3)
-                .frame(width: 88, height: 44, alignment: .topTrailing)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            // To VoiceOver it is the two choices, not one button. They meet
-            // where the drawn ones do, 30 points from the right edge: the
-            // padding of 3 and 1.5, then the 25.5 of "3D".
-            .accessibilityRepresentation {
-                HStack(spacing: 0) {
-                    choice("2D", is3D: false, width: 58)
-                    choice("3D", is3D: true, width: 30)
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Spectrum view")
-            }
-            // The drawn letters stay small at every text size. At the largest
-            // ones, holding a finger here shows in big letters what a tap does.
-            .accessibilityShowsLargeContentViewer {
-                Text(is3D ? "Show 2D" : "Show 3D")
-            }
-        }
-
-        private func segment(_ title: String, isOn: Bool) -> some View {
-            Text(title)
-                .font(.system(size: 10, weight: isOn ? .semibold : .medium))
-                .frame(width: 25.5, height: 21)
-                .background {
-                    if isOn {
-                        Capsule().fill(
-                            colorScheme == .dark ? Color(uiColor: .systemGray2) : .white)
-                    }
-                }
-        }
-
-        private func choice(_ title: String, is3D value: Bool, width: CGFloat) -> some View {
-            Button(title) { is3D = value }
-                .font(.system(size: 10))  // As drawn, so it fits at any text size.
-                .frame(width: width, height: 44)
-                .accessibilityAddTraits(is3D == value ? .isSelected : [])
-                .accessibilityHint(hint)
-        }
-    #endif
+    /// Puts a switch that lies on its graph three points inside the graph's
+    /// corner. On the iPhone a finger's reach is five of them above the face
+    /// already.
+    static let cornerInsets = EdgeInsets(
+        top: 3 - AstarMetrics.pickerTouchInset, leading: 0, bottom: 0, trailing: 3)
 }
 
 /// A fixed history for the 3D spectrum to draw, for the offscreen picture

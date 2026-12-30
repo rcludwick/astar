@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -14,9 +15,8 @@ import XCTest
 /// would be misread without being rewritten.
 final class ConfigVersionTests: XCTestCase {
 
-    private func suite() -> (UserDefaults, String) {
-        let name = "astar.test.version.\(UUID().uuidString)"
-        return (UserDefaults(suiteName: name)!, name)
+    private func suite() -> UserDefaults {
+        ScratchSuite("version").defaults
     }
 
     func testTheCurrentVersionIsOne() {
@@ -30,16 +30,14 @@ final class ConfigVersionTests: XCTestCase {
     }
 
     func testStampingRecordsTheVersion() {
-        let (d, name) = suite()
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
+        let d = suite()
         XCTAssertNil(d.object(forKey: ConfigVersion.defaultsKey))
         ConfigVersion.stamp(d)
         XCTAssertEqual(d.integer(forKey: ConfigVersion.defaultsKey), ConfigVersion.current)
     }
 
     func testStampingIsIdempotent() {
-        let (d, name) = suite()
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
+        let d = suite()
         ConfigVersion.stamp(d)
         ConfigVersion.stamp(d)
         XCTAssertEqual(d.integer(forKey: ConfigVersion.defaultsKey), ConfigVersion.current)
@@ -48,14 +46,12 @@ final class ConfigVersionTests: XCTestCase {
     func testUnstampedPreferencesReadAsVersionOne() {
         // Everything written before the version existed IS version 1 — that is
         // what version 1 describes. Reporting 0 would invent a migration.
-        let (d, name) = suite()
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
+        let d = suite()
         XCTAssertEqual(ConfigVersion.installed(in: d), 1)
     }
 
     func testAStampedVersionIsReadBack() {
-        let (d, name) = suite()
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
+        let d = suite()
         d.set(7, forKey: ConfigVersion.defaultsKey)
         XCTAssertEqual(ConfigVersion.installed(in: d), 7)
     }

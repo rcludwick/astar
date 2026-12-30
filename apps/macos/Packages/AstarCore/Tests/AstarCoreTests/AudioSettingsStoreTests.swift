@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -9,8 +10,7 @@ import XCTest
 final class AudioSettingsStoreTests: XCTestCase {
     private func freshDefaults() -> UserDefaults {
         // A throwaway suite so tests don't touch the real app defaults.
-        UserDefaults(
-            suiteName: "astar.tests.audio.\(ProcessInfo.processInfo.globallyUniqueString)")!
+        ScratchSuite("audio").defaults
     }
 
     func testLoadDefaultsWhenEmpty() {

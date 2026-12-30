@@ -14,7 +14,7 @@ final class SetupPaneButtonRuleTests: XCTestCase {
         let fake = FakeStation()
         fake.snapshotToReturn = CallSnapshot(
             status: .idle, ptt: false, remotePTT: false, txDB: -60, rxDB: -60, rttMS: nil)
-        let session = hermeticSession(fake, defaults: bluetoothScratchDefaults(cleanup: self))
+        let session = hermeticSession(fake, defaults: bluetoothScratchDefaults())
         session.poll()
         return (session, fake)
     }
@@ -38,7 +38,7 @@ final class SetupPaneButtonRuleTests: XCTestCase {
     }
 
     func testVolumeKeysWorkWithPaneOpen() {
-        let rig = RemoteKeysRig(self)
+        let rig = RemoteKeysRig()
         rig.attach()
         rig.session.setupPaneOpen = true
 
@@ -51,7 +51,6 @@ final class SetupPaneButtonRuleTests: XCTestCase {
 
     func testRepeaterKeysIgnoredWithPaneOpen() {
         let rig = RemoteKeysRig(
-            self,
             favorites: [
                 NodeEntry(id: "a", label: "Repeater a", node: "2001@127.0.0.1", favorite: true)
             ])
@@ -101,7 +100,7 @@ final class SetupPaneButtonRuleTests: XCTestCase {
         let fake = FakeStation()
         fake.snapshotToReturn = CallSnapshot(
             status: .answered, ptt: false, remotePTT: false, txDB: -60, rxDB: -60, rttMS: 20)
-        let session = hermeticSession(fake, defaults: bluetoothScratchDefaults(cleanup: self))
+        let session = hermeticSession(fake, defaults: bluetoothScratchDefaults())
         session.poll()
         XCTAssertEqual(session.bluetoothPTT(.press), .accepted)
 
@@ -115,7 +114,7 @@ final class SetupPaneButtonRuleTests: XCTestCase {
         let fake = FakeStation()
         fake.snapshotToReturn = CallSnapshot(
             status: .answered, ptt: false, remotePTT: false, txDB: -60, rxDB: -60, rttMS: 20)
-        let session = hermeticSession(fake, defaults: bluetoothScratchDefaults(cleanup: self))
+        let session = hermeticSession(fake, defaults: bluetoothScratchDefaults())
         session.poll()
         session.setupPaneOpen = true
 
@@ -129,7 +128,7 @@ final class SetupPaneButtonRuleTests: XCTestCase {
         let fake = FakeStation()
         fake.snapshotToReturn = CallSnapshot(
             status: status, ptt: false, remotePTT: false, txDB: -60, rxDB: -60, rttMS: 20)
-        let session = hermeticSession(fake, defaults: bluetoothScratchDefaults(cleanup: self))
+        let session = hermeticSession(fake, defaults: bluetoothScratchDefaults())
         session.poll()
         return (session, fake)
     }

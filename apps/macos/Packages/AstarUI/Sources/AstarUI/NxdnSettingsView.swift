@@ -24,20 +24,19 @@ struct NxdnSettingsView: View {
     var body: some View {
         @Bindable var session = session
         SettingsSection(.nxdn) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: SettingsMetrics.captionGap) {
                 SettingsField("NXDN ID") {
-                    TextField("", text: $session.nxdnRadioID)
-                        .textFieldStyle(.roundedBorder)
+                    AstarTextField("", text: $session.nxdnRadioID)
                         .accessibilityLabel("Your NXDN ID")
                 }
                 Text(caption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.caption))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .settingsCaptionIndent()
                     .accessibilityLabel(caption)
             }
-            .font(.callout)
+            .font(.astar(.callout))
             .listRowSeparator(.hidden)
         }
     }

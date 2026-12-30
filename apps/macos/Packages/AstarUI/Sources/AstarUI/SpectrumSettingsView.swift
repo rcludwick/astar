@@ -15,9 +15,9 @@ import SwiftUI
 /// 50…1600). It drives BOTH the engine peak-hold decay (the live mic / TX / RX
 /// analyzers, via `session.setSpectrumDecay`) AND astar's inactive-trace fade
 /// in `CallSpectrum`, which reads the same `@AppStorage` key, so active decay
-/// and inactive fade stay in lockstep. Applying it live on every change
-/// re-asserts the value onto whatever analyzers are currently up; it is
-/// re-applied at launch (see `AppDelegate`).
+/// and inactive fade stay in lockstep. The engine is told when a move of the
+/// slider ends, which re-asserts the value onto whatever analyzers are
+/// currently up; it is re-applied at launch (see `AppDelegate`).
 ///
 /// The others change only how the app reads and draws the spectrum, so nothing
 /// is pushed to the engine: `MainPanel` and `MicAnalyzerView` read the same
@@ -39,17 +39,13 @@ struct SpectrumSettingsView: View {
     }
 
     /// Wide enough for "3D noise floor" on one line, so the controls line up.
-    /// A phone's text is larger. Both columns of text grow with its size.
+    /// A phone's text is larger, and the column grows with its size.
     #if os(iOS)
         @ScaledMetric(relativeTo: .callout) private var labelWidth: CGFloat = 116
-        private static let trackInset: CGFloat = 0
     #else
         @ScaledMetric(relativeTo: .callout) private var labelWidth: CGFloat = 96
-        /// How far inside its own frame a Mac slider draws its track.
-        private static let trackInset: CGFloat = 8
     #endif
-    @ScaledMetric(relativeTo: .caption) private var valueWidth: CGFloat = 56
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         SettingsSection(.spectrum) {
@@ -60,30 +56,22 @@ struct SpectrumSettingsView: View {
                 floorRow
                 colorsRow
             }
-            .font(.callout)
+            .font(.astar(.callout))
             .listRowSeparator(.hidden)
         }
     }
 
     private var decayRow: some View {
         VStack(alignment: .leading, spacing: 4) {
-            sliderRow("Decay", value: "\(Int(decay)) dB/s") {
-                Slider(
-                    value: $decay,
-                    in: SpectrumDecayPref.range,
-                    step: SpectrumDecayPref.step
+            sliderRow(
+                AstarSlider(
+                    "Decay", value: $decay, in: SpectrumDecayPref.range,
+                    step: SpectrumDecayPref.step,
+                    spokenValue: "\(Int(decay)) decibels per second"
                 ) { editing in
-                    // Push to the engine on every move (cheap + idempotent) so
-                    // the live spectra update without a rebuild; CallSpectrum's
-                    // fade reads the same @AppStorage value on its next tick.
-                    _ = editing
-                    session.setSpectrumDecay(Float(decay))
-                }
-                .controlSize(.small)
-                // astar-a9c3 F3.
-                .accessibilityLabel("Decay")
-                .accessibilityValue("\(Int(decay)) decibels per second")
-            }
+                    if !editing { session.setSpectrumDecay(Float(decay)) }
+                },
+                "Decay", value: "\(Int(decay)) dB/s")
             help("How fast the live spectrum peaks fall. Higher = snappier.")
         }
     }
@@ -93,16 +81,12 @@ struct SpectrumSettingsView: View {
         let floor = Binding(
             get: { Spectrum3DFloorPref.valid(storedFloor) }, set: { storedFloor = $0 })
         return VStack(alignment: .leading, spacing: 4) {
-            sliderRow("3D noise floor", value: Spectrum3DFloorPref.shown(floor.wrappedValue)) {
-                Slider(
-                    value: floor,
-                    in: Spectrum3DFloorPref.range,
-                    step: Spectrum3DFloorPref.step
-                )
-                .controlSize(.small)
-                .accessibilityLabel("3D noise floor")
-                .accessibilityValue(Spectrum3DFloorPref.spoken(floor.wrappedValue))
-            }
+            sliderRow(
+                AstarSlider(
+                    "3D noise floor", value: floor, in: Spectrum3DFloorPref.range,
+                    step: Spectrum3DFloorPref.step,
+                    spokenValue: Spectrum3DFloorPref.spoken(floor.wrappedValue)),
+                "3D noise floor", value: Spectrum3DFloorPref.shown(floor.wrappedValue))
             help("The 3D call spectrum leaves out sound quieter than this.")
         }
     }
@@ -111,10 +95,10 @@ struct SpectrumSettingsView: View {
         VStack(alignment: .leading, spacing: 4) {
             pickerRow(
                 "Updates",
-                selection: Binding(get: { pace.updatesPerSecond }, set: { storedUpdates = $0 })
-            ) {
-                ForEach(SpectrumPace.updateChoices, id: \.self) { Text("\($0) a second").tag($0) }
-            }
+                selection: Binding(get: { pace.updatesPerSecond }, set: { storedUpdates = $0 }),
+                options: SpectrumPace.updateChoices.map {
+                    AstarOption(value: $0, title: "\($0) a second")
+                })
             help("How often the live spectrum is redrawn. 60 is smoother and uses more power.")
         }
     }
@@ -123,19 +107,19 @@ struct SpectrumSettingsView: View {
         VStack(alignment: .leading, spacing: 4) {
             pickerRow(
                 "3D history",
-                selection: Binding(get: { pace.seconds }, set: { storedSeconds = $0 })
-            ) {
-                ForEach(SpectrumPace.secondsChoices, id: \.self) { Text("\($0) seconds").tag($0) }
-            }
+                selection: Binding(get: { pace.seconds }, set: { storedSeconds = $0 }),
+                options: SpectrumPace.secondsChoices.map {
+                    AstarOption(value: $0, title: "\($0) seconds")
+                })
             help("How far back the 3D spectrum goes. With 6 seconds it moves half as fast.")
         }
     }
 
     private var colorsRow: some View {
         VStack(alignment: .leading, spacing: 4) {
-            pickerRow("3D colors", selection: $colors) {
-                ForEach(RidgeColors.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
+            pickerRow(
+                "3D colors", selection: $colors,
+                options: RidgeColors.allCases.map { AstarOption(value: $0, title: $0.title) })
             help("Green / red shows who is talking. Rainbow shows loudness only.")
         }
     }
@@ -143,18 +127,15 @@ struct SpectrumSettingsView: View {
     /// A segmented picker beside its label where there is room, or else under
     /// it. The Mac window at its narrowest has none, nor does a phone with
     /// large text.
-    private func pickerRow<Value: Hashable, Choices: View>(
-        _ title: String, selection: Binding<Value>, @ViewBuilder choices: () -> Choices
+    private func pickerRow<Value: Hashable>(
+        _ title: String, selection: Binding<Value>, options: [AstarOption<Value>]
     ) -> some View {
         let label = Text(title).accessibilityHidden(true)
-        let picker = Picker(title, selection: selection, content: choices)
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
+        let picker = AstarSegmented(title, selection: selection, options: options)
         return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
+            HStack(spacing: AstarSpace.gutter) {
                 label.frame(width: labelWidth, alignment: .leading)
-                picker.padding(.leading, Self.trackInset)
+                picker.fixedSize()
             }
             VStack(alignment: .leading, spacing: 4) {
                 label
@@ -163,32 +144,16 @@ struct SpectrumSettingsView: View {
         }
     }
 
-    /// A label, a slider and its value on one line. At the accessibility text
-    /// sizes the slider gets a line of its own, under the other two.
-    @ViewBuilder
-    private func sliderRow<Control: View>(
-        _ title: String, value: String, @ViewBuilder slider: () -> Control
-    ) -> some View {
-        let value = Text(value).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-        if typeSize.isAccessibilitySize {
-            HStack {
-                Text(title)
-                Spacer()
-                value
-            }
-            slider()
-        } else {
-            HStack(spacing: 8) {
-                Text(title).frame(width: labelWidth, alignment: .leading)
-                slider()
-                value.frame(width: valueWidth, alignment: .trailing)
-            }
-        }
+    private func sliderRow(_ slider: AstarSlider, _ title: String, value: String) -> some View {
+        SliderRow(
+            slider, readout: Text(value), readoutWidth: 56,
+            label: Text(title)
+                .frame(width: textSize.isAccessibilitySize ? nil : labelWidth, alignment: .leading))
     }
 
     private func help(_ text: String) -> some View {
         Text(text)
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.astar(.caption))
+            .foregroundStyle(AstarTone.secondary)
     }
 }

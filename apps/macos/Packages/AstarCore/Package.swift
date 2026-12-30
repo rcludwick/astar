@@ -14,6 +14,9 @@ let package = Package(
     platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
         .library(name: "AstarCore", targets: ["AstarCore"]),
+        // Helpers for test targets, here and in AstarUI. The app does not
+        // link it.
+        .library(name: "AstarTestSupport", targets: ["AstarTestSupport"]),
     ],
     dependencies: [
         // The engine's Swift binding. Its package identity is the directory
@@ -25,9 +28,10 @@ let package = Package(
             name: "AstarCore",
             dependencies: [.product(name: "AstarStation", package: "astar-station")]
         ),
+        .target(name: "AstarTestSupport"),
         .testTarget(
             name: "AstarCoreTests",
-            dependencies: ["AstarCore"],
+            dependencies: ["AstarCore", "AstarTestSupport"],
             // A real exported config, kept verbatim (bar a scrub of the
             // operator's callsign, two of their nodes and the USB adapter's
             // hardware serial) so the v1 format has a fixture no future change

@@ -3,6 +3,7 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -16,10 +17,7 @@ import XCTest
 final class CallSessionP25DialTests: XCTestCase {
 
     private func scratchDefaults() -> UserDefaults {
-        let suite = "astar.tests.p25dial.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        ScratchSuite("p25dial").defaults
     }
 
     /// Shapes from the published feed: the id is usually the talkgroup, as a

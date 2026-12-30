@@ -53,8 +53,7 @@ extension MainPanel {
                 // took focus, or transmit was disabled), a space typed into a
                 // field passes through (astar-e814), with VOX on Space is the
                 // universal stop while something holds, else hold-to-talk.
-                let firstResponder =
-                    event.window?.firstResponder ?? NSApp.keyWindow?.firstResponder
+                let window = event.window ?? NSApp.keyWindow
                 let action = PTTButtonPresentation.spaceAction(
                     isKeyUp: event.type == .keyUp,
                     isRepeat: event.type == .keyDown && event.isARepeat,
@@ -62,11 +61,13 @@ extension MainPanel {
                     // This monitor sees every window's keys. With a sheet up,
                     // Space is for the sheet's focused button, not PTT.
                     typing: SpaceKeyGuard.spaceIsTaken(
-                        firstResponder: firstResponder, windows: NSApp.windows),
+                        firstResponder: window?.firstResponder, window: window,
+                        windows: NSApp.windows),
                     answered: session.status == .answered,
                     voxEnabled: session.voxEnabled,
                     canTransmit: session.canTransmit,
-                    manualPressStops: session.manualPressStops)
+                    manualPressStops: session.manualPressStops,
+                    picking: SpaceKeyGuard.spaceIsPicking(in: window))
                 switch action {
                 case .passThrough: return event
                 case .consume: break

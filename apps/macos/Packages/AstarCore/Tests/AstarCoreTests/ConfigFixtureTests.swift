@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -53,9 +54,7 @@ final class ConfigFixtureTests: XCTestCase {
     }
 
     func testItImportsCleanlyIntoAFreshMac() throws {
-        let name = "astar.test.fixture.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
+        let defaults = ScratchSuite("fixture").defaults
 
         let session = CallSession(
             station: NullStation(),
@@ -97,9 +96,7 @@ final class ConfigFixtureTests: XCTestCase {
     func testAnOldFileImportsItsThresholdTranslatedOverANewScaleOne() throws {
         // A Mac already on the new scale imports a 0.1.4beta file: the file's
         // -40 peak arrives as -50, the same as an in-place upgrade would give.
-        let name = "astar.test.fixture.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
+        let defaults = ScratchSuite("fixture").defaults
         defaults.set(Float(-33), forKey: "audio.voxThresholdRMSDBFS")
         let session = CallSession(
             station: NullStation(),
@@ -170,9 +167,8 @@ final class ConfigFixtureTests: XCTestCase {
     /// Importing it lands the spec and the time-out, and confirms nothing:
     /// the button stays unconfirmed until someone presses it on this Mac.
     func testBlePTTFixtureImportsUnconfirmed() throws {
-        let name = "astar.test.fixture.bleptt.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
+        let scratch = ScratchSuite("fixture.bleptt")
+        let (defaults, name) = (scratch.defaults, scratch.name)
 
         // The session's own audio store points at the test domain, so the
         // imported time-out never lands in the test host's standard domain.
@@ -225,9 +221,7 @@ final class ConfigFixtureTests: XCTestCase {
     /// so each loop's filter is exercised on its own, and each section also
     /// carries one ordinary key, so a filter that dropped everything fails.
     func testHostileArchiveCannotConfirmAButton() throws {
-        let name = "astar.test.fixture.hostile.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
+        let defaults = ScratchSuite("fixture.hostile").defaults
 
         let deviceID = "inrico-b02ptt"
         let platformID = try XCTUnwrap(UUID(uuidString: "6A2F1C3E-5B7D-4E89-9A01-23456789ABCD"))
@@ -276,9 +270,7 @@ final class ConfigFixtureTests: XCTestCase {
     /// confirmation, because the store reads only `Data`. If the store ever
     /// accepts a string, this goes red.
     func testAConfirmationStringInDefaultsIsNotAConfirmation() throws {
-        let name = "astar.test.fixture.hostile-string.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
+        let defaults = ScratchSuite("fixture.hostile-string").defaults
 
         let deviceID = "inrico-b02ptt"
         let platformID = try XCTUnwrap(UUID(uuidString: "6A2F1C3E-5B7D-4E89-9A01-23456789ABCD"))

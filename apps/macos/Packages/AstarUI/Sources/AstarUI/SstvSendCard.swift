@@ -61,11 +61,11 @@ struct SstvSendCard: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Image(systemName: "photo.on.rectangle")
-                .foregroundStyle(.secondary)
+            AstarIconView(.pictures)
+                .foregroundStyle(AstarTone.secondary)
                 .accessibilityHidden(true)
             Text("SSTV")
-                .font(.callout.weight(.semibold))
+                .font(.astar(.callout, .semibold))
             ExperimentalBadge()
         }
     }
@@ -75,13 +75,14 @@ struct SstvSendCard: View {
     private func offer(_ availability: SstvSendAvailability) -> some View {
         HStack(spacing: 8) {
             Button("Send Picture…") { sheet = SstvSendSheet(session: session) }
+                .astarButton()
                 .disabled(availability != .available)
                 .help("Choose an image to send on this call")
                 .accessibilityHint(reason(availability) ?? "Opens a sheet to choose an image")
             if let reason = reason(availability) {
                 Text(reason)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(.astar(.callout))
+                    .foregroundStyle(AstarTone.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -97,15 +98,16 @@ struct SstvSendCard: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Text(SstvSendText.progress(outgoing))
-                    .font(.callout)
+                    .font(.astar(.callout))
                     .monospacedDigit()
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 Button {
                     session.stopPicture()
                 } label: {
-                    Label("Stop", systemImage: "stop.fill")
+                    Label("Stop", icon: .stop)
                 }
+                .astarButton()
                 .help("Stop sending and unkey the transmitter")
                 .accessibilityLabel("Stop sending the picture")
             }
@@ -123,8 +125,8 @@ struct SstvSendCard: View {
     private func bar(_ fraction: Double) -> some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(.quaternary)
-                Capsule().fill(Color.accentColor)
+                Capsule().fill(AstarColor.track)
+                Capsule().fill(AstarColor.accent)
                     .frame(width: geo.size.width * fraction)
             }
         }
@@ -134,34 +136,34 @@ struct SstvSendCard: View {
     private func ended(_ outgoing: SstvOutgoing) -> some View {
         HStack(spacing: 6) {
             if case .ended(let end, _) = outgoing.phase {
-                Image(systemName: Self.symbol(end))
+                AstarIconView(Self.icon(end))
                     .foregroundStyle(Self.tint(end))
                     .accessibilityHidden(true)
             }
             Text(SstvSendText.progress(outgoing))
-                .font(.callout)
+                .font(.astar(.callout))
         }
         .frame(minHeight: Self.rowHeight)
     }
 
     /// The height of a row with a button in it, kept by the rows without
     /// one so the card does not shrink for the few seconds they show.
-    private static let rowHeight: CGFloat = 24
+    private static let rowHeight = AstarMetrics.buttonHeight
 
-    private static func symbol(_ end: PictureEnd) -> String {
+    private static func icon(_ end: PictureEnd) -> AstarIcon {
         switch end {
-        case .sent: return "checkmark.circle.fill"
-        case .cancelled: return "stop.circle.fill"
-        case .timedOut: return "exclamationmark.circle.fill"
-        case .callEnded: return "phone.down.circle.fill"
+        case .sent: return .success
+        case .cancelled: return .stopCircle
+        case .timedOut: return .noticeCircleFill
+        case .callEnded: return .callEnded
         }
     }
 
     private static func tint(_ end: PictureEnd) -> Color {
         switch end {
-        case .sent: return .green
-        case .cancelled: return .secondary
-        case .timedOut, .callEnded: return .orange
+        case .sent: return AstarColor.good
+        case .cancelled: return AstarColor.secondary
+        case .timedOut, .callEnded: return AstarColor.warn
         }
     }
 }
@@ -172,13 +174,13 @@ struct SstvSendCard: View {
 struct ExperimentalBadge: View {
     var body: some View {
         Text("Experimental")
-            .font(.caption2.weight(.semibold))
+            .font(.astar(.caption2, .semibold))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             // Black on orange, as the gallery's Partial tag: about 9:1
             // in both appearances.
-            .background(Color.orange, in: Capsule())
-            .foregroundStyle(.black)
+            .background(AstarColor.warn, in: Capsule())
+            .foregroundStyle(AstarColor.onWarn)
             .fixedSize()
             .help("Sending pictures is experimental: new, and little used on real nodes yet")
     }

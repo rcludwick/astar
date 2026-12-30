@@ -3,6 +3,7 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
 import AstarStation
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -17,10 +18,7 @@ final class CallSessionEchoLinkSettingsTests: XCTestCase {
     private let password = "s3cret-echolink-pw"
 
     private func scratchDefaults() -> UserDefaults {
-        let suite = "astar.tests.echolink-settings.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        ScratchSuite("echolink-settings").defaults
     }
 
     private func session(

@@ -11,7 +11,7 @@ multi-station conference servers. Each station has a callsign and an assigned
 or entering its callsign or node number, then operate with push-to-talk just as
 on AllStarLink.
 
-In astar, EchoLink appears as a segment in the network picker and uses the same
+In astar, EchoLink is one of the choices in the network picker and uses the same
 dial row as other networks: a text field, magnifying glass (station browser),
 saved-nodes menu, star (favorites), and **Connect**.
 

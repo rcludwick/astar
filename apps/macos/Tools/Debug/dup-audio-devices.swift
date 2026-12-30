@@ -7,7 +7,7 @@
 //
 // An ICOM IC-7300 and an AllScan UCI150 both enumerate as "USB Audio Device".
 // astar addresses audio devices BY NAME (`DeviceId` is "in:<name>"), so two
-// same-named devices collapse to one identity and only the first is reachable.
+// same-named devices collapse to one identity and choosing it opens neither.
 // This creates two aggregate devices sharing one name so that path can be
 // exercised on any Mac.
 //

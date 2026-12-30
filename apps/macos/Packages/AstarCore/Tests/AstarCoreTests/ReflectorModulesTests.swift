@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -74,7 +75,7 @@ final class ReflectorModulesTests: XCTestCase {
     // MARK: - What the picker remembers
 
     private func memory() -> ReflectorModuleMemory {
-        let defaults = UserDefaults(suiteName: "astar.tests.modules.\(UUID().uuidString)")!
+        let defaults = ScratchSuite("modules").defaults
         return ReflectorModuleMemory(defaults: defaults)
     }
 
@@ -117,7 +118,7 @@ final class ReflectorModulesTests: XCTestCase {
     /// A preferences domain is editable by hand, so a value that is not a
     /// single letter is dropped on read rather than trusted into a dial.
     func testHandEditedGarbageIsIgnoredOnRead() {
-        let defaults = UserDefaults(suiteName: "astar.tests.modules.\(UUID().uuidString)")!
+        let defaults = ScratchSuite("modules").defaults
         defaults.set(["dstar:XLX836": "not a module"], forKey: ReflectorModuleMemory.defaultsKey)
         let memory = ReflectorModuleMemory(defaults: defaults)
         let entry = entry(dial: .dextra(host: "h", port: 30001, callsign: "XRF836", modules: []))

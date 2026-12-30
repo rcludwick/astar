@@ -5,6 +5,7 @@
 #if os(macOS)
     import AstarCore
     import AstarStation
+    import AstarTestSupport
     import XCTest
 
     @testable import AstarUI
@@ -17,16 +18,14 @@
         private let station = ShotStation()
         private let spectrum = CallSpectrum()
         private var session: CallSession!
-        private var suite = ""
         private var time = 1000.0
 
         override func setUp() async throws {
-            suite = "astar.spectrum.\(UUID().uuidString)"
             session = CallSession(
                 station: station, hasCredentials: false,
                 dmrPasswords: InMemoryDmrPasswordStore(),
                 echolinkPasswords: InMemoryEchoLinkCredentialStore(),
-                userDefaults: UserDefaults(suiteName: suite)!)
+                userDefaults: ScratchSuite("spectrum").defaults)
             spectrum.attach(session: session)
             spectrum.clock = { [weak self] in self?.time ?? 0 }
         }
@@ -34,7 +33,6 @@
         override func tearDown() async throws {
             spectrum.stop()
             session = nil
-            UserDefaults.standard.removePersistentDomain(forName: suite)
         }
 
         private func key(_ on: Bool) {

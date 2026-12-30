@@ -13,7 +13,9 @@
     /// and that they and the microphone's sound reach the picture.
     @MainActor
     final class MicSpectrumRidgesTests: XCTestCase {
-        private let layout = MicRidgeLayout(size: CGSize(width: 448, height: 228))
+        private let layout = MicRidgeLayout(
+            size: CGSize(width: 448, height: 228), projection: .standard)
+        private let above = RidgeProjection(RidgeCamera(elevation: 90))
         /// The part of the graph the ridges are drawn in.
         private let ridges = CGRect(x: 0, y: 8, width: 448, height: 220)
 
@@ -29,10 +31,10 @@
                 let sound = SpectrumRidgeShape(
                     bins: [db, db], depth: 0, scale: .microphone, closed: false
                 ).path(in: ridges).boundingRect
-                XCTAssertEqual(layout.y(db), sound.minY, accuracy: 1e-4, "\(db)")
+                XCTAssertEqual(layout.level(db).left.y, sound.minY, accuracy: 1e-4, "\(db)")
             }
-            XCTAssertEqual(layout.y(-120), layout.floorY, accuracy: 1e-6)
-            XCTAssertEqual(layout.y(0), layout.y(-20), accuracy: 1e-6)
+            XCTAssertEqual(layout.level(-120).left, layout.frontFloor(at: 0))
+            XCTAssertEqual(layout.level(0).left, layout.level(-20).left)
         }
 
         /// A tone's plane stands on the floor under its peak, at the front and
@@ -51,7 +53,7 @@
                 let plane = layout.notchPlane(at: fraction)
                 XCTAssertEqual(plane.count, 4)
                 XCTAssertEqual(plane[0].x, 448 * peak, accuracy: 1e-6)
-                XCTAssertEqual(plane[0].y, layout.floorY, accuracy: 1e-6)
+                XCTAssertEqual(plane[0].y, 8 + 220 * 0.84, accuracy: 1e-6)
                 XCTAssertEqual(plane[3].x, 448 * (0.2 + 0.6 * peak), accuracy: 1e-6)
                 XCTAssertEqual(plane[3].y, 8 + 220 * 0.42, accuracy: 1e-6)
             }
@@ -68,7 +70,7 @@
                         floor.y - top.y, 220 * RidgeGeometry.frame(depth: depth).height,
                         accuracy: 1e-6)
                 }
-                XCTAssertEqual(plane[1].y, layout.y(-20), accuracy: 1e-6)
+                XCTAssertEqual(plane[1].y, layout.level(-20).left.y, accuracy: 1e-6)
             }
             for corner in layout.notchPlane(at: 0.5) {
                 XCTAssertEqual(corner.x, 224, accuracy: 1e-6)
@@ -79,7 +81,7 @@
         /// are never stronger than three, neither their faces nor their edges.
         func testManyNotchesDoNotAddUpToASolidBlock() {
             for (strength, one) in [
-                (MicSpectrumRidges.notchFill, 0.22), (MicSpectrumRidges.notchEdge, 0.6),
+                (MicRidgeMarks.notchFill, 0.22), (MicRidgeMarks.notchEdge, 0.6),
             ] {
                 for count in 1...3 {
                     XCTAssertEqual(strength(count), one, accuracy: 1e-9)
@@ -120,11 +122,156 @@
         /// A name stands on its own line, or on the other one where that would
         /// cross it out.
         func testNoLineRunsThroughATag() {
-            XCTAssertEqual(layout.tagY(above: 150, clearOf: nil), 148)
-            XCTAssertEqual(layout.tagY(above: 150, clearOf: 100), 148)
-            XCTAssertEqual(layout.tagY(above: 150, clearOf: 140), 138)
-            XCTAssertEqual(layout.tagY(above: 140, clearOf: 150), 138)
-            XCTAssertEqual(layout.tagY(above: 150, clearOf: 150), 148)
+            for (line, other, bottom) in [
+                (150.0, 100.0, 148.0), (150, 140, 138), (140, 150, 138), (150, 150, 148),
+            ] {
+                XCTAssertEqual(layout.tagY(above: line...line, clearOf: other...other), bottom)
+            }
+            XCTAssertEqual(layout.tagY(above: 150...150, clearOf: nil), 148)
+        }
+
+        // MARK: - From another angle
+
+        func testAtTheStandardAngleTheMarksAreWhereTheyWere() throws {
+            for width in [448.0, 310] {
+                let layout = MicRidgeLayout(
+                    size: CGSize(width: width, height: 228), projection: .standard)
+                func check(_ point: CGPoint, _ x: Double, _ y: Double, line: UInt = #line) {
+                    RidgeMarkTests.check(point, x, y, "\(width)", line: line)
+                }
+                for (db, level) in [(Float(-120), 0.0), (-100, 0), (-60, 0.5), (-20, 1)] {
+                    let line = layout.level(db)
+                    check(line.left, 0, 8 + 220 * (0.84 - 0.5 * level))
+                    check(line.right, width, 8 + 220 * (0.84 - 0.5 * level))
+                }
+                for fraction in [0, 0.3, 0.5, 1] {
+                    let plane = layout.notchPlane(at: fraction)
+                    let back = width * (0.2 + 0.6 * fraction)
+                    check(plane[0], width * fraction, 8 + 220 * 0.84)
+                    check(plane[1], width * fraction, 8 + 220 * 0.34)
+                    check(plane[2], back, 8 + 220 * 0.12)
+                    check(plane[3], back, 8 + 220 * 0.42)
+                }
+                let markers = layout.markers(
+                    ShotCatalog.combTones, topHz: 3900, letterWidth: 6.5)
+                XCTAssertEqual(markers.count, 6)
+                for marker in markers {
+                    check(
+                        CGPoint(x: marker.x, y: layout.numberY(of: marker)),
+                        width * marker.fraction, 8 + 220 * 0.84 + 2)
+                }
+            }
+        }
+
+        func testANotchPlaneIsALineFromAbove() throws {
+            let layout = MicRidgeLayout(size: layout.size, projection: above)
+            for fraction in [0.0, 0.3, 1] {
+                let plane = layout.notchPlane(at: fraction)
+                for (floor, top, y) in [(plane[0], plane[1], 0.84), (plane[3], plane[2], 0.12)] {
+                    RidgeMarkTests.check(floor, 448 * fraction, 8 + 220 * y)
+                    RidgeMarkTests.check(top, 448 * fraction, 8 + 220 * y)
+                }
+            }
+        }
+
+        func testLevelLinesRunAlongTheFrontRow() {
+            for camera in RidgeMarkTests.cameras {
+                let projection = RidgeProjection(camera)
+                let layout = MicRidgeLayout(size: layout.size, projection: projection)
+                for (db, level) in [(Float(-100), 0.0), (-60, 0.5), (-20, 1)] {
+                    let line = layout.level(db)
+                    for (end, along) in [(line.left, 0.0), (line.right, 1)] {
+                        let place = projection.point(along: along, age: 0, level: level)
+                        RidgeMarkTests.check(
+                            end, 448 * place.x, 8 + 220 * place.y, "\(camera) \(db)")
+                    }
+                }
+            }
+        }
+
+        /// Neither line runs through a name, at any place along it. On a
+        /// turned graph the lines are at a slant, and a name that the graph's
+        /// side pushes in lies over them.
+        func testNoLineRunsThroughANameFromAnyAngle() throws {
+            /// The height of the words' own letters, from their bottom up.
+            let letters: ClosedRange<CGFloat> = 2...10
+            for width in [278.0, 310, 448] {
+                for camera in RidgeMarkTests.cameras where camera.levelMarkOpacity > 0 {
+                    let layout = MicRidgeLayout(
+                        size: CGSize(width: width, height: 228),
+                        projection: RidgeProjection(camera))
+                    for (threshold, background) in [
+                        (-60, -84), (-60, -64), (-64, -60), (-40, -80), (-90, -70), (-60, -60),
+                    ] as [(Float, Float)] {
+                        let tags = layout.levelTags(threshold: threshold, background: background)
+                        let place = try XCTUnwrap(tags.background)
+                        let room = MicRidgeMarks.levelTagWidth
+                        for (name, start, bottom) in [
+                            ("background", max(0, place.x - room), place.y),
+                            ("threshold", min(width - room, tags.threshold.x), tags.threshold.y),
+                        ] {
+                            for line in [layout.level(threshold), layout.level(background)] {
+                                for x in stride(from: start, through: start + room, by: 1)
+                                where (line.left.x...line.right.x).contains(x) {
+                                    let part = (x - line.left.x) / (line.right.x - line.left.x)
+                                    let y = line.left.y + (line.right.y - line.left.y) * part
+                                    XCTAssertFalse(
+                                        letters.contains(bottom - y),
+                                        "\(name), \(threshold)/\(background), \(width), \(camera)")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        func testTheRoomForANameFitsTheName() throws {
+            for text in ["background −100 dBFS", "background −84 dBFS", "threshold −100 dBFS"] {
+                let renderer = ImageRenderer(
+                    content: Text(text).font(.system(size: 9)).padding(.horizontal, 2))
+                renderer.scale = 8
+                let drawn = CGFloat(try XCTUnwrap(renderer.cgImage).width) / 8
+                XCTAssertLessThanOrEqual(drawn, MicRidgeMarks.levelTagWidth, text)
+                XCTAssertGreaterThan(drawn, MicRidgeMarks.levelTagWidth - 20, text)
+            }
+        }
+
+        /// A name is kept clear of the other line as that is at the name's own
+        /// end. On a turned graph the lines are elsewhere at the other end.
+        func testANameIsKeptClearOfTheOtherLineAtItsOwnEnd() throws {
+            for turn in [-45.0, 45] {
+                let projection = RidgeProjection(RidgeCamera(elevation: 20, turn: turn))
+                let layout = MicRidgeLayout(size: layout.size, projection: projection)
+                /// Where a level of `db` is at the left end (0) or the right (1).
+                func end(_ db: Double, _ along: Double) -> CGPoint {
+                    let place = projection.point(along: along, age: 0, level: (db + 100) / 80)
+                    return CGPoint(x: 448 * place.x, y: 8 + 220 * place.y)
+                }
+                // Two levels so close that the lower one's name has to stand on
+                // the higher one, first the threshold's line and then the
+                // background's.
+                for (threshold, background) in [(-60.0, -64.0), (-64, -60)] {
+                    let higher = max(threshold, background)
+                    for along in [0.0, 1] {
+                        let gap = end(-64, along).y - end(-60, along).y
+                        XCTAssertTrue((1..<14).contains(gap), "\(gap)")
+                    }
+                    XCTAssertGreaterThan(abs(end(-60, 0).y - end(-60, 1).y), 20)
+                    let tags = layout.levelTags(
+                        threshold: Float(threshold), background: Float(background))
+                    let what = "\(threshold), \(background), \(turn)"
+                    RidgeMarkTests.check(
+                        try XCTUnwrap(tags.background), end(background, 0).x,
+                        end(higher, 0).y - 2, "background, \(what)")
+                    RidgeMarkTests.check(
+                        tags.threshold, end(threshold, 1).x, end(higher, 1).y - 2,
+                        "threshold, \(what)")
+                }
+                let alone = layout.levelTags(threshold: -60, background: nil)
+                XCTAssertNil(alone.background)
+                RidgeMarkTests.check(alone.threshold, end(-60, 1).x, end(-60, 1).y - 2)
+            }
         }
 
         // MARK: - What is drawn
@@ -148,6 +295,19 @@
                     )
                     .environment(\.ridgeRenderer, .shapes)
                     .environment(\.colorScheme, scheme), size: layout.size)
+            }
+
+            /// Where the marks of a graph with notches are in its picture. The
+            /// notches' numbers have a row, so the floor is a little higher
+            /// than without any: compare it only with one that has some too.
+            private var drawn: MicRidgeLayout {
+                let room = RidgeFrequencyMarks.room(
+                    letterWidth: RidgeFrequencyMarks.usualLetterWidth, hasRowAbove: true)
+                return MicRidgeLayout(
+                    size: CGSize(
+                        width: layout.size.width,
+                        height: RidgeGeometry.drawingHeight(in: layout.size.height, room: room)),
+                    projection: .standard)
             }
 
             /// Whether anything but the panel is drawn at the top left, where
@@ -181,14 +341,14 @@
             /// A plane in the middle shows only its edge. That is a whole line
             /// from its top to the floor.
             func testAPlaneSeenEdgeOnIsStillALine() throws {
-                let plain = try graph()
+                let plain = try graph(peaks: [3900])
                 let marked = try graph(peaks: [625])
-                let fraction = try XCTUnwrap(layout.fraction(hz: 625, topHz: 3900))
-                let x = Int(layout.size.width * fraction)
+                let fraction = try XCTUnwrap(drawn.fraction(hz: 625, topHz: 3900))
+                let x = Int(drawn.size.width * fraction)
                 XCTAssertEqual(Double(x), 224, accuracy: 4)
                 // The threshold's line crosses it at one place.
-                let threshold = Int(layout.y(-60))
-                for y in Int(layout.y(-20)) + 2..<Int(layout.floorY) - 1
+                let threshold = Int(drawn.level(-60).left.y)
+                for y in Int(drawn.level(-20).left.y) + 2..<Int(drawn.frontFloor(at: 0).y) - 1
                 where abs(y - threshold) > 1 {
                     let reddest = (x - 3...x + 3).map { red(marked, plain, x: $0, y: y) }.max()
                     XCTAssertGreaterThan(reddest ?? 0, 50, "row \(y)")
@@ -197,10 +357,10 @@
 
             /// A plane at the side has a faint face inside a stronger edge.
             func testAPlaneIsFaintInsideItsEdge() throws {
-                let plain = try graph()
+                let plain = try graph(peaks: [100])
                 let marked = try graph(peaks: [3100])
-                let plane = layout.notchPlane(
-                    at: try XCTUnwrap(layout.fraction(hz: 3100, topHz: 3900)))
+                let plane = drawn.notchPlane(
+                    at: try XCTUnwrap(drawn.fraction(hz: 3100, topHz: 3900)))
                 let x = Int((plane[0].x + plane[3].x) / 2)
                 let y = Int(plane.map(\.y).reduce(0, +) / 4)
                 let face = red(marked, plain, x: x, y: y)
@@ -217,6 +377,71 @@
                     layout.fraction(hz: 3400, topHz: 3900), layout.fraction(hz: 3415, topHz: 3900))
                 let one = try graph(peaks: [3400])
                 XCTAssertEqual(try graph(peaks: [3400, 3415]).changes(from: one), "")
+            }
+
+            /// The marks alone, over the panel, as a camera sees them.
+            private func marks(
+                _ camera: RidgeCamera, peaks: [Double] = [], threshold: Double = -60,
+                background: Float? = nil
+            ) throws -> Picture {
+                try Picture(
+                    of: ZStack {
+                        RidgePanel()
+                        MicRidgeMarks(
+                            projection: RidgeProjection(camera), topHz: 3900, peaks: peaks,
+                            thresholdDbfs: threshold, backgroundDbfs: background)
+                    }, size: layout.size)
+            }
+
+            /// A plane seen from above has no width. Its edge is a line along
+            /// the floor, from the front to the back.
+            func testAPlaneSeenFromAboveIsStillALine() throws {
+                let camera = RidgeCamera(elevation: 90)
+                let plain = try marks(camera)
+                let marked = try marks(camera, peaks: [1950])
+                let fraction = try XCTUnwrap(layout.fraction(hz: 1950, topHz: 3900))
+                let x = Int(layout.size.width * fraction)
+                for y in Int(8 + 220 * 0.12) + 2..<Int(8 + 220 * 0.84) - 1 {
+                    let reddest = (x - 3...x + 3).map { red(marked, plain, x: $0, y: y) }.max()
+                    XCTAssertGreaterThan(reddest ?? 0, 50, "row \(y)")
+                }
+            }
+
+            /// Half as strong at 65 degrees, and not there at all from 75.
+            func testLevelLinesAndTheirNamesFadeOut() throws {
+                let bare = try Picture(of: RidgePanel(), size: layout.size)
+                func strength(_ elevation: Double) throws -> Double {
+                    try marks(RidgeCamera(elevation: elevation), background: -80)
+                        .meanDifference(from: bare).max()
+                }
+                let (full, half) = (try strength(55), try strength(65))
+                XCTAssertEqual(half / full, 0.5, accuracy: 0.1)
+                for elevation in [75.0, 90] {
+                    let picture = try marks(RidgeCamera(elevation: elevation), background: -80)
+                    XCTAssertEqual(picture.changes(from: bare), "", "\(elevation)")
+                }
+            }
+
+            /// The numbers and frequencies of a turned graph are in front of
+            /// its front edge. The names of the levels keep out of there.
+            func testNoNameIsInFrontOfTheFrontEdge() throws {
+                let bare = try Picture(of: RidgePanel(), size: layout.size)
+                for turn in [-45.0, 45] {
+                    let camera = RidgeCamera(elevation: 40, turn: turn)
+                    let seen = MicRidgeLayout(
+                        size: layout.size, projection: RidgeProjection(camera))
+                    let (left, right) = (seen.frontFloor(at: 0), seen.frontFloor(at: 1))
+                    let picture = try marks(camera, background: -84)
+                    XCTAssertNotEqual(picture.changes(from: bare), "")
+                    for x in Int(left.x) + 2..<Int(right.x) - 2 {
+                        let part = (Double(x) - left.x) / (right.x - left.x)
+                        let edge = Int(left.y + (right.y - left.y) * part)
+                        for y in edge + 2..<228 {
+                            XCTAssertEqual(
+                                red(picture, bare, x: x, y: y), 0, "\(x), \(y), \(turn)")
+                        }
+                    }
+                }
             }
 
             func testTheMarksAreTheSameOnALightAndADarkPage() throws {

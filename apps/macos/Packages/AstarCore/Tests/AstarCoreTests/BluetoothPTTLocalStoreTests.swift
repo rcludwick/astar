@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -10,7 +11,6 @@ import XCTest
 /// identifier, never to its advertised name. These confirmations are per-Mac
 /// and live under `blePTT.confirmed`, a prefix no export section takes.
 final class BluetoothPTTLocalStoreTests: XCTestCase {
-    private var suite = ""
     private var defaults: UserDefaults!
     private var store: UserDefaultsBluetoothPTTLocalStore!
 
@@ -21,14 +21,8 @@ final class BluetoothPTTLocalStoreTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suite = "astar.tests.bleptt.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)
+        defaults = ScratchSuite("bleptt").defaults
         store = UserDefaultsBluetoothPTTLocalStore(defaults)
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
-        super.tearDown()
     }
 
     private func confirmation(_ id: UUID, _ name: String = "B02PTT-6522") -> BLEConfirmation {

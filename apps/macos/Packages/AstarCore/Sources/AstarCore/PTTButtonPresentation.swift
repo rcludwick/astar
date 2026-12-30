@@ -108,16 +108,20 @@ public enum PTTButtonPresentation {
     ///    whatever VOX, the call state or a focused text field say now, so a
     ///    hold can never outlive the key;
     /// 2. while not keyed, a space typed into a text field passes through
-    ///    (astar-e814), before any stop or key;
+    ///    (astar-e814), before any stop or key, and one pressed on a list's
+    ///    option (`picking`) goes to that option. Its repeats do not: Space
+    ///    already held for something else when an option gets the keyboard
+    ///    must not pick it;
     /// 3. with VOX on and something holding, a fresh keyDown is the universal
     ///    stop and every other Space event is swallowed;
     /// 4. otherwise hold-to-talk, only on an answered call with VOX off and
     ///    transmit allowed.
     public static func spaceAction(
         isKeyUp: Bool, isRepeat: Bool, keyed: Bool, typing: Bool, answered: Bool,
-        voxEnabled: Bool, canTransmit: Bool, manualPressStops: Bool
+        voxEnabled: Bool, canTransmit: Bool, manualPressStops: Bool, picking: Bool = false
     ) -> SpaceAction {
         if isKeyUp, keyed { return .release }
+        if !keyed, picking, isRepeat, !isKeyUp { return .consume }
         if !keyed, typing { return .passThrough }
         if spaceStopsWithVox(
             answered: answered, voxEnabled: voxEnabled, manualPressStops: manualPressStops)

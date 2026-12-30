@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
+import AstarTestSupport
 import XCTest
 
 @testable import AstarCore
@@ -12,16 +13,12 @@ import XCTest
 /// field wearing two hats.
 final class CallSessionRadioIDTests: XCTestCase {
 
-    private func scratchDefaults() -> (UserDefaults, String) {
-        let suite = "astar.tests.radioid.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return (defaults, suite)
+    private func scratchDefaults() -> UserDefaults {
+        ScratchSuite("radioid").defaults
     }
 
     func testStartsEmptyAndPersistsUnderItsOwnKey() {
-        let (defaults, suite) = scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults()
 
         let session = CallSession(station: FakeStation(), userDefaults: defaults)
         XCTAssertEqual(session.dmrRadioID, "")
@@ -31,8 +28,7 @@ final class CallSessionRadioIDTests: XCTestCase {
     }
 
     func testSurvivesRelaunch() {
-        let (defaults, suite) = scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults()
 
         CallSession(station: FakeStation(), userDefaults: defaults).dmrRadioID = "3153591"
         let reopened = CallSession(station: FakeStation(), userDefaults: defaults)
@@ -40,8 +36,7 @@ final class CallSessionRadioIDTests: XCTestCase {
     }
 
     func testNonDigitsNeverReachTheStoredValue() {
-        let (defaults, suite) = scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults()
 
         let session = CallSession(station: FakeStation(), userDefaults: defaults)
         session.dmrRadioID = "DMR 315-3591"
@@ -52,8 +47,7 @@ final class CallSessionRadioIDTests: XCTestCase {
     /// A defaults domain edited by hand (or written by a build that validated
     /// differently) is not a trusted source.
     func testAStoredValueIsSanitisedOnLoad() {
-        let (defaults, suite) = scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults()
 
         defaults.set("31x53591!!!!!!!!!", forKey: "dmr.radioId")
         let session = CallSession(station: FakeStation(), userDefaults: defaults)
@@ -63,8 +57,7 @@ final class CallSessionRadioIDTests: XCTestCase {
     /// The whole point of the field: DMR's identity is not the callsign, so
     /// writing one must not disturb the other.
     func testTheRadioIDAndTheCallsignAreIndependent() {
-        let (defaults, suite) = scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults()
 
         let session = CallSession(station: FakeStation(), userDefaults: defaults)
         session.operatorCallsign = "AJ7HR"
