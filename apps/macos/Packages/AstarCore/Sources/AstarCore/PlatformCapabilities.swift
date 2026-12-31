@@ -26,6 +26,18 @@ public enum PlatformCapabilities {
         #endif
     }()
 
+    /// The keys a Bluetooth button has besides push-to-talk, such as the
+    /// M600's volume and channel keys. astar reads them through the Mac's
+    /// Input Monitoring; a phone has no such thing, so nothing there may
+    /// offer them.
+    public static let remoteKeys: Bool = {
+        #if os(macOS)
+            return true
+        #else
+            return false
+        #endif
+    }()
+
     /// Whether a session may offer picture sending at all: the engine build
     /// carries the sender (`Station.pictureSendingCompiled`, true in every
     /// xcframework slice) AND this platform has a control that reaches it.

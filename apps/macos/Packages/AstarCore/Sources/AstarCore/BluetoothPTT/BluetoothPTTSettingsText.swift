@@ -131,7 +131,7 @@ public struct BluetoothPTTSettingsLink: Equatable, Sendable {
 /// decisions the settings views make.
 public enum BluetoothPTTSettingsText {
     public static let searchButton = "Search"
-    public static let confirmedOnThisMac = "Confirmed on this Mac"
+    public static let confirmedOnThisMac = "Confirmed on this \(DeviceWords.device)"
     public static let selfTestHeading = "PTT self-test"
     public static let selfTestIdle = "Press and hold the PTT button."
     public static let selfTestDetected = "Button press detected."
@@ -149,7 +149,7 @@ public enum BluetoothPTTSettingsText {
     /// The one action that starts Bluetooth for an imported or unconfirmed
     /// spec: nothing touches Bluetooth until this is clicked.
     public static func setUpButton(shortName: String) -> String {
-        "Set up the \(shortName) on this Mac"
+        "Set up the \(shortName) on this \(DeviceWords.device)"
     }
 
     public static func deviceRowText(advertisedName: String, displayName: String) -> String {
@@ -201,7 +201,7 @@ public enum BluetoothPTTSettingsText {
         isSearching: Bool, hasSearched: Bool, foundCount: Int, shortName: String
     ) -> String? {
         guard hasSearched, !isSearching, foundCount == 0 else { return nil }
-        return "No \(shortName) found. Turn it on and keep it near this Mac."
+        return "No \(shortName) found. Turn it on and keep it near this \(DeviceWords.device)."
     }
 
     public static func lastRSSIText(_ rssi: Int16?) -> String {
@@ -342,7 +342,8 @@ public enum BluetoothPTTSettingsText {
         // device never reads as present even when it is paired.
         if access == .denied { return "Extra keys need Input Monitoring." }
         if !present {
-            return "Pair the \(shortName) in System Settings to use its +/− and ←/→ keys."
+            return "Pair the \(shortName) in \(DeviceWords.settingsApp) to use its "
+                + "+/− and ←/→ keys."
         }
         return nil
     }

@@ -23,6 +23,7 @@ import SwiftUI
 struct BluetoothPTTChip: View {
     @Environment(CallSession.self) private var session
     @Environment(BluetoothPTTController.self) private var bluetooth
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         if let device = bluetooth.device,
@@ -39,7 +40,7 @@ struct BluetoothPTTChip: View {
             }
             .font(.astar(.caption))
             .foregroundStyle(toneColor)
-            .lineLimit(1)
+            .lineLimit(textSize.stacksRows ? nil : 1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14)
             .padding(.bottom, 8)

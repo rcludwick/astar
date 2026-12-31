@@ -80,7 +80,10 @@ extension MainPanel {
         return "\(appVersion) (\(stamp))"
     }()
 
-    var footer: some View {
+    var footer: some View { footer(version: Self.versionLabel) }
+
+    /// `version` is passed in for a test, whose own bundle has none.
+    func footer(version: String) -> some View {
         HStack(spacing: 12) {
             settingsButton
             // The running build's version, so a user can say what they're on
@@ -90,13 +93,14 @@ extension MainPanel {
             // width only *looks* centred at one popover size, and the window is
             // resizable (minWidth 310) with a text size the user controls, so it
             // would drift off-centre or collide. fixedSize + lineLimit(1) keep it
-            // from ever truncating; the Spacer absorbs the slack instead.
-            Text(Self.versionLabel)
+            // from ever truncating; the Spacer absorbs the slack instead. With
+            // larger text on a phone it wraps: a development build's is long.
+            Text(version)
                 .font(.astar(.caption2))
                 .monospacedDigit()
                 .foregroundStyle(AstarTone.secondary)
-                .lineLimit(1)
-                .fixedSize()
+                .lineLimit(textSize.isAboveUsual ? nil : 1)
+                .fixedSize(horizontal: !textSize.isAboveUsual, vertical: true)
                 .textSelection(.enabled)
                 .help("astar version \(Self.versionFull)")
                 .accessibilityLabel("astar version \(Self.versionFull)")
@@ -120,7 +124,7 @@ extension MainPanel {
     /// which is worth saying because every other digital mode but M17
     /// does.
     var inTestingDialNote: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        AstarRowOrColumn(alignment: .firstTextBaseline, spacing: 6) {
             InTestingTag(network: selectedNetwork)
             Text(inTestingDialCaption)
                 .font(.astar(.caption))
@@ -136,6 +140,6 @@ extension MainPanel {
     /// visible text and the spoken one can never disagree.
     private var inTestingDialCaption: String {
         "Receive only for now. No dongle needed — astar decodes "
-            + "\(selectedNetwork.displayName) on this Mac."
+            + "\(selectedNetwork.displayName) on this \(DeviceWords.device)."
     }
 }

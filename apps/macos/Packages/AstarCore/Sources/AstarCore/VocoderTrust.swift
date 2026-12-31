@@ -305,7 +305,7 @@ public enum VocoderModeRow: String, CaseIterable, Identifiable, Sendable {
     /// Why the reference is greyed out. Lower-case start: it is spliced into a
     /// sentence, and capitalised when it stands alone.
     public static let m17ReferenceMissing =
-        "the Codec 2 reference library isn’t available in this build or on this Mac."
+        "the Codec 2 reference library isn’t available in this build or on this \(DeviceWords.device)."
     public static let m17Caption =
         "Both sound the same on the air; astar’s own needs nothing installed."
     /// The caption under a chosen vocals vocoder.
@@ -531,7 +531,8 @@ public final class VocoderSettings {
     /// tells the engine with each trusted stick's PRODID, and re-reads the
     /// engine's stick list.
     public func chooseStick(_ serial: String?) {
-        let choice = serial.flatMap { serials.contains($0) ? $0 : nil } ?? StickChoiceSettings.automatic
+        let choice =
+            serial.flatMap { serials.contains($0) ? $0 : nil } ?? StickChoiceSettings.automatic
         stickChoice = choice
         StickChoiceSettings.save(choice, dstarDefaults)
         onStickChoiceChanged(choice, StickChoiceSettings.chips(from: trusted))

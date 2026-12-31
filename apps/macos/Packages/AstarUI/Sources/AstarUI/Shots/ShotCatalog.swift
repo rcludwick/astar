@@ -222,6 +222,7 @@ public enum ShotCatalog {
     static let bluetoothUnit = UUID(uuidString: "5A0C0000-0000-4000-8000-000000000001")!
     static let bluetoothName = "B02PTT-0000"
     static let bluetoothDeviceID = "inrico-b02ptt"
+    static let m600Name = "PTT-M600"
 
     /// The saved config the setup change check switches to: a headset,
     /// so applying it opens no serial device.
@@ -282,6 +283,30 @@ public enum ShotCatalog {
         env.station.p25 = p25State(talker: talker)
         env.station.snapshot = snap
         env.session.poll()
+    }
+
+    /// An M17 call with a talker on the air and three stations heard. The dial
+    /// reaches only `ShotStation`.
+    @MainActor
+    static func m17Receiving(_ env: ShotEnvironment) {
+        try? env.session.connect(node: "M17-002 A", network: .m17)
+        var snap = ShotStation.answered
+        snap.negotiatedFormat = nil
+        snap.m17Active = true
+        snap.rxDB = ShotStation.rxDB86
+        snap.remotePTT = true
+        env.station.m17 = M17State(link: .linked, receiving: true, talker: callsign)
+        env.station.heardList = heardList(network: "m17")
+        env.station.snapshot = snap
+        env.session.poll()
+    }
+
+    static func heardList(network: String) -> [HeardEntry] {
+        [
+            HeardEntry(callsign: callsign, network: network, ageMs: 4_000),
+            HeardEntry(callsign: "\(callsign) B", network: network, ageMs: 95_000),
+            HeardEntry(callsign: "\(callsign) C", network: network, ageMs: 3_700_000),
+        ]
     }
 
     /// The talker the P25 picture shows, and the one the talker change
@@ -354,25 +379,26 @@ public enum ShotCatalog {
     /// Attach the Bluetooth button with one unit confirmed, adapter on,
     /// searching. Builds only the no-op central; nothing is opened.
     @MainActor
-    static func bluetoothSearching(_ env: ShotEnvironment) {
+    static func bluetoothSearching(
+        _ env: ShotEnvironment, deviceID: String = bluetoothDeviceID, name: String = bluetoothName
+    ) {
         UserDefaultsBluetoothPTTLocalStore(env.defaults).confirm(
             BLEConfirmation(
-                platformID: bluetoothUnit, advertisedName: bluetoothName,
+                platformID: bluetoothUnit, advertisedName: name,
                 confirmedAt: ShotEnvironment.frozenNow),
-            deviceID: bluetoothDeviceID)
-        env.bluetooth.attach(
-            session: env.session, spec: BluetoothPTTSpec(deviceID: bluetoothDeviceID))
+            deviceID: deviceID)
+        env.bluetooth.attach(session: env.session, spec: BluetoothPTTSpec(deviceID: deviceID))
         env.bluetooth.centralAdapterChanged(.on)
     }
 
     /// The searching unit is found, linked and subscribed, fed by hand
     /// through the controller's own delegate methods.
     @MainActor
-    static func bluetoothConnect(_ env: ShotEnvironment) {
+    static func bluetoothConnect(_ env: ShotEnvironment, name: String = bluetoothName) {
         guard let device = env.bluetooth.device else { return }
         let bt = env.bluetooth
         bt.centralDiscovered(
-            BLEPeripheralRef(identifier: bluetoothUnit, name: bluetoothName), rssi: -55)
+            BLEPeripheralRef(identifier: bluetoothUnit, name: name), rssi: -55)
         bt.centralConnected(bluetoothUnit, epoch: 1)
         bt.centralDiscoveredGATT(
             bluetoothUnit, epoch: 1,
@@ -730,6 +756,19 @@ public enum ShotCatalog {
             }
     }
 
+    /// The headset config, in use, with a Bluetooth button that is linked.
+    @MainActor
+    static func linkedConfig(_ env: ShotEnvironment, deviceID: String, name: String) {
+        bluetoothSearching(env, deviceID: deviceID, name: name)
+        var setup = headsetSetup
+        setup.bluetoothPTT = BluetoothPTTSpec(deviceID: deviceID)
+        env.setups.update(setup)
+        env.setups.apply(id: setup.id)
+        env.setups.focusNewID = setup.id
+        env.bluetooth.centralAdapterChanged(.on)
+        bluetoothConnect(env, name: name)
+    }
+
     /// Parts of Settings that take a press to reach: a favorite with its own
     /// talk timer, a Bluetooth button's part of a config, and Export's sheet.
     static var settingsExtras: [ShotState] {
@@ -740,14 +779,7 @@ public enum ShotCatalog {
             + both("config-card-bluetooth", size: settingsSize) { env in
                 // Before the config is applied, which attaches the button: one
                 // that is not confirmed by then stays "not set up".
-                bluetoothSearching(env)
-                var setup = headsetSetup
-                setup.bluetoothPTT = BluetoothPTTSpec(deviceID: bluetoothDeviceID)
-                env.setups.update(setup)
-                env.setups.apply(id: setup.id)
-                env.setups.focusNewID = setup.id
-                env.bluetooth.centralAdapterChanged(.on)
-                bluetoothConnect(env)
+                linkedConfig(env, deviceID: bluetoothDeviceID, name: bluetoothName)
                 openSettings(env, expanded: .savedConfigs)
             }.map {
                 var state = $0
@@ -897,9 +929,13 @@ public enum ShotCatalog {
 
     /// Forty made-up talkgroups: no real network publishes these.
     static let dmrMadeUpTalkgroups: [DmrTalkgroup] =
-        [DmrTalkgroup(tg: 91, name: "Test Worldwide"), DmrTalkgroup(tg: 93, name: "Test North America")]
+        [
+            DmrTalkgroup(tg: 91, name: "Test Worldwide"),
+            DmrTalkgroup(tg: 93, name: "Test North America"),
+        ]
         + (1...38).map { n in
-            DmrTalkgroup(tg: UInt32(3100 + n), name: n % 5 == 0 ? "Test Region \(n)" : "Local Net \(n)")
+            DmrTalkgroup(
+                tg: UInt32(3100 + n), name: n % 5 == 0 ? "Test Region \(n)" : "Local Net \(n)")
         }
 
     static let dmrMadeUpCredit = "Talkgroup list: made up for the picture check (CC BY 4.0)"
@@ -934,7 +970,8 @@ public enum ShotCatalog {
                             )
                             .frame(
                                 width: dmrTalkgroupSearchSize.width,
-                                height: dmrTalkgroupSearchSize.height)
+                                height: dmrTalkgroupSearchSize.height
+                            )
                             .background(Color.windowBackground))
                     })
             }
@@ -1044,7 +1081,8 @@ public enum ShotCatalog {
             }
             + wizardBoth("wizard-allstar") { wizardAtNetwork($0, .allstar) }
             + wizardBoth("wizard-allstar-saved") { env in
-                precondition(ProcessStorage.keychainIsInMemory, "this would write the real Keychain")
+                precondition(
+                    ProcessStorage.keychainIsInMemory, "this would write the real Keychain")
                 try? KeychainCredentialStore().save(
                     Credentials(portalUser: callsign, portalPass: madeUpPassword))
                 wizardAtNetwork(env, .allstar)
@@ -1279,8 +1317,8 @@ public enum ShotCatalog {
     public static var all: [ShotState] {
         mainPanel + openPanes + everyNetworkSearch + settings + settingsExtras
             + largeTextSettings + signIn + settingsTests + micAnalyzer + sendPicture
-            + setupWizard + largeTextPanes + dmrTalkgroups + phoneOnly + [largeTextSpectrum]
-            + tightAudio + ControlGallery.states
+            + setupWizard + largeTextPanes + dmrTalkgroups + phoneOnly + phoneCalls
+            + [largeTextSpectrum] + tightAudio + largeTextPanel + ControlGallery.states
     }
 
     /// The states the Mac draws.
@@ -1328,8 +1366,8 @@ public enum ShotCatalog {
 
     /// Quick settings and a config's card where they have the least room: in the
     /// Mac window at its narrowest, and on a phone at an accessibility text size.
-    /// The phone's Quick settings is drawn without the main panel, whose other
-    /// rows are wider than the screen at that size.
+    /// The phone's Quick settings is drawn without the rest of the main panel,
+    /// which `largeTextPanel` draws.
     static var tightAudio: [ShotState] {
         let narrow = CGSize(width: narrowSize.width, height: settingsSize.height)
         let quickSettings: @MainActor (ShotEnvironment) -> Void = { env in
@@ -1361,6 +1399,83 @@ public enum ShotCatalog {
         }
         return both("quick-settings-open-310", size: narrow, quickSettings).map { $0.only([.mac]) }
             + both("config-card-open-310", size: narrow, card).map { $0.only([.mac]) } + large
+    }
+
+    /// The main panel on a phone at the largest text sizes: the largest of the
+    /// usual ones and two of the accessibility ones.
+    static var largeTextPanel: [ShotState] {
+        let sizes: [(String, DynamicTypeSize)] = [
+            ("xxxl", .xxxLarge), ("ax3", .accessibility3), ("ax5", .accessibility5),
+        ]
+        let screens: [(String, CGFloat, @MainActor (ShotEnvironment) -> Void)] = [
+            ("idle", phoneTallHeight, { _ in }),
+            ("call", phoneTallHeight, { receiving($0) }),
+            ("p25", phoneTallHeight, everyNetwork),
+            ("p25-call", phoneTallHeight, { p25Receiving($0) }),
+            ("dmr", phoneTallHeight, dmrTalkgroupsSeeded),
+            ("echolink-call", 2000, { sendOfferedOnEchoLink($0) }),
+            (
+                // A callsign, which is longer than the number dialed.
+                "echolink-callsign", 2000,
+                { env in
+                    sendOfferedOnEchoLink(env)
+                    env.station.echolink = EchoLinkState(
+                        login: .loggedIn, callsign: callsign, link: .connected,
+                        peer: "\(callsign)-R")
+                    env.session.poll()
+                }
+            ),
+            (
+                // Any taller and the simulator draws nothing but black.
+                "open", 2700,
+                { env in
+                    env.defaults.set(true, forKey: "ui.dtmfExpanded")
+                    env.defaults.set(true, forKey: "ui.quickSettingsExpanded")
+                    everyAudioRow(env)
+                    call(env)
+                }
+            ),
+        ]
+        return screens.flatMap { screen, height, setup in
+            sizes.map { suffix, textSize in
+                var state = ShotState(
+                    name: "panel-\(screen)-\(suffix)-light", scheme: .light, size: phoneSize,
+                    setup: setup,
+                    view: { AnyView(popover($0).environment(\.dynamicTypeSize, textSize)) })
+                state.platforms = [.phone]
+                state.phoneSizeOverride = CGSize(width: phoneSize.width, height: height)
+                return state
+            }
+        }
+    }
+
+    /// An M17 call, whose badges are the widest a usual text size has to fit,
+    /// and the card of a config that uses the M600, whose extra keys a phone
+    /// cannot read and so must not offer.
+    static var phoneCalls: [ShotState] {
+        let states = [
+            ShotState(
+                name: "m17-receiving-light", scheme: .light, size: phoneSize,
+                setup: { m17Receiving($0) }, view: { popover($0) }),
+            ShotState(
+                name: "m17-receiving-ax3-light", scheme: .light, size: phoneSize,
+                setup: { m17Receiving($0) },
+                view: { AnyView(popover($0).environment(\.dynamicTypeSize, .accessibility3)) }),
+            ShotState(
+                name: "config-card-m600-light", scheme: .light, size: phoneSize,
+                setup: { env in
+                    linkedConfig(env, deviceID: PushToTalkStep.m600ID, name: m600Name)
+                    openSettings(env, expanded: .savedConfigs)
+                },
+                view: { popover($0) }),
+        ]
+        let heights: [CGFloat] = [phoneSize.height, phoneTallHeight, 2000]
+        return zip(states, heights).map { state, height in
+            var state = state
+            state.platforms = [.phone]
+            state.phoneSizeOverride = CGSize(width: phoneSize.width, height: height)
+            return state
+        }
     }
 
     /// Pictures only a phone has. `phone-landscape` is a call being received

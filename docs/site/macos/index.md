@@ -14,7 +14,7 @@ Dock**. The change applies immediately and persists across launches.
 
 <figure markdown="span">
   ![The astar window on macOS: connected to a node, with live TX and RX meters, the levels graph, the 3D spectrum, and the DTMF dialpad open](../images/macos-app-3d.png){ width="364" }
-  <figcaption>Connected, receiving, with the 3D spectrum and dialpad open.</figcaption>
+  <figcaption>Connected, receiving, with the 3D spectrum and dialpad open. The gear at the top right opens Settings.</figcaption>
 </figure>
 
 [Download astar.dmg](https://github.com/rcludwick/astar/releases/latest){ .md-button .md-button--primary }

@@ -257,8 +257,10 @@ cbindgen:
 # starts), and the xombe stick rules (no xombe code fetched or tracked, RATET
 # only for a xombe stick, 1200 baud refused, XOMBE_STICK_TESTS never armed),
 # the app's look coming from AstarUI's Design/ and Controls/ and the
-# AstarIcon table, and no test or picture check naming a preferences suite
-# that would leave files in ~/Library/Preferences.
+# AstarIcon table, no test or picture check naming a preferences suite
+# that would leave files in ~/Library/Preferences, and Whisper (C++) linked
+# only by the speech helper, which no other crate links and which has no HTTP
+# client.
 # Each prints one line; run them before a push.
 guards:
     ./ci/guard-safety-env.sh
@@ -275,6 +277,7 @@ guards:
     ./ci/guard-echolink.sh
     ./ci/guard-packet-log.sh
     ./ci/guard-netrec-receive-only.sh
+    ./ci/guard-speech.sh
     ./ci/guard-sstv.sh
     ./ci/guard-xombe.sh
     ./ci/guard-binding-path.sh
@@ -685,8 +688,8 @@ mutants-ble-ptt:
 #
 # The everyday Rust gate, every check at once: fmt, clippy, tests, header drift, feature checks, guards.
 [parallel]
-ci: (ci-step "fmt-check") (ci-step "clippy") (ci-step "test-ci") (ci-step "cbindgen") (ci-step "version-check") (ci-step "release-test") (ci-step "deploy-verify-test") (ci-step "public-check") (ci-step "dns-check") (ci-step "auth-check") (ci-step "http-check") (ci-step "gsm-check") (ci-step "soft-ambe-check") (ci-step "imbe-check") (ci-step "p25-check") (ci-step "picture-ffi-check") (ci-step "ci-guards")
-    @echo "✓ ci: fmt + clippy + test + cbindgen + version-check + release-test + deploy-verify-test + public-check + dns-check + auth-check + http-check + gsm-check + soft-ambe-check + imbe-check + p25-check + picture-ffi-check + codec2-licensing-guard + discord-guard + tiny-http-guard + echolink-guard + packet-log-guard + netrec-guard + ble-ptt-guard + sstv-guard + p25-imbe-guard + binding-path-guard + ui-look-guard + test-defaults-guard + vocals-guard passed"
+ci: (ci-step "fmt-check") (ci-step "clippy") (ci-step "test-ci") (ci-step "cbindgen") (ci-step "version-check") (ci-step "release-test") (ci-step "deploy-verify-test") (ci-step "public-check") (ci-step "dns-check") (ci-step "auth-check") (ci-step "http-check") (ci-step "gsm-check") (ci-step "speech-download-check") (ci-step "soft-ambe-check") (ci-step "imbe-check") (ci-step "p25-check") (ci-step "picture-ffi-check") (ci-step "ci-guards")
+    @echo "✓ ci: fmt + clippy + test + cbindgen + version-check + release-test + deploy-verify-test + public-check + dns-check + auth-check + http-check + gsm-check + speech-download-check + soft-ambe-check + imbe-check + p25-check + picture-ffi-check + codec2-licensing-guard + discord-guard + tiny-http-guard + echolink-guard + packet-log-guard + netrec-guard + ble-ptt-guard + speech-guard + sstv-guard + p25-imbe-guard + binding-path-guard + ui-look-guard + test-defaults-guard + vocals-guard passed"
 
 # One `just ci` check, run quietly (see ci/ci-step.sh).
 [private]
@@ -702,6 +705,8 @@ ci-guards:
     ./ci/guard-packet-log.sh
     ./ci/guard-netrec-receive-only.sh
     ./ci/guard-ble-ptt.sh
+    ./ci/guard-speech.sh --self-test
+    ./ci/guard-speech.sh
     ./ci/guard-sstv.sh --self-test
     ./ci/guard-sstv.sh
     ./ci/guard-xombe.sh --self-test
@@ -735,6 +740,41 @@ gsm-check:
     cargo clippy --target-dir target/ci-features -p astar-codec --all-targets --features gsm -- -D warnings
     cargo test --target-dir target/ci-features -p astar-codec --features gsm
     @echo "✓ gsm-check: clippy + tests with --features gsm passed"
+
+# astar-transcript's opt-in features, which a default `just clippy`/`just test`
+# never compiles: `download` (fetching the speech models) and `check` (the tool
+# that measures the helper; it includes `download`). `download` is linted alone
+# as well, being the set that will ship. The download tests fetch from a server
+# of their own on 127.0.0.1, never from the publishers.
+speech-download-check:
+    cargo clippy --target-dir target/ci-features -p astar-transcript --all-targets --features download -- -D warnings
+    cargo clippy --target-dir target/ci-features -p astar-transcript --all-targets --features check -- -D warnings
+    cargo test --target-dir target/ci-features -p astar-transcript --features check
+    @echo "✓ speech-download-check: clippy with --features download and check, tests with check, passed"
+
+# Neither `just ci` nor the CI runner compiles the Whisper code of
+# crates/astar-speech, so run this after touching astar-transcript or
+# astar-speech. The tests that need real models return early, and still count
+# as passed, unless ASTAR_SPEECH_MODELS names the models folder. It compiles
+# whisper.cpp, so it needs cmake and clang.
+# Lint and test the speech helper with Whisper (not in `just ci`).
+speech-build-check:
+    cargo clippy --target-dir target/speech -p astar-speech --all-targets --features whisper -- -D warnings
+    cargo test --target-dir target/speech -p astar-speech --features whisper
+    cargo clippy --target-dir target/speech -p astar-transcript --all-targets --features check -- -D warnings
+    cargo test --target-dir target/speech -p astar-transcript --features check
+
+# Download speech models by name (large-v3-turbo, silero, ...) into the folder astar keeps them in.
+speech-models *names:
+    cargo run --release --target-dir target/speech -p astar-transcript --features check --example speech_check -- get {{names}}
+
+# The set folder has manifest.json and 16 kHz mono WAVs. For example:
+# `just speech-check "set folder" out.json large-v3-turbo --gate 0.4:250`. Also
+# takes --beam <n> and --cut. Relative paths start at the repository's root.
+# Measure the speech helper over a folder of overs.
+speech-check set out model *args:
+    cargo build --release --target-dir target/speech -p astar-speech --features whisper
+    cargo run --release --target-dir target/speech -p astar-transcript --features check --example speech_check -- run {{quote(set)}} {{quote(out)}} --model {{quote(model)}} --helper target/speech/release/astar-speech {{args}}
 
 # The software D-Star vocoder (astar-dstar-perens, feature `dstar-soft-ambe`,
 # off by default), which a default `just clippy`/`just test` never compiles.

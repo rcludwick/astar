@@ -98,6 +98,8 @@ struct SstvPanelView: View {
     let onDismiss: () -> Void
     let onShowAll: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     /// Tall enough to read a picture, short enough that a 640×496 one in a
     /// wide window leaves the call card in view.
     private static let maxPictureHeight: CGFloat = 300
@@ -105,6 +107,8 @@ struct SstvPanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
+            // With large text there is no room for it in the header.
+            if textSize.isAccessibilitySize { allPictures }
             picture
             footer
         }
@@ -125,10 +129,7 @@ struct SstvPanelView: View {
             Text("SSTV")
                 .font(.astar(.callout, .semibold))
             Spacer(minLength: 8)
-            Button("All Pictures", action: onShowAll)
-                .astarButton(.link)
-                .font(.astar(.callout))
-                .help("Open the window of every picture received")
+            if !textSize.isAccessibilitySize { allPictures }
             Button(action: onDismiss) {
                 AstarIconView(.cancelFill)
                     .symbolRenderingMode(.hierarchical)
@@ -139,6 +140,13 @@ struct SstvPanelView: View {
             .help("Dismiss picture")
             .accessibilityLabel("Dismiss picture")
         }
+    }
+
+    private var allPictures: some View {
+        Button("All Pictures", action: onShowAll)
+            .astarButton(.link)
+            .font(.astar(.callout))
+            .help("Open the window of every picture received")
     }
 
     private var picture: some View {
@@ -209,7 +217,7 @@ struct SstvPanelView: View {
             Text(content.caption)
                 .font(.astar(.caption))
                 .foregroundStyle(AstarTone.secondary)
-                .lineLimit(1)
+                .lineLimit(textSize.isAccessibilitySize ? nil : 1)
                 .truncationMode(.middle)
         }
     }
@@ -224,7 +232,7 @@ struct SstvPanelView: View {
             Text(content.statusText)
                 .monospacedDigit()
         }
-        .lineLimit(1)
+        .lineLimit(textSize.isAccessibilitySize ? nil : 1)
     }
 
     private var statusIcon: AstarIcon? {

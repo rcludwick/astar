@@ -102,6 +102,31 @@ enum SpectrumAxis {
         return round.filter { $0.hz <= topHz * 0.6 } + [(label: top, hz: topHz)]
     }
 
+    /// The marks whose labels fit side by side in `width` points, `textScale`
+    /// times their usual size. The top always stays; going down from it, one
+    /// that would touch the last kept is left out.
+    static func ticks(
+        topHz: Double, width: Double, binCount: Int, textScale: Double
+    ) -> [(label: String, hz: Double)] {
+        let all = ticks(topHz: topHz)
+        var kept: [(label: String, hz: Double)] = []
+        var edge = Double.infinity
+        for (i, tick) in all.enumerated().reversed() {
+            guard let at = binFraction(tick.hz, binCount: binCount, topHz: topHz) else { continue }
+            // Measured: 6 points a letter, and 3 for the point in "7.9k".
+            let letters = tick.label.reduce(0.0) { $0 + ($1 == "." ? 3 : 6) }
+            let label = letters * textScale
+            // Where `SpectrumFrequencyTicks` pins it.
+            let anchor = i == 0 ? 0 : (i == all.count - 1 ? 1 : 0.5)
+            let start = at * width - label * anchor
+            if start + label + 4 <= edge {
+                kept.append(tick)
+                edge = start
+            }
+        }
+        return kept.reversed()
+    }
+
     /// A dBFS level as the UI spells it: a typographic minus (U+2212), which
     /// aligns with digits in a monospaced-digit font where a hyphen does not.
     /// The slider's value and the canvas's line tags share it so the number
@@ -200,16 +225,24 @@ struct SpectrumFrequencyTicks: View {
     /// The top of the band the bins cover.
     let topHz: Double
 
+    @Environment(\.dynamicTypeSize) private var textSize
+    /// How much larger than usual the labels are.
+    @ScaledMetric(relativeTo: .caption2) private var textScale = 1.0
+
     var body: some View {
-        let ticks = SpectrumAxis.ticks(topHz: topHz)
         GeometryReader { geo in
+            let ticks =
+                textSize.isAboveUsual
+                ? SpectrumAxis.ticks(
+                    topHz: topHz, width: geo.size.width, binCount: binCount, textScale: textScale)
+                : SpectrumAxis.ticks(topHz: topHz)
             ForEach(ticks.indices, id: \.self) { i in
                 let tick = ticks[i]
                 if let frac = SpectrumAxis.binFraction(
                     tick.hz, binCount: binCount, topHz: topHz)
                 {
                     let anchor: UnitPoint =
-                        i == 0
+                        tick.hz <= SpectrumAxis.fLo
                         ? .bottomLeading
                         : (i == ticks.count - 1 ? .bottomTrailing : .bottom)
                     Text(tick.label).font(.astar(.caption2)).foregroundColor(AstarColor.secondary)

@@ -407,16 +407,16 @@
                 }
             }
 
-            /// Half as strong at 65 degrees, and not there at all from 75.
+            /// Half as strong at 84 degrees, and not there at all from 88.
             func testLevelLinesAndTheirNamesFadeOut() throws {
                 let bare = try Picture(of: RidgePanel(), size: layout.size)
                 func strength(_ elevation: Double) throws -> Double {
                     try marks(RidgeCamera(elevation: elevation), background: -80)
                         .meanDifference(from: bare).max()
                 }
-                let (full, half) = (try strength(55), try strength(65))
+                let (full, half) = (try strength(80), try strength(84))
                 XCTAssertEqual(half / full, 0.5, accuracy: 0.1)
-                for elevation in [75.0, 90] {
+                for elevation in [88.0, 90] {
                     let picture = try marks(RidgeCamera(elevation: elevation), background: -80)
                     XCTAssertEqual(picture.changes(from: bare), "", "\(elevation)")
                 }

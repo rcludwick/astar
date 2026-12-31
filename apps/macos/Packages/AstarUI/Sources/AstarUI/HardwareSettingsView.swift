@@ -34,7 +34,7 @@ struct HardwareSettingsView: View {
                 Label(
                     "astar opens only trusted sticks. A xombe stick is trusted when you "
                         + "plug it in; any other stick waits for Use This Stick. They stay "
-                        + "on this Mac and are never included in an exported config.",
+                        + "on this \(DeviceWords.device) and are never included in an exported config.",
                     icon: .lockShield
                 )
                 .font(.astar(.caption2))
@@ -120,7 +120,9 @@ struct HardwareSettingsView: View {
                         vocoders.setDStarVocoder(.software)
                     }
                     .controlSize(.small)
-                    .help("D-Star runs its voice on this Mac; no stick needed for it")
+                    .help(
+                        "D-Star runs its voice on this \(DeviceWords.device); no stick needed for it"
+                    )
                 }
             }
         }

@@ -373,32 +373,30 @@ struct QuickConfigView: View {
     /// profile. Selecting applies live; "+" starts a new profile; trash
     /// deletes the selected profile.
     private var micProfileRow: some View {
-        LabelledRow {
+        PickerButtonsRow(
+            "Mic Profile",
+            selection: Binding(
+                get: { session.micProfileID },
+                set: { session.setMicProfileSelection(id: $0) }),
+            options: AstarOption.micProfiles(session.micProfiles)
+        ) {
             label("Mic Profile")
-        } control: {
-            HStack(spacing: AstarSpace.gutter) {
-                AstarPickerRow(
-                    "Mic Profile",
-                    selection: Binding(
-                        get: { session.micProfileID },
-                        set: { session.setMicProfileSelection(id: $0) }),
-                    options: AstarOption.micProfiles(session.micProfiles))
-                // It only ever created a new profile — Save never overwrites — so
-                // "+" is the honest label for what this button already did.
-                AddButton(help: "Add a mic profile") {
-                    micAnalyzer.startNew(input: selectedInput)
+        } buttons: {
+            // It only ever created a new profile — Save never overwrites — so
+            // "+" is the honest label for what this button already did.
+            AddButton(help: "Add a mic profile") {
+                micAnalyzer.startNew(input: selectedInput)
+            }
+            if let id = session.micProfileID {
+                Button(role: .destructive) {
+                    session.deleteMicProfile(id: id)
+                } label: {
+                    AstarIconView(.trash)
                 }
-                if let id = session.micProfileID {
-                    Button(role: .destructive) {
-                        session.deleteMicProfile(id: id)
-                    } label: {
-                        AstarIconView(.trash)
-                    }
-                    .astarIconButton(gap: AstarSpace.gutter)
-                    .help("Delete this mic profile")
-                    // astar-a9c3 F4: icon-only.
-                    .accessibilityLabel("Delete this mic profile")
-                }
+                .astarIconButton(gap: AstarSpace.gutter)
+                .help("Delete this mic profile")
+                // astar-a9c3 F4: icon-only.
+                .accessibilityLabel("Delete this mic profile")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -630,7 +628,7 @@ struct QuickConfigView: View {
     }
 
     private static let monitorHelp =
-        "Plays a copy of what goes to Out on a second device, such as this Mac's "
+        "Plays a copy of what goes to Out on a second device, such as this \(DeviceWords.device)'s "
         + "speaker. Your own microphone is never in it."
 
     /// The reason the chosen monitor cannot play, or `nil`. Read from the
@@ -724,7 +722,7 @@ struct QuickConfigView: View {
     /// orange threshold marker to pick a level your voice clears but room noise
     /// doesn't.
     private var testControl: some View {
-        HStack(spacing: 8) {
+        AstarRowOrColumn(spacing: 8) {
             Button(testing ? "Stop" : "Test") {
                 if testing { stopTest() } else { startTest() }
             }
@@ -733,7 +731,7 @@ struct QuickConfigView: View {
                 Text("listening — watch the Audio Level bar")
                     .font(.astar(.caption)).foregroundStyle(AstarTone.secondary)
             }
-            Spacer()
+            if !textSize.isAccessibilitySize { Spacer() }
         }
     }
 
@@ -1046,13 +1044,18 @@ private struct QuickLabel: View {
     let isSubordinate: Bool
     let width: CGFloat
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     var body: some View {
+        // Above its control rather than beside it, it is in no column, and at
+        // the largest sizes that column is wider than a phone.
+        let hasColumn = !textSize.isAccessibilitySize
         Text(text)
             .font(.astar(.callout))
             .foregroundStyle(isSubordinate ? AstarTone.secondary : AstarTone.primary)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .frame(width: width, alignment: .leading)
+            .lineLimit(hasColumn ? 1 : nil)
+            .fixedSize(horizontal: hasColumn, vertical: !hasColumn)
+            .frame(width: hasColumn ? width : nil, alignment: .leading)
     }
 }
 

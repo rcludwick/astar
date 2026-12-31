@@ -45,9 +45,9 @@ extension NetworkReadiness {
         case .m17: return "Uses your callsign."
         case .dstar:
             switch effectiveDStarChoice(facts) {
-            case .software: return "Software vocoder, on this Mac."
+            case .software: return "Software vocoder, on this \(DeviceWords.device)."
             case .dongle: return "Uses a dongle."
-            case .vocals: return "The vocals vocoder, on this Mac."
+            case .vocals: return "The vocals vocoder, on this \(DeviceWords.device)."
             }
         case .dmr:
             let names = facts.dmrSystemsWithPassword.sorted().map(DmrSystemCatalog.label(forSlug:))

@@ -27,17 +27,34 @@ struct RidgeCamera: Equatable {
 
     var isStandard: Bool { self == .standard }
 
+    /// Up to here, in degrees, the ridges look as tall as at the standard
+    /// angle. Above it the graph turns into a map.
+    static let sinking = 80.0
+    /// From here on it is read like one, though it is only flat at the top.
+    static let map = 88.0
+
     /// How much of the sound's own colour the surface between the lines has:
-    /// none up to the standard angle, where it only hides what is behind it,
-    /// and all from 60 degrees, where the graph is read like a map.
+    /// none up to `sinking`, where it only hides what is behind it, and all
+    /// from `map`.
     var surfaceColor: Double {
-        let part = min(1, max(0, (elevation - 20) / 40))
+        let part = min(1, max(0, (elevation - Self.sinking) / (Self.map - Self.sinking)))
         return part * part * (3 - 2 * part)
     }
 
-    /// How strong the marks of a level are. From high up a level can't be
-    /// seen, so they fade out on the way there: from 55 degrees to 75.
-    var levelMarkOpacity: Double { min(1, max(0, (75 - elevation) / 20)) }
+    /// How much the depth of a line changes within its width, 0 to 1, as if it
+    /// were painted on an upright wall. Low down that isn't needed, so it
+    /// begins at the standard angle, and the picture doesn't jump when it is
+    /// turned away from there. By 40 degrees the ridges are so tall that it is.
+    /// From straight above nothing upright is seen.
+    var lineDepth: Double {
+        min(1, max(0, (elevation - Self.standard.elevation) / 20)) * (1 - surfaceColor)
+    }
+
+    /// How strong the marks of a level are. On a map a level can't be seen,
+    /// so they fade out on the way there.
+    var levelMarkOpacity: Double {
+        min(1, max(0, (Self.map - elevation) / (Self.map - Self.sinking)))
+    }
 }
 
 extension RidgeCamera {
@@ -85,9 +102,16 @@ extension EnvironmentValues {
 struct RidgeProjection: Equatable {
     static let standard = RidgeProjection(.standard)
 
-    /// How high the loudest sound stands, where the floor is 1 wide and 1
-    /// deep.
-    static let tall = tan(radians(RidgeCamera.standard.elevation)) / 1.05
+    /// How high the loudest sound stands at the standard angle and below it,
+    /// where the floor is 1 wide and 1 deep.
+    private static let usual = tan(radians(RidgeCamera.standard.elevation)) / 1.05
+
+    /// How high the loudest sound stands. Seen from higher up, something
+    /// upright looks shorter, and the ridges would sink into the floor. So
+    /// they grow as the camera rises, and look as tall as at the standard
+    /// angle up to `RidgeCamera.sinking`. From there they look lower, until the
+    /// graph is a map at the top, where no height is seen.
+    let tall: Double
 
     /// The part of the picture the box fills, from its top to its bottom.
     private static let top = 0.12
@@ -111,6 +135,8 @@ struct RidgeProjection: Equatable {
         elevation = (sin(up), cos(up))
         turn = (sin(round), cos(round))
         perspective = 0.5 * elevation.cos / cos(Self.radians(RidgeCamera.standard.elevation))
+        let tall = Self.tall(elevation: camera.elevation, perspective: perspective)
+        self.tall = tall
 
         var low = SIMD2(repeating: Double.infinity)
         var high = -low
@@ -118,7 +144,7 @@ struct RidgeProjection: Equatable {
             let seen = Self.seen(
                 SIMD3(
                     corner & 1 == 0 ? -0.5 : 0.5, corner & 2 == 0 ? -0.5 : 0.5,
-                    corner & 4 == 0 ? 0 : Self.tall),
+                    corner & 4 == 0 ? 0 : tall),
                 elevation, turn, perspective)
             let place = SIMD2(seen.x, seen.y) / seen.z
             low = simd_min(low, place)
@@ -129,6 +155,20 @@ struct RidgeProjection: Equatable {
     }
 
     static func == (a: RidgeProjection, b: RidgeProjection) -> Bool { a.camera == b.camera }
+
+    private static func tall(elevation: Double, perspective: Double) -> Double {
+        let (sinking, above) = (RidgeCamera.sinking, RidgeCamera.elevations.upperBound)
+        guard elevation > RidgeCamera.standard.elevation, elevation < above else { return usual }
+        // The part of the box's height on the picture that the loudest sound
+        // covers at the front edge: 1.25 / 1.8 at the standard angle, where
+        // the perspective is 0.5.
+        let part = max(0, (elevation - sinking) / (above - sinking))
+        let covered = 1.25 / 1.8 * (1 - part * part * (3 - 2 * part))
+        // As high as this, it covers that much from here. It is never lower than
+        // usual: from above no height is seen, but the depth is made of it.
+        let (near, far) = (1 - perspective / 2, 1 + perspective / 2)
+        return max(usual, covered * tan(radians(elevation)) / (far - covered * near))
+    }
 
     private static func radians(_ degrees: Double) -> Double { degrees * .pi / 180 }
 
@@ -158,15 +198,24 @@ struct RidgeProjection: Equatable {
 
     func point(along: Double, age: Double, level: Double) -> CGPoint {
         let seen = Self.seen(
-            SIMD3(along - 0.5, floorPlace(age: age), level * Self.tall), elevation, turn,
+            SIMD3(along - 0.5, floorPlace(age: age), level * tall), elevation, turn,
             perspective)
         let place = (SIMD2(seen.x, seen.y) / seen.z - low) / span
         return CGPoint(x: place.x, y: Self.bottom - place.y * (Self.bottom - Self.top))
     }
 
+    /// How much nearer to the eye the loudest sound comes than at the standard
+    /// angle, because it stands taller.
+    private var grown: Double { (tall - Self.usual) * elevation.sin }
+
+    /// What a depth of 1 is in `matrix`, where the floor is 1 deep. The depth
+    /// has to end at 1, so it is measured in larger steps when the ridges are
+    /// taller. Near the top they are ten times as tall as the floor is deep.
+    var depthUnit: Double { 4 + 1.4 * grown }
+
     /// The same for the GPU, with the depth that decides what hides what: the
     /// four columns of a matrix from (across, back, height, 1), measured as in
-    /// `seen`, to Metal's clip space. The depth is 0.15 to 0.35, and grows
+    /// `seen`, to Metal's clip space. The depth is at least 0.158, and grows
     /// away from the eye along every line of sight.
     var matrix: [SIMD4<Float>] {
         // What each row of the matrix takes of (across, back, height, 1).
@@ -181,7 +230,10 @@ struct RidgeProjection: Equatable {
         let y =
             (up - w * low.y) * (2 * (Self.bottom - Self.top) / span.y)
             + w * (1 - 2 * Self.bottom)
-        let z = (one * 1.2 + back * elevation.cos - height * elevation.sin) / 4
+        // Taller ridges come nearer to the eye: step back by a little more than
+        // that.
+        let room = 1.2 + 1.25 * grown
+        let z = (one * room + back * elevation.cos - height * elevation.sin) / depthUnit
         return (0..<4).map { SIMD4<Float>(SIMD4(x[$0], y[$0], z[$0], w[$0])) }
     }
 }

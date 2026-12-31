@@ -1167,6 +1167,71 @@ permissions and limitations under the License.
 The full licence text ships beside the files, in `apps/android/icons/LICENSE`.
 Upstream has no NOTICE file to carry.
 
+## 17. Whisper: `whisper-rs` (Unlicense), whisper.cpp and ggml (MIT) — the speech helper (feature `whisper`, off by default)
+
+astar turns speech into text with OpenAI's Whisper, run by **whisper.cpp**. It
+runs in a program of its own, the speech helper (`crates/astar-speech`), which
+the program that wants text starts as a child.
+
+| Component | Where | Licence |
+|---|---|---|
+| `whisper-rs` 0.16.0 (safe wrapper) | crates.io | `Unlicense` |
+| `whisper-rs-sys` 0.15.0 (bindings and build script) | crates.io | `Unlicense` |
+| whisper.cpp 1.8.3 and ggml (C, C++, Metal) | inside `whisper-rs-sys` | `MIT` |
+
+**Where they are built in.** Nowhere that ships yet: no shipped build includes
+any of it. Only `crates/astar-speech` depends on `whisper-rs`, only through its
+feature `whisper`, which is never a default, and no other crate links the
+helper. A plain `cargo build` compiles no C++. `ci/guard-speech.sh` checks all
+of this. `just speech-build-check` builds the helper by hand.
+
+The Unlicense puts the two Rust crates in the public domain and asks for no
+notice. MIT is compatible with the AGPL and asks for the notice below, which
+must go with any build that includes the helper.
+
+### The model files
+
+astar contains no model and ships none. The user downloads the files from
+Hugging Face, and the helper opens the ones it is told to. Their publishers
+tag them MIT:
+
+| Files | Publisher | Made by |
+|---|---|---|
+| `ggml-large-v3*.bin` | [`ggerganov/whisper.cpp`](https://huggingface.co/ggerganov/whisper.cpp) | OpenAI (Whisper), converted for whisper.cpp |
+| `ggml-silero-v6.2.0.bin` | [`ggml-org/whisper-vad`](https://huggingface.co/ggml-org/whisper-vad) | Silero (the speech check), converted for whisper.cpp |
+
+`crates/astar-transcript/src/models.rs` lists each file with its address, size
+and SHA-256.
+
+### Notice: whisper.cpp and ggml
+
+```
+MIT License
+
+Copyright (c) 2023-2024 The ggml authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+ggml's position encoding (`rope_yarn`) is based on YaRN, under the same MIT
+terms: Copyright (c) 2023 Jeffrey Quesnelle and Bowen Peng.
+
 ## Not shipped, not licensed: the vocals vocoder
 
 This is a note, not a licence island, so it has no section number. Gregg

@@ -95,6 +95,7 @@ public struct MainPanel: View {
     /// trip away and back, and so the first launch can open it.
     @Environment(SetupWizardModel.self) var wizard
     @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @Environment(\.dynamicTypeSize) var textSize
 
     /// The operator dismissed the "a vocoder may be plugged in" hint. A
     /// convenience, remembered so it never nags after a "not now".
@@ -235,6 +236,11 @@ public struct MainPanel: View {
     }
 
     var isInCall: Bool { session.status == .dialing || session.status == .answered }
+
+    /// For a line that is cut short on one row. With large text one row holds
+    /// too little to go by, and a phone has no tooltip with the rest, so there
+    /// it may go on for a few.
+    var shortLineLimit: Int { textSize.stacksRows ? 4 : 1 }
 
     // Whether the status row's codec/network badge line (astar-cfc1) has
     // anything to show — mirrors the two badges' own gates below so the

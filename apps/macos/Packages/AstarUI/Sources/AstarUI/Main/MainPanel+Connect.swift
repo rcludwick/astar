@@ -25,7 +25,8 @@ extension MainPanel {
             return AstarOption(
                 value: network.rawValue,
                 title: inRow && network.isInTesting ? "\(name) (in testing)" : name,
-                icon: network.icon,
+                // At the two largest text sizes the words need its room.
+                icon: inRow && textSize >= .accessibility4 ? nil : network.icon,
                 spoken: network.isInTesting ? "\(name), in testing" : nil)
         }
     }
@@ -46,10 +47,15 @@ extension MainPanel {
     /// the field is too short for its prompt.
     private static let dialRowGap: CGFloat = AstarMetrics.touchTarget > 0 ? 6 : 8
 
+    /// Between controls one under the other. The iPhone's bring the room
+    /// between them, a finger's reach, until large text fills that.
+    private var stackedControlGap: CGFloat {
+        AstarMetrics.touchTarget > 0 && !textSize.isAccessibilitySize ? 0 : 6
+    }
+
     var connectControls: some View {
         @Bindable var dialer = dialer
-        // The iPhone's controls bring the room between them, a finger's reach.
-        return VStack(alignment: .leading, spacing: AstarMetrics.touchTarget > 0 ? 0 : 6) {
+        return VStack(alignment: .leading, spacing: stackedControlGap) {
             // Network picker (astar-9b3e): latent until a second network is
             // available — hidden entirely today so the dial form is
             // pixel-identical to pre-9b3e.
@@ -93,7 +99,7 @@ extension MainPanel {
             // Dialpad turnstile's key taps append into it (astar-b74d). One
             // smart field (astar-427f): digits dial a node through the
             // registrar; a host or host:port dials that address directly.
-            HStack(spacing: Self.dialRowGap) {
+            AstarLeadRow(spacing: Self.dialRowGap, leastLead: 110, relativeTo: .body) {
                 AstarTextField(selectedNetwork.dialPlaceholder, text: $dialer.target)
                     .onSubmit(connect)
                     .disabled(needsCredentials)
@@ -119,9 +125,14 @@ extension MainPanel {
                 favoriteToggle
                 Button(action: connect) {
                     if session.isConnecting {
-                        ProgressView()
-                            .controlSize(.small)
-                            .frame(width: 14, height: 14)
+                        ZStack {
+                            // As wide as it was, or with large text the row
+                            // would change shape while it connects.
+                            if textSize.isAboveUsual { Text("Connect").hidden() }
+                            ProgressView()
+                                .controlSize(.small)
+                                .frame(width: 14, height: 14)
+                        }
                     } else {
                         Text("Connect")
                     }
@@ -206,7 +217,7 @@ extension MainPanel {
             // styled as an error: nothing is wrong, the form is
             // unfinished. The picker and search pane are a separate item.
             if let resolvedReflectorLine {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                AstarRowOrColumn(alignment: .firstTextBaseline, spacing: 6) {
                     Text(resolvedReflectorLine)
                         .font(.astar(.caption))
                         .foregroundStyle(AstarTone.secondary)
@@ -219,7 +230,7 @@ extension MainPanel {
                     if case .needsModule(let entry) = reflectorResolution {
                         modulePicker(for: entry)
                     }
-                    Spacer(minLength: 0)
+                    if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -317,8 +328,15 @@ extension MainPanel {
     /// what will be dialled — the same rule the D-Star module picker
     /// follows, and for the same reason: two places each holding half a
     /// target is how a UI comes to show one thing and dial another.
+    ///
+    /// With larger text there is no room for the three on one line of a phone,
+    /// so each has its own.
     private var dmrTargetRow: some View {
-        HStack(spacing: 8) {
+        let layout =
+            textSize.isAboveUsual
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: stackedControlGap))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             dmrSystemMenu
             dmrTalkgroupField
             AstarSegmented(
@@ -352,7 +370,7 @@ extension MainPanel {
         } label: {
             HStack(spacing: AstarMetrics.touchTarget > 0 ? 4 : 6) {
                 Text(dmrSystemLabel)
-                    .lineLimit(1)
+                    .lineLimit(shortLineLimit)
                     .truncationMode(.tail)
                 menuArrow
             }
@@ -360,7 +378,7 @@ extension MainPanel {
             .padding(.horizontal, AstarMetrics.touchTarget > 0 ? -7 : 0)
         }
         .astarMenu(size: .besideField)
-        .frame(maxWidth: 170, alignment: .leading)
+        .frame(maxWidth: textSize.isAboveUsual ? .infinity : 170, alignment: .leading)
         .disabled(dmrGroupsCache.isEmpty)
         .accessibilityLabel("DMR network")
         .accessibilityValue(dmrSystemLabel)
@@ -395,7 +413,7 @@ extension MainPanel {
     private var dmrTalkgroupField: some View {
         HStack(spacing: Self.talkgroupGap) {
             AstarTextField("Talkgroup", text: dmrTalkgroupBinding)
-                .frame(width: 84)
+                .frame(width: textSize.isAboveUsual ? nil : 84)
                 .accessibilityLabel("Talkgroup")
             if let slug = dmrCurrentSlug {
                 let published = session.dmrTalkgroups[slug] ?? []
@@ -648,12 +666,12 @@ extension MainPanel {
     /// might fix it: a fresh station list, for a station that logged in
     /// after the one in hand.
     private func echolinkDialProblemLine(_ problem: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        AstarRowOrColumn(alignment: .firstTextBaseline, spacing: 8) {
             Text(problem)
                 .font(.astar(.caption))
                 .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
+            if !textSize.isAccessibilitySize { Spacer(minLength: 4) }
             Button(action: session.echolinkRefreshStations) {
                 switch session.echolinkRefresh {
                 case .refreshing: Text("Refreshing…")
@@ -920,9 +938,11 @@ extension MainPanel {
                 .foregroundStyle(AstarTone.secondary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Using a vocoder stick? Set it up in Hardware Settings to use D-Star, Fusion, NXDN and DMR.")
-                    .font(.astar(.caption))
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(
+                    "Using a vocoder stick? Set it up in Hardware Settings to use D-Star, Fusion, NXDN and DMR."
+                )
+                .font(.astar(.caption))
+                .fixedSize(horizontal: false, vertical: true)
                 Button("Open Hardware Settings…") { navigation.showSettings(at: .hardware) }
                     .astarButton(size: .small)
             }
@@ -981,7 +1001,7 @@ extension MainPanel {
                 connect()
             } label: {
                 Label("Reconnect to \(target)", icon: .refresh)
-                    .lineLimit(1)
+                    .lineLimit(shortLineLimit)
                     .truncationMode(.middle)
             }
             .astarButton(size: .small)

@@ -56,6 +56,12 @@ final class ShotStation: StationDriving {
     /// live link.
     var p25: P25State?
 
+    /// What `m17State()` and `dstarState()` answer, and the stations
+    /// `heard()` lists, newest first.
+    var m17: M17State?
+    var dstar: DStarState?
+    var heardList: [HeardEntry] = []
+
     /// What `echolinkState()` answers: `nil` until a state logs in.
     var echolink: EchoLinkState?
 
@@ -198,9 +204,9 @@ final class ShotStation: StationDriving {
         reflectorCallsign: String?
     ) throws {}
     func dstarDisconnect() throws {}
-    func dstarState() throws -> DStarState? { nil }
-    func m17State() throws -> M17State? { nil }
-    func heard() throws -> [HeardEntry] { [] }
+    func dstarState() throws -> DStarState? { dstar }
+    func m17State() throws -> M17State? { m17 }
+    func heard() throws -> [HeardEntry] { heardList }
     func recordStart(
         directory: String, layout: RecordingLayout, frames: Bool, label: String,
         utcOffsetSeconds: Int32

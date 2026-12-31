@@ -1,0 +1,41 @@
+[package]
+name = "astar-speech"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "The speech helper: Whisper in a program of its own, which reads audio on stdin and answers with text."
+
+[features]
+# Whisper itself. Never a default: it compiles whisper.cpp, which needs cmake
+# and clang, and a plain workspace build must compile no C++
+# (ci/guard-speech.sh). Without it this crate builds nothing.
+whisper = ["dep:whisper-rs"]
+
+[[bin]]
+name = "astar-speech"
+path = "src/main.rs"
+required-features = ["whisper"]
+
+[[test]]
+name = "real_helper"
+required-features = ["whisper"]
+
+[dependencies]
+astar-transcript = { path = "../astar-transcript", version = "0.1.38-beta" }
+libc = { workspace = true }
+# Exact pin: it decides which whisper.cpp is compiled in, and a bump is a new
+# licence read (LICENSE-EXCEPTIONS.md section 17).
+whisper-rs = { version = "=0.16.0", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The same crate, with Apple's GPU turned on.
+whisper-rs = { version = "=0.16.0", optional = true, features = ["metal"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

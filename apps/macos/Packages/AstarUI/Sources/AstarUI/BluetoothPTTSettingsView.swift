@@ -281,7 +281,7 @@ struct BluetoothPTTConfigSection: View {
         if bluetooth.isLinked {
             BluetoothPTTSelfTest(pressed: bluetooth.rawPressed)
         }
-        if device.remoteKeys != nil {
+        if PlatformCapabilities.remoteKeys, device.remoteKeys != nil {
             remoteKeysSection(device)
         }
         BluetoothPTTAudioHelperRow(

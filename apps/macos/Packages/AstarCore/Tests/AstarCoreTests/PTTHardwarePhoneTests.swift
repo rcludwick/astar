@@ -85,9 +85,11 @@ final class PTTHardwarePhoneTests: XCTestCase {
         #if os(macOS)
             XCTAssertTrue(PlatformCapabilities.serialPTT)
             XCTAssertTrue(PlatformCapabilities.sendPicture)
+            XCTAssertTrue(PlatformCapabilities.remoteKeys)
         #else
             XCTAssertFalse(PlatformCapabilities.serialPTT)
             XCTAssertFalse(PlatformCapabilities.sendPicture)
+            XCTAssertFalse(PlatformCapabilities.remoteKeys)
         #endif
     }
 }

@@ -114,7 +114,7 @@ struct SystemDefaultCard: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(SystemDefaultSetup.name)
                     .font(.astar(.callout, .medium))
-                Text("Your Mac's current input and output. No serial PTT.")
+                Text("Your \(DeviceWords.device)'s current input and output. No serial PTT.")
                     .font(.astar(.caption))
                     .foregroundStyle(AstarTone.secondary)
             }
@@ -478,46 +478,44 @@ struct ConfigCard: View {
     /// Switching to this config applies the choice; editing it here autosaves
     /// (and applies live if this is the active config).
     private var micProfileRow: some View {
-        LabelledRow {
+        PickerButtonsRow(
+            "Mic Profile",
+            selection: Binding(
+                get: { setup.micProfileID },
+                set: { v in
+                    edit(
+                        { $0.micProfileID = v },
+                        live: { _ in session.setMicProfileSelection(id: v) })
+                }),
+            options: AstarOption.micProfiles(session.micProfiles)
+        ) {
             label("Mic Profile").font(.astar(.caption))
-        } control: {
-            HStack(spacing: AstarSpace.gutter) {
-                AstarPickerRow(
-                    "Mic Profile",
-                    selection: Binding(
-                        get: { setup.micProfileID },
-                        set: { v in
-                            edit(
-                                { $0.micProfileID = v },
-                                live: { _ in session.setMicProfileSelection(id: v) })
-                        }),
-                    options: AstarOption.micProfiles(session.micProfiles))
-                // `seedsFromProfile: false`: this row already says which device
-                // this config uses, and "System Default" (a nil `inputDevice`) is
-                // a deliberate answer here — seeding it from the active profile
-                // would analyze a mic this config never opens.
-                //
-                // Its own VoiceOver label, distinct from Mic Profiles' and Quick
-                // settings' plain "Add a mic profile": this one seeds the config's
-                // OWN device rather than the active profile's, so it is not the
-                // same action under a shared label.
-                AddButton(help: "Add a mic profile for this config") {
-                    micAnalyzer.startNew(input: setup.inputDevice, seedsFromProfile: false)
+        } buttons: {
+            // `seedsFromProfile: false`: this row already says which device
+            // this config uses, and "System Default" (a nil `inputDevice`) is
+            // a deliberate answer here — seeding it from the active profile
+            // would analyze a mic this config never opens.
+            //
+            // Its own VoiceOver label, distinct from Mic Profiles' and Quick
+            // settings' plain "Add a mic profile": this one seeds the config's
+            // OWN device rather than the active profile's, so it is not the
+            // same action under a shared label.
+            AddButton(help: "Add a mic profile for this config") {
+                micAnalyzer.startNew(input: setup.inputDevice, seedsFromProfile: false)
+            }
+            if let id = setup.micProfileID {
+                Button(role: .destructive) {
+                    session.deleteMicProfile(id: id)
+                    edit(
+                        { $0.micProfileID = nil },
+                        live: { _ in session.setMicProfileSelection(id: nil) })
+                } label: {
+                    AstarIconView(.trash)
                 }
-                if let id = setup.micProfileID {
-                    Button(role: .destructive) {
-                        session.deleteMicProfile(id: id)
-                        edit(
-                            { $0.micProfileID = nil },
-                            live: { _ in session.setMicProfileSelection(id: nil) })
-                    } label: {
-                        AstarIconView(.trash)
-                    }
-                    .astarIconButton(gap: AstarSpace.gutter)
-                    .help("Delete this mic profile")
-                    // astar-a9c3 F4: icon-only.
-                    .accessibilityLabel("Delete this mic profile")
-                }
+                .astarIconButton(gap: AstarSpace.gutter)
+                .help("Delete this mic profile")
+                // astar-a9c3 F4: icon-only.
+                .accessibilityLabel("Delete this mic profile")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -813,7 +811,7 @@ struct ConfigCard: View {
     }
 
     private static let monitorHelp =
-        "Plays a copy of what goes to Output on a second device, such as this Mac's "
+        "Plays a copy of what goes to Output on a second device, such as this \(DeviceWords.device)'s "
         + "speaker. Your own microphone is never in it."
 
     /// Why the monitor cannot play, shown only on the active config: the

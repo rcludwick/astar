@@ -142,7 +142,9 @@ struct WizardPushToTalkStep: View {
             }
 
             if let id = model.pttButtonDraft, let device = BLEButtonDevices.device(id: id) {
-                if PushToTalkStep.needsInputMonitoringExplanation(deviceID: id) {
+                if PlatformCapabilities.remoteKeys,
+                    PushToTalkStep.needsInputMonitoringExplanation(deviceID: id)
+                {
                     inputMonitoringNote(device)
                 }
                 if model.pttDraftIsSaved, let target = model.pttTarget {
@@ -162,7 +164,7 @@ struct WizardPushToTalkStep: View {
                         }
                         .astarButton(size: .small)
                         Text(
-                            "astar asks macOS for Bluetooth when you press Set up, then "
+                            "astar asks \(DeviceWords.system) for Bluetooth when you press Set up, then "
                                 + "asks you to press the button once."
                         )
                         .font(.astar(.caption))

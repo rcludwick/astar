@@ -668,7 +668,7 @@ final class RidgeMarkTests: XCTestCase {
     }
 
     func testLevelLinesFadeNearTheTop() {
-        let seen = [0.0, 20, 55, 60, 65, 75, 90].map {
+        let seen = [0.0, 20, 80, 82, 84, 88, 90].map {
             RidgeCamera(elevation: $0).levelMarkOpacity
         }
         for (seen, expected) in zip(seen, [1, 1, 1, 0.75, 0.5, 0, 0]) {

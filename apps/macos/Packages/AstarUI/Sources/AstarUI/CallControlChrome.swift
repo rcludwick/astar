@@ -19,13 +19,34 @@ import SwiftUI
 struct CallControlChrome: ViewModifier {
     var fill: Color
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: AstarRadius.card, style: .continuous)
         content
             .font(.astar(.callout, .semibold))
-            .frame(minHeight: AstarMetrics.inCallHeight)
+            // Room around words that are as tall as the face, or taller.
+            .padding(.vertical, textSize.isAboveUsual ? 6 : 0)
+            .frame(minHeight: Self.height(at: textSize))
             .background(fill, in: shape)
             .contentShape(shape)
+    }
+
+    /// On an iPhone with larger text the face itself is as tall as a finger
+    /// needs.
+    static func height(at textSize: DynamicTypeSize) -> CGFloat {
+        textSize.isAboveUsual
+            ? max(AstarMetrics.touchTarget, AstarMetrics.inCallHeight) : AstarMetrics.inCallHeight
+    }
+}
+
+/// Where a button in the row answers a finger above and below its face.
+private struct CallControlReach: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    func body(content: Content) -> some View {
+        let spare = AstarMetrics.touchTarget - CallControlChrome.height(at: textSize)
+        content.padding(.vertical, -max(0, spare) / 2)
     }
 }
 
@@ -39,8 +60,7 @@ extension View {
     /// answers a finger above and below its face too, in the padding the row
     /// has there, so the row stays as tall as it looks.
     func callControlButton() -> some View {
-        astarButton(.quiet)
-            .padding(.vertical, -max(0, AstarMetrics.touchTarget - AstarMetrics.inCallHeight) / 2)
+        astarButton(.quiet).modifier(CallControlReach())
     }
 }
 
@@ -61,6 +81,7 @@ struct MonitorMuteButton: View {
     /// The saved monitor device (`AudioSettings.monitor`), read straight
     /// from its key so the button appears and vanishes with the picker.
     @AppStorage("audio.monitor") private var monitorDevice: String?
+    @ScaledMetric(relativeTo: .callout) private var glyphWidth: CGFloat = 18
 
     var body: some View {
         if monitorDevice != nil {
@@ -72,7 +93,7 @@ struct MonitorMuteButton: View {
                     .foregroundStyle(muted ? AstarColor.secondary : AstarColor.primary)
                     // Both glyphs in one fixed box, so the button keeps
                     // its width when the waves disappear.
-                    .frame(width: 18)
+                    .frame(width: glyphWidth)
                     .padding(.horizontal, 12)
                     .callControlChrome(fill: AstarColor.control)
             }

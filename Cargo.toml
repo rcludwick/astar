@@ -45,6 +45,13 @@ members = [
     "crates/astar-netrec",
     "crates/astar-netvideo",
     "crates/astar-radioid",
+    # Speech to text: the messages to the speech helper program and the code
+    # that runs it. Pure Rust; Whisper itself lives in the helper.
+    "crates/astar-transcript",
+    # The helper itself: Whisper, behind the feature `whisper`. Without that
+    # feature it has nothing to build, so a workspace build compiles no C++
+    # (ci/guard-speech.sh); `just speech-build-check` builds it.
+    "crates/astar-speech",
     "apps/gui",
 ]
 exclude = [
@@ -84,7 +91,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 edition = "2024"
 # Real floor, verified against the committed Cargo.lock: apps/gui's graph pulls
 # font-types 1.89 (and iced/wgpu/image 1.88, zbus 1.87). The engine crates alone

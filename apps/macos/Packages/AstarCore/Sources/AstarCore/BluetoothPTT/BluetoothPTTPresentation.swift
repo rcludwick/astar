@@ -95,7 +95,7 @@ public enum BluetoothPTTPresentation {
             }
         case .searching: base = "\(name), searching"
         case .connecting: base = "\(name), connecting"
-        case .needsConfirm: base = "\(name), not confirmed on this Mac"
+        case .needsConfirm: base = "\(name), not confirmed on this \(DeviceWords.device)"
         case .reconnecting: base = "\(name), reconnecting"
         case .bluetoothOff: base = "\(name), Bluetooth is off"
         case .unauthorized: base = "\(name), Bluetooth access is off for astar"
@@ -126,7 +126,7 @@ public enum BluetoothPTTPresentation {
         case .reconnecting: return ("Reconnecting…", .warning)
         case .bluetoothOff: return ("Bluetooth is off", .warning)
         case .unauthorized: return ("Bluetooth access is off for astar", .warning)
-        case .unsupported: return ("This Mac has no Bluetooth LE", .warning)
+        case .unsupported: return ("This \(DeviceWords.device) has no Bluetooth LE", .warning)
         case .notSupportedDevice: return ("Not a supported PTT button", .warning)
         case .releaseToArm: return ("Press ignored: release and press again", .warning)
         }
@@ -174,7 +174,8 @@ public enum BluetoothPTTPresentation {
             return "Transmit stopped: \(shortName) sent a value astar doesn't recognise. "
                 + "Release the button, then press again."
         case .sleep:
-            return "Transmit stopped: the Mac went to sleep. Release the button, then press again."
+            return "Transmit stopped: the \(DeviceWords.device) went to sleep. "
+                + "Release the button, then press again."
         }
     }
 

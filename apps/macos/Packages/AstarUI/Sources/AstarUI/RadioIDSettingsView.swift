@@ -67,7 +67,7 @@ struct RadioIDSettingsView: View {
 
     private var notice: some View {
         Text(
-            "RadioID.net's user lists are for non-commercial use only. When this is on, astar downloads them from RadioID.net straight to this Mac. It never bundles or shares them. [radioid.net](https://radioid.net)"
+            "RadioID.net's user lists are for non-commercial use only. When this is on, astar downloads them from RadioID.net straight to this \(DeviceWords.device). It never bundles or shares them. [radioid.net](https://radioid.net)"
         )
         .font(.astar(.caption))
         .foregroundStyle(AstarTone.secondary)

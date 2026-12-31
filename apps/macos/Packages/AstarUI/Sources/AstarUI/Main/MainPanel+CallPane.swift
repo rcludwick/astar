@@ -43,7 +43,7 @@ extension MainPanel {
                                 Text(recordingError)
                                     .font(.astar(.caption))
                                     .foregroundStyle(AstarColor.badText)
-                                    .lineLimit(1)
+                                    .lineLimit(shortLineLimit)
                                     .truncationMode(.tail)
                                     .help(recordingError)
                                     .padding(.horizontal, 14)
@@ -57,7 +57,7 @@ extension MainPanel {
                                 Text(packetLogError)
                                     .font(.astar(.caption))
                                     .foregroundStyle(AstarColor.badText)
-                                    .lineLimit(1)
+                                    .lineLimit(shortLineLimit)
                                     .truncationMode(.tail)
                                     .help(packetLogError)
                                     .padding(.horizontal, 14)
@@ -122,7 +122,7 @@ extension MainPanel {
                         // Vocoder trust: the one connect failure with a
                         // single obvious fix gets a button to it.
                         if VocoderSetupPrompt.offersSettings(for: errorText) {
-                            HStack(spacing: 8) {
+                            AstarWrap(spacing: 8) {
                                 Button {
                                     navigation.showSettings(at: .hardware)
                                 } label: {
@@ -145,7 +145,7 @@ extension MainPanel {
                                     }
                                     .astarButton(size: .small)
                                     .help(
-                                        "D-Star runs its voice on this Mac instead of a "
+                                        "D-Star runs its voice on this \(DeviceWords.device) instead of a "
                                             + "vocoder stick. Change it back in Settings → Vocoders."
                                     )
                                 }
@@ -229,182 +229,219 @@ extension MainPanel {
         }
     }
 
-    private var statusRow: some View {
-        HStack(spacing: 10) {
-            Circle()
-                .fill(statusColor)
-                .frame(width: 9, height: 9)
-                // astar-a9c3 F5: purely decorative — the title text right next
-                // to it already carries the connection state.
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                // Title never wraps and never elides (astar-cfc1, astar-5e2c).
-                // lineLimit(1) stops it breaking mid-word; fixedSize makes it
-                // render at its ideal width instead of accepting a narrower
-                // proposal, which is what put an ellipsis on "Connected" while
-                // the row still had room. layoutPriority alone did not cover it:
-                // it orders who gives way, but Text stays willing to compress, so
-                // a tight proposal still truncated the one string in this row that
-                // is a fixed, known word rather than user data. Same treatment the
-                // badges below and the TX toggle at the trailing edge already use.
-                Text(statusTitle)
-                    .font(.astar(.callout, .medium))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .layoutPriority(1)
-                // Codec/network badges (astar-eb6c/astar-9b3e/astar-cfc1): broken
-                // onto their own line below the title, not sharing it. At the
-                // popover's minimum width there's no room for "Connected" plus
-                // "G.711 µ" plus "ASL" on one line — cramming them in was forcing
-                // both the title and the badge text to wrap internally. fixedSize
-                // keeps each badge's text on one line inside its capsule no
-                // matter how tight the row gets.
-                if hasStatusBadges {
-                    HStack(spacing: 6) {
-                        // Codec tag (astar-eb6c, always-on astar-ef35): names the
-                        // negotiated codec whenever the call has one — green only
-                        // for wideband (slin16), muted for the narrowband baseline.
-                        if let format = session.negotiatedFormat {
-                            let tint = format.isWideband ? AstarColor.good : AstarColor.secondary
-                            Text(format.badge)
-                                .font(.astar(.caption2, .semibold))
-                                .foregroundStyle(
-                                    format.isWideband
-                                        ? AstarColor.goodText : AstarColor.secondary
-                                )
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(tint.opacity(0.15), in: Capsule())
-                                .fixedSize()
-                                .help(
-                                    "This call negotiated \(format.description) audio · \(format.bitrateLabel)"
-                                )
-                                // astar-a9c3 F5: VO otherwise reads the raw badge
-                                // text ("G.711 µ") with no context — name it and
-                                // read the same description + bitrate the .help
-                                // tooltip gives sighted users.
-                                .accessibilityLabel("Codec")
-                                .accessibilityValue(
-                                    "\(format.description), \(format.bitrateLabel)")
+    /// With large text the switch goes under the status, which then has the
+    /// card's whole width.
+    var statusRow: some View {
+        Group {
+            if textSize.stacksRows {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 10) {
+                        statusDot
+                        // Beside the badges or a long name it would lie
+                        // across them.
+                        VStack(alignment: .leading, spacing: 1) {
+                            statusColumn
+                            RTTLabel(meters: session.meters)
                         }
-                        // M17 codec tag (astar-bitrate): the engine only supports
-                        // Codec 2 voice at 3,200 bit/s today (M17 Task 8), so this
-                        // is a fixed label, not a per-call negotiated codec — the
-                        // AllStar codec tag above stays empty for M17 (M17 doesn't
-                        // negotiate a `VoiceFormat`). When the engine gains other
-                        // M17 modes it should start reporting one, and this should
-                        // read from the snapshot like the AllStar tag does.
-                        if isInCall, session.activeCallNetwork == .m17 {
-                            Text("C2 3200")
-                                .font(.astar(.caption2, .semibold))
-                                .foregroundStyle(AstarColor.secondary)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(AstarColor.badge, in: Capsule())
-                                .fixedSize()
-                                .help("Codec 2 voice at 3,200 bit/s (M17)")
-                                // astar-a9c3 F5: same "Codec" context as the
-                                // AllStar codec badge above.
-                                .accessibilityLabel("Codec")
-                                .accessibilityValue("Codec 2 voice at 3,200 bit/s")
-                        }
-                        // Network tag (astar-9b3e): latent until a second network
-                        // is available; shows the ACTIVE CALL's network, never
-                        // the (unselectable-today) picker choice. Gated on
-                        // `isInCall` (astar-c7a1) — `activeCallNetwork` only
-                        // clears in `disconnect()`, so without this a stale
-                        // value could badge a card that's no longer live.
-                        if isInCall, availableNetworks.count > 1,
-                            let network = session.activeCallNetwork
-                        {
-                            Text(network.badge)
-                                .font(.astar(.caption2, .semibold))
-                                .foregroundStyle(AstarColor.secondary)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(AstarColor.badge, in: Capsule())
-                                .fixedSize()
-                                .help("Connected via \(network.displayName)")
-                                // astar-a9c3 F5: name the badge so VO reads
-                                // "Network, AllStar" rather than the bare "ASL".
-                                .accessibilityLabel("Network")
-                                .accessibilityValue(network.displayName)
-                        }
-                        // A network that ships in testing says so on the
-                        // card for as long as the call lasts, not only in
-                        // the picker it was chosen from.
-                        if isInCall, let network = session.activeCallNetwork,
-                            network.isInTesting
-                        {
-                            InTestingTag(network: network)
-                        }
+                        Spacer(minLength: 0)
                     }
+                    transmitSwitch
                 }
-                if let dialedNode = session.dialedNode, isInCall {
-                    // Show the saved name (favorite/directory label) when known,
-                    // else the bare node number. Resolver lets astar-6c65 add a
-                    // callsign source later. `directoryRevision` re-reads on edits.
-                    let _ = directoryRevision
-                    HStack(spacing: 6) {
-                        // One line, truncating (astar-5e2c). Without a
-                        // lineLimit this wrapped: a repeater name plus node
-                        // number split across two lines, which grew the card
-                        // vertically and pushed the level graphs down. It is
-                        // also the row's pressure valve — an unbounded
-                        // wrapping Text refuses to compress below its longest
-                        // word, so the width had nowhere to go but the window.
-                        // This is the one string here that is user data and
-                        // can be arbitrarily long, which makes it the right
-                        // thing to elide, unlike the fixed status title.
-                        Text(connectedNodeLabel(for: dialedNode))
-                            .font(.astar(.caption2))
-                            .foregroundStyle(AstarTone.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        talkTimerDot
-                    }
-                }
-                // Who last keyed up, on whichever digital network is
-                // live — and, on D-Star, anything they sent as slow data.
-                // It is most of the point of listening in: a reflector
-                // with no talker line is an anonymous voice. AllStar is
-                // excluded because IAX2 carries no talker identity at all
-                // (`Network.isDigitalVoice`); a new network opts in there
-                // and gets this line without touching the popover.
-                if isInCall, session.activeCallNetwork?.isDigitalVoice == true {
-                    talkerLine
+            } else {
+                HStack(spacing: 10) {
+                    statusDot
+                    statusColumn
+                        // astar-5e2c: the text column takes its ideal width
+                        // BEFORE the Spacer gets any. Without this the column,
+                        // the RTT readout and the Spacer all sat at priority 0,
+                        // so an HStack split the spare width between them — the
+                        // Spacer claimed a share it did not need and the status
+                        // text was squeezed into eliding "Connected" and
+                        // wrapping the node label, while the row visibly still
+                        // had room. Priority orders who is satisfied first; the
+                        // Spacer now collapses to whatever is genuinely left
+                        // over.
+                        .layoutPriority(1)
+                    // Round-trip time right next to the connection status.
+                    RTTLabel(meters: session.meters)
+                    Spacer()
+                    transmitSwitch
+                        .fixedSize()
+                        // On the iPhone a finger's reach goes into the row's
+                        // padding.
+                        .padding(.vertical, AstarMetrics.touchTarget > 0 ? -8 : 0)
                 }
             }
-            // astar-5e2c: the text column takes its ideal width BEFORE the
-            // Spacer gets any. Without this the column, the RTT readout and
-            // the Spacer all sat at priority 0, so an HStack split the spare
-            // width between them — the Spacer claimed a share it did not need
-            // and the status text was squeezed into eliding "Connected" and
-            // wrapping the node label, while the row visibly still had room.
-            // Priority orders who is satisfied first; the Spacer now collapses
-            // to whatever is genuinely left over.
-            .layoutPriority(1)
-            // Round-trip time right next to the connection status.
-            RTTLabel(meters: session.meters)
-            Spacer()
-            // Enable TX on the trailing edge: on by default. Off = listen-only
-            // (monitor) mode. Green when transmit is enabled, red when disabled.
-            AstarSwitch(
-                session.txDisabled ? "TX disabled" : "TX enabled",
-                isOn: Binding(
-                    get: { !session.txDisabled },
-                    set: { session.setTxDisabled(!$0) }
-                )
-            )
-            .foregroundStyle(session.txDisabled ? AstarColor.badText : AstarColor.goodText)
-            .font(.astar(.caption))
-            .fixedSize()
-            // On the iPhone a finger's reach goes into the row's padding.
-            .padding(.vertical, AstarMetrics.touchTarget > 0 ? -8 : 0)
-            .help(session.txDisabled ? "Transmit disabled — listen only" : "Transmit enabled")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+
+    private var statusDot: some View {
+        Circle()
+            .fill(statusColor)
+            .frame(width: 9, height: 9)
+            // astar-a9c3 F5: purely decorative — the title text right next
+            // to it already carries the connection state.
+            .accessibilityHidden(true)
+    }
+
+    /// Enable TX: on by default. Off = listen-only (monitor) mode. Green when
+    /// transmit is enabled, red when disabled.
+    private var transmitSwitch: some View {
+        AstarSwitch(
+            session.txDisabled ? "TX disabled" : "TX enabled",
+            isOn: Binding(
+                get: { !session.txDisabled },
+                set: { session.setTxDisabled(!$0) }
+            )
+        )
+        .foregroundStyle(session.txDisabled ? AstarColor.badText : AstarColor.goodText)
+        .font(.astar(.caption))
+        .help(session.txDisabled ? "Transmit disabled — listen only" : "Transmit enabled")
+    }
+
+    private var statusColumn: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            // Title never wraps and never elides (astar-cfc1, astar-5e2c).
+            // lineLimit(1) stops it breaking mid-word; fixedSize makes it
+            // render at its ideal width instead of accepting a narrower
+            // proposal, which is what put an ellipsis on "Connected" while
+            // the row still had room. layoutPriority alone did not cover it:
+            // it orders who gives way, but Text stays willing to compress, so
+            // a tight proposal still truncated the one string in this row that
+            // is a fixed, known word rather than user data. Same treatment the
+            // badges below and the TX toggle at the trailing edge already use.
+            // At the largest text sizes "Not connected" is wider than a
+            // phone, and it has the row nearly to itself, so it wraps.
+            Text(statusTitle)
+                .font(.astar(.callout, .medium))
+                .lineLimit(textSize.stacksRows ? nil : 1)
+                .fixedSize(horizontal: !textSize.stacksRows, vertical: textSize.stacksRows)
+                .layoutPriority(1)
+            // Codec/network badges (astar-eb6c/astar-9b3e/astar-cfc1): broken
+            // onto their own line below the title, not sharing it. At the
+            // popover's minimum width there's no room for "Connected" plus
+            // "G.711 µ" plus "ASL" on one line — cramming them in was forcing
+            // both the title and the badge text to wrap internally. fixedSize
+            // keeps each badge's text on one line inside its capsule no
+            // matter how tight the row gets.
+            if hasStatusBadges {
+                AstarWrap(spacing: 6) {
+                    // Codec tag (astar-eb6c, always-on astar-ef35): names the
+                    // negotiated codec whenever the call has one — green only
+                    // for wideband (slin16), muted for the narrowband baseline.
+                    if let format = session.negotiatedFormat {
+                        let tint = format.isWideband ? AstarColor.good : AstarColor.secondary
+                        Text(format.badge)
+                            .font(.astar(.caption2, .semibold))
+                            .foregroundStyle(
+                                format.isWideband
+                                    ? AstarColor.goodText : AstarColor.secondary
+                            )
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(tint.opacity(0.15), in: Capsule())
+                            .fixedSize()
+                            .help(
+                                "This call negotiated \(format.description) audio · \(format.bitrateLabel)"
+                            )
+                            // astar-a9c3 F5: VO otherwise reads the raw badge
+                            // text ("G.711 µ") with no context — name it and
+                            // read the same description + bitrate the .help
+                            // tooltip gives sighted users.
+                            .accessibilityLabel("Codec")
+                            .accessibilityValue(
+                                "\(format.description), \(format.bitrateLabel)")
+                    }
+                    // M17 codec tag (astar-bitrate): the engine only supports
+                    // Codec 2 voice at 3,200 bit/s today (M17 Task 8), so this
+                    // is a fixed label, not a per-call negotiated codec — the
+                    // AllStar codec tag above stays empty for M17 (M17 doesn't
+                    // negotiate a `VoiceFormat`). When the engine gains other
+                    // M17 modes it should start reporting one, and this should
+                    // read from the snapshot like the AllStar tag does.
+                    if isInCall, session.activeCallNetwork == .m17 {
+                        Text("C2 3200")
+                            .font(.astar(.caption2, .semibold))
+                            .foregroundStyle(AstarColor.secondary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(AstarColor.badge, in: Capsule())
+                            .fixedSize()
+                            .help("Codec 2 voice at 3,200 bit/s (M17)")
+                            // astar-a9c3 F5: same "Codec" context as the
+                            // AllStar codec badge above.
+                            .accessibilityLabel("Codec")
+                            .accessibilityValue("Codec 2 voice at 3,200 bit/s")
+                    }
+                    // Network tag (astar-9b3e): latent until a second network
+                    // is available; shows the ACTIVE CALL's network, never
+                    // the (unselectable-today) picker choice. Gated on
+                    // `isInCall` (astar-c7a1) — `activeCallNetwork` only
+                    // clears in `disconnect()`, so without this a stale
+                    // value could badge a card that's no longer live.
+                    if isInCall, availableNetworks.count > 1,
+                        let network = session.activeCallNetwork
+                    {
+                        Text(network.badge)
+                            .font(.astar(.caption2, .semibold))
+                            .foregroundStyle(AstarColor.secondary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(AstarColor.badge, in: Capsule())
+                            .fixedSize()
+                            .help("Connected via \(network.displayName)")
+                            // astar-a9c3 F5: name the badge so VO reads
+                            // "Network, AllStar" rather than the bare "ASL".
+                            .accessibilityLabel("Network")
+                            .accessibilityValue(network.displayName)
+                    }
+                    // A network that ships in testing says so on the
+                    // card for as long as the call lasts, not only in
+                    // the picker it was chosen from.
+                    if isInCall, let network = session.activeCallNetwork,
+                        network.isInTesting
+                    {
+                        InTestingTag(network: network)
+                    }
+                }
+            }
+            if let dialedNode = session.dialedNode, isInCall {
+                // Show the saved name (favorite/directory label) when known,
+                // else the bare node number. Resolver lets astar-6c65 add a
+                // callsign source later. `directoryRevision` re-reads on edits.
+                let _ = directoryRevision
+                HStack(spacing: 6) {
+                    // One line, truncating (astar-5e2c). Without a
+                    // lineLimit this wrapped: a repeater name plus node
+                    // number split across two lines, which grew the card
+                    // vertically and pushed the level graphs down. It is
+                    // also the row's pressure valve — an unbounded
+                    // wrapping Text refuses to compress below its longest
+                    // word, so the width had nowhere to go but the window.
+                    // This is the one string here that is user data and
+                    // can be arbitrarily long, which makes it the right
+                    // thing to elide, unlike the fixed status title.
+                    Text(connectedNodeLabel(for: dialedNode))
+                        .font(.astar(.caption2))
+                        .foregroundStyle(AstarTone.secondary)
+                        .lineLimit(shortLineLimit)
+                        .truncationMode(.tail)
+                    talkTimerDot
+                }
+            }
+            // Who last keyed up, on whichever digital network is
+            // live — and, on D-Star, anything they sent as slow data.
+            // It is most of the point of listening in: a reflector
+            // with no talker line is an anonymous voice. AllStar is
+            // excluded because IAX2 carries no talker identity at all
+            // (`Network.isDigitalVoice`); a new network opts in there
+            // and gets this line without touching the popover.
+            if isInCall, session.activeCallNetwork?.isDigitalVoice == true {
+                talkerLine
+            }
+        }
     }
 
     /// The repeater-courtesy talk-timer dot (astar-fda3): a small circle next
@@ -518,7 +555,7 @@ extension MainPanel {
                 )
                 .font(.astar(.caption2))
                 .foregroundStyle(AstarTone.secondary)
-                .lineLimit(1)
+                .lineLimit(shortLineLimit)
                 .truncationMode(.tail)
                 .accessibilityLabel("Last heard")
                 .accessibilityValue(
@@ -538,7 +575,7 @@ extension MainPanel {
                     Label(message, icon: .slowData)
                         .font(.astar(.caption2))
                         .foregroundStyle(AstarTone.tertiary)
-                        .lineLimit(1)
+                        .lineLimit(shortLineLimit)
                         .truncationMode(.tail)
                         .help(message)
                         .accessibilityLabel("Message")
@@ -552,7 +589,7 @@ extension MainPanel {
                     Text("\(row.callsign) · \(age)")
                         .font(.astar(.caption2))
                         .foregroundStyle(AstarTone.tertiary)
-                        .lineLimit(1)
+                        .lineLimit(shortLineLimit)
                         .truncationMode(.tail)
                         .padding(.top, index == 0 ? 2 : 0)
                         .help("\(row.callsign) · \(age)")
@@ -563,8 +600,16 @@ extension MainPanel {
         }
     }
 
-    private var callControls: some View {
-        HStack(spacing: 10) {
+    /// Hold to Talk first, and the buttons beside it or, where they would leave
+    /// it too little, under it. One layout does both: the row changes as a
+    /// recording starts, and a Hold to Talk made anew there would never be told
+    /// that the finger on it was lifted.
+    var callControls: some View {
+        // At the accessibility text sizes, words beside the buttons would be
+        // broken into syllables, so Hold to Talk always gets the whole width.
+        AstarLeadRow(
+            spacing: 10, leastLead: textSize.isAccessibilitySize ? 300 : 70, relativeTo: .callout
+        ) {
             if !session.canTransmit {
                 // Checked BEFORE listen-only: that is a setting the
                 // operator can turn off, this is a property of the
@@ -613,7 +658,8 @@ extension MainPanel {
     private var pttButton: some View {
         let onAir = PTTButtonPresentation.showsOnAirStyle(
             onAir: session.ptt, localPress: keyed)
-        return Text(PTTButtonPresentation.title(onAir: session.ptt, localPress: keyed))
+        return
+            pttTitle
             .frame(maxWidth: .infinity)
             .callControlChrome(
                 fill: onAir
@@ -653,6 +699,18 @@ extension MainPanel {
             .accessibilityAction(named: "Toggle transmit") { toggleFromAccessibility() }
     }
 
+    /// What Hold to Talk says. On the iPhone the idle title can take two
+    /// lines and ON AIR one, so the idle one always keeps its room: a press
+    /// must not move the buttons under the finger.
+    private var pttTitle: some View {
+        ZStack {
+            #if os(iOS)
+                Text(PTTButtonPresentation.title(onAir: false, localPress: false)).hidden()
+            #endif
+            Text(PTTButtonPresentation.title(onAir: session.ptt, localPress: keyed))
+        }
+    }
+
     /// VoiceOver's latching stand-in for press-and-hold. The steps are
     /// `PTTButtonPresentation.accessibilityToggleSteps`. While another
     /// source holds the key, one activation releases a latched press (if
@@ -675,16 +733,27 @@ extension MainPanel {
     /// Replaces the hold-to-talk button while VOX is active: the radio keys from
     /// your voice, so there's nothing to hold — show live keyed state instead.
     private var voxIndicator: some View {
-        Text(session.ptt ? "ON AIR (VOX)" : "VOX listening…")
-            .frame(maxWidth: .infinity)
-            .callControlChrome(fill: session.ptt ? AstarColor.transmit : AstarColor.control)
-            .foregroundStyle(session.ptt ? AstarColor.onFill : AstarColor.primary)
-            .astarAnimation(.easeOut(duration: 0.08), value: session.ptt)
-            // astar-a9c3 F1: a labeled read-only status element — no action,
-            // VOX keys itself from voice.
-            .accessibilityElement()
-            .accessibilityLabel("VOX")
-            .accessibilityValue(session.ptt ? "on air" : "listening")
+        let onAir = "ON AIR (VOX)"
+        let listening = "VOX listening…"
+        return ZStack {
+            #if os(iOS)
+                // Either can take more lines than the other, so both keep
+                // their room: VOX keys by itself, and Disconnect must not
+                // move just as a finger comes down on it.
+                Text(onAir).hidden()
+                Text(listening).hidden()
+            #endif
+            Text(session.ptt ? onAir : listening)
+        }
+        .frame(maxWidth: .infinity)
+        .callControlChrome(fill: session.ptt ? AstarColor.transmit : AstarColor.control)
+        .foregroundStyle(session.ptt ? AstarColor.onFill : AstarColor.primary)
+        .astarAnimation(.easeOut(duration: 0.08), value: session.ptt)
+        // astar-a9c3 F1: a labeled read-only status element — no action,
+        // VOX keys itself from voice.
+        .accessibilityElement()
+        .accessibilityLabel("VOX")
+        .accessibilityValue(session.ptt ? "on air" : "listening")
     }
 
     /// Replaces the PTT/VOX control on a network astar can receive but not

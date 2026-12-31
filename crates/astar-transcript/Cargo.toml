@@ -1,0 +1,45 @@
+[package]
+name = "astar-transcript"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Speech to text for astar: the messages to the speech helper and the keeper that runs it."
+
+[features]
+# Fetching model files. Off by default: most users of this crate only run the
+# helper.
+download = ["dep:ureq"]
+# The measuring tool, `examples/speech_check.rs`: it runs the helper over a
+# folder of overs. Never a default: nothing that ships uses it.
+check = ["download", "dep:hound", "dep:libc"]
+
+[dependencies]
+hound = { version = "3.5", optional = true }
+libc = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+# ~3.5: from 3.6 ureq's default TLS is aws-lc-rs, which needs cmake and a C
+# toolchain the static musl release does without; 3.5 uses ring.
+ureq = { version = "~3.5", optional = true }
+
+[dev-dependencies]
+clap = { workspace = true }
+libc = { workspace = true }
+proptest = "1"
+tempfile = "3"
+
+[[example]]
+name = "speech_check"
+required-features = ["check"]
+
+[[test]]
+name = "speech_check"
+required-features = ["check"]
+
+[lints]
+workspace = true

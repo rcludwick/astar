@@ -147,12 +147,12 @@ private struct WizardDStarPage: View {
             WizardStepHeader(
                 title: Network.dstar.wizardName,
                 explanation:
-                    "D-Star’s voice needs a vocoder: software on this Mac, or a dongle "
+                    "D-Star’s voice needs a vocoder: software on this \(DeviceWords.device), or a dongle "
                     + "plugged into it.")
 
             VStack(spacing: 0) {
                 WizardChoiceRow(
-                    title: "Software, on this Mac",
+                    title: "Software, on this \(DeviceWords.device)",
                     detail: model.vocoders.softwareVocoderCompiled
                         ? "Bruce Perens’ D-Star vocoder. No stick needed."
                         : "This build of astar doesn’t include the software vocoder.",

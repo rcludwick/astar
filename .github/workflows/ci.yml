@@ -99,6 +99,9 @@ jobs:
       # guard-discord-feature.sh (no tokio/songbird in a default build).
       # guard-ble-ptt.sh keeps the Bluetooth PTT core dependency-free, out of
       # astar-server, and CoreBluetooth confined to one app file.
+      # guard-speech.sh goes before guard-sstv.sh: it lets cargo fetch the
+      # speech helper's dependencies, which guard-sstv.sh reads offline and
+      # no build here downloads.
       - name: Merge invariants
         run: |
           ./ci/guard-safety-env.sh
@@ -114,6 +117,8 @@ jobs:
           ./ci/guard-echolink.sh
           ./ci/guard-packet-log.sh
           ./ci/guard-netrec-receive-only.sh
+          ./ci/guard-speech.sh --self-test
+          ./ci/guard-speech.sh
           ./ci/guard-sstv.sh --self-test
           ./ci/guard-sstv.sh
           ./ci/guard-test-defaults.sh --self-test
@@ -175,6 +180,15 @@ jobs:
         run: |
           cargo clippy -p astar-codec --all-targets --features gsm -- -D warnings
           cargo test -p astar-codec --features gsm
+      # astar-transcript's opt-in features, off by default: `download`
+      # (fetching the speech models) and `check` (the tool that measures the
+      # helper; it includes `download`). Mirrors `just speech-download-check`.
+      # The download tests fetch from a server of their own on 127.0.0.1.
+      - name: Speech model downloads and speech-check (--features download, check)
+        run: |
+          cargo clippy -p astar-transcript --all-targets --features download -- -D warnings
+          cargo clippy -p astar-transcript --all-targets --features check -- -D warnings
+          cargo test -p astar-transcript --features check
       # The software D-Star vocoder (astar-dstar-perens), off by default.
       # Mirrors `just soft-ambe-check`.
       - name: Software D-Star vocoder (--features dstar-soft-ambe)

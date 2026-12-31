@@ -103,6 +103,9 @@ just app-shots-baseline # draw every app screen offscreen, the reference
 just app-shots-check    # redraw and fail on any picture that changed
 just gui-linux / just gui-windows             # Iced client cross-checks
 just dstar-test  # hardware-free D-Star half
+just speech-build-check # after changing the speech helper: `just ci` never
+                 # compiles Whisper. Set ASTAR_SPEECH_MODELS to the models'
+                 # folder, or the tests that need a model pass without running
 just nodebench   # astar-server vs a real ASL3 node in podman (not in `just ci`;
                  # `harness/nodebench/rig.sh build` first; see its README.md)
 just nodebench-up / just nodebench-down       # leave the rig up / tear it down

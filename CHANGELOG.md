@@ -13,6 +13,20 @@ pre-release to the patch number, which sorts wrongly: `0.1.10beta` is newer
 than `0.1.9beta` and a string comparison says the opposite. Shipped versions
 are left as they were spelled.
 
+## 0.1.38-beta — 2026-12-30
+
+The peaks in the 3D spectrum stay tall when you look at them from higher up.
+
+### Changed
+
+- **The 3D spectrum keeps its peaks at full height as you drag it higher.** They used
+  to sink and fill with color well before you were overhead. Now they look as tall as
+  at the usual angle, with a dark surface between the lines, up to 80 degrees above
+  the floor. In the last 10 degrees they flatten and take on their color, and from
+  straight above the graph is the same waterfall as before. The mic analyzer's 3D
+  graph has the same change. See
+  [Looking from another angle](https://rcludwick.github.io/astar/macos/spectrum/#looking-from-another-angle).
+
 ## 0.1.37-beta — 2026-12-29
 
 The Mac app gets a new look, you can drag the 3D spectrum to see it from another

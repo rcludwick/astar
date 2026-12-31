@@ -118,13 +118,41 @@ final class RidgeCameraTests: XCTestCase {
         return columns[0] * at.x + columns[1] * at.y + columns[2] * at.z + columns[3]
     }
 
+    func testLinesStandUprightOnlyWhereTheyAreTall() {
+        let depths = [0.0, 20, 30, 40, 60, 80, 84, 88, 90].map {
+            RidgeCamera(elevation: $0).lineDepth
+        }
+        XCTAssertEqual(depths, [0, 0, 0.5, 1, 1, 1, 0.5, 0, 0])
+    }
+
+    /// The shader draws the live line up to 0.14 nearer than it is, and what
+    /// comes out below 0 is cut off. What is beyond 1 is cut off too. The
+    /// ridges are tallest between 80 degrees and the top, so look closely there.
+    func testNothingIsCutOffNearOrFar() {
+        for elevation in stride(from: 0.0, through: 90, by: 0.5) {
+            for turn in [-45.0, -20, 0, 30, 45] {
+                let camera = RidgeCamera(elevation: elevation, turn: turn)
+                let projection = RidgeProjection(camera)
+                for across in [-0.5, 0.5] {
+                    for back in [-0.5, 0.5] {
+                        for height in [0, projection.tall] {
+                            let at = clip(projection.matrix, SIMD3(across, back, height))
+                            XCTAssertGreaterThan(at.z / at.w, 0.142, "\(camera)")
+                            XCTAssertLessThan(at.z / at.w, 0.98, "\(camera)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Two points on one line of sight: they fall on the same place of the
     /// picture, and the one farther from the eye has the larger depth.
     func testDepthGrowsAwayFromTheEye() {
-        let tall = RidgeProjection.tall
         for camera in Self.cameras {
             let projection = RidgeProjection(camera)
             let matrix = projection.matrix
+            let tall = projection.tall
             let (elevation, turn) = (camera.elevation * .pi / 180, camera.turn * .pi / 180)
             let q = 0.5 * cos(elevation) / cos(20 * .pi / 180)
             var pairs = 0
@@ -174,7 +202,7 @@ final class RidgeCameraTests: XCTestCase {
                             matrix,
                             SIMD3(
                                 along - 0.5, projection.floorPlace(age: age),
-                                level * RidgeProjection.tall))
+                                level * projection.tall))
                         check(
                             projection.point(along: along, age: age, level: level),
                             (at.x / at.w + 1) / 2, (1 - at.y / at.w) / 2, accuracy: 1e-5,
@@ -185,12 +213,35 @@ final class RidgeCameraTests: XCTestCase {
         }
     }
 
-    /// The surface has the floor's colour up to today's angle, and its own
-    /// from 60 degrees.
-    func testTheSurfaceTakesOnColourAsTheCameraRises() {
-        let seen = [0.0, 20, 30, 40, 50, 60, 90].map { RidgeCamera(elevation: $0).surfaceColor }
-        for (seen, expected) in zip(seen, [0, 0, 0.15625, 0.5, 0.84375, 1, 1]) {
+    /// The surface has the floor's colour up to 80 degrees, and its own from
+    /// 88.
+    func testTheSurfaceTakesOnColourNearTheTop() {
+        let seen = [0.0, 20, 60, 80, 84, 88, 90].map { RidgeCamera(elevation: $0).surfaceColor }
+        for (seen, expected) in zip(seen, [0, 0, 0, 0, 0.5, 1, 1]) {
             XCTAssertEqual(seen, expected, accuracy: 1e-12)
         }
+    }
+
+    /// How tall the loudest sound looks at the front edge, as a part of the
+    /// picture's height.
+    private func looks(_ elevation: Double) -> Double {
+        let projection = RidgeProjection(RidgeCamera(elevation: elevation))
+        return projection.point(along: 0.5, age: 0, level: 0).y
+            - projection.point(along: 0.5, age: 0, level: 1).y
+    }
+
+    /// Up to 80 degrees the ridges look as tall as at the standard angle. From
+    /// there they sink steadily, without a jump, and are flat from above.
+    func testRidgesStayTallUpToEightyDegrees() {
+        for elevation in 20...80 {
+            XCTAssertEqual(looks(Double(elevation)), looks(20), accuracy: 1e-9, "\(elevation)")
+        }
+        XCTAssertEqual(looks(90), 0, accuracy: 1e-9)
+        let tall = (80...90).map { looks(Double($0)) }
+        for (lower, higher) in zip(tall, tall.dropFirst()) {
+            XCTAssertLessThan(higher, lower)
+            XCTAssertLessThan(lower - higher, 0.09)
+        }
+        XCTAssertEqual(looks(89.999), looks(90), accuracy: 1e-4)
     }
 }

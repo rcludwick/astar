@@ -274,10 +274,13 @@ private struct VocoderModesView: View {
             .font(.astar(.caption))
             .foregroundStyle(AstarColor.warnText)
         } else if vocoders.dstarVocoder == .vocals {
-            Text(VocoderModeRow.vocalsCaption + " It runs on this Mac; no stick is needed.")
-                .font(.astar(.caption2))
-                .foregroundStyle(AstarTone.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                VocoderModeRow.vocalsCaption
+                    + " It runs on this \(DeviceWords.device); no stick is needed."
+            )
+            .font(.astar(.caption2))
+            .foregroundStyle(AstarTone.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         } else if vocoders.softwareChosenButMissing {
             SettingsNote(
                 "Software is chosen, but \(VocoderModeRow.softwareNotInBuild.lowercasedFirst) "
@@ -292,10 +295,13 @@ private struct VocoderModesView: View {
                 .foregroundStyle(AstarTone.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         } else if vocoders.dstarVocoder == .software {
-            Text("D-Star runs its voice on this Mac. No vocoder stick is needed for it.")
-                .font(.astar(.caption2))
-                .foregroundStyle(AstarTone.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                "D-Star runs its voice on this \(DeviceWords.device). "
+                    + "No vocoder stick is needed for it."
+            )
+            .font(.astar(.caption2))
+            .foregroundStyle(AstarTone.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -347,7 +353,8 @@ struct TrustedVocoderRow: View {
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
                             .background(AstarColor.badgeFaint, in: Capsule())
-                            .help("A DVstick 33 has three vocoder channels. A call uses one of them.")
+                            .help(
+                                "A DVstick 33 has three vocoder channels. A call uses one of them.")
                     }
                     if report?.active == true {
                         Text("In use")

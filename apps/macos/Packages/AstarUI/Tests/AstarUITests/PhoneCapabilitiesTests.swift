@@ -11,8 +11,9 @@
     /// the Mac only, so the phone's values are pinned here, where
     /// `just app-test-ios` runs them.
     final class PhoneCapabilitiesTests: XCTestCase {
-        func testPhoneHasNoSerialPTTAndNoPictureSending() {
+        func testPhoneHasNoSerialPTTNoExtraKeysAndNoPictureSending() {
             XCTAssertFalse(PlatformCapabilities.serialPTT)
+            XCTAssertFalse(PlatformCapabilities.remoteKeys)
             XCTAssertFalse(PlatformCapabilities.sendPicture)
         }
 

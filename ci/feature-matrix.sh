@@ -52,6 +52,9 @@
 #                     there is not ours to fix. They build as dependencies
 #                     wherever astar's own features pull them in.
 #   astar-gui         has no features; `just ci` already builds it.
+#   astar-speech      its one feature, `whisper`, compiles whisper.cpp, which
+#                     needs cmake and clang. `just speech-build-check` does
+#                     that by hand.
 #   crates with no    nothing to vary. `just ci` builds them.
 #   [features]
 #   `default`         is the build `just ci` already makes.
@@ -100,7 +103,7 @@ if [ "$mode" = run ]; then
 fi
 
 # Crates excluded from steps 1 and 2 (see the header).
-EXCLUDED_CRATES="ambe-thumbdv mp3lame-sys mp3lame-encoder astar-gui"
+EXCLUDED_CRATES="ambe-thumbdv mp3lame-sys mp3lame-encoder astar-gui astar-speech"
 # Features never built alone in step 2 (see the header), as crate:feature.
 EXCLUDED_FEATURES="astar-server:release"
 

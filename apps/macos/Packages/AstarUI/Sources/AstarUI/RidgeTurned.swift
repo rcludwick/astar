@@ -152,7 +152,8 @@
         /// back edge the oldest line of a full history may stand.
         var look: SIMD4<Float>
         /// How far inside the body's sides a line ends, in steps from one
-        /// point to the next. Three numbers are unused.
+        /// point to the next, and how much a line's depth changes within its
+        /// width, 0 to 1. Two numbers are unused.
         var ends: SIMD4<Float>
     }
 
@@ -213,7 +214,7 @@
                 matrix: (matrix[0], matrix[1], matrix[2], matrix[3]),
                 look: SIMD4<Float>(
                     SIMD4(
-                        projection.perspective, RidgeProjection.tall, camera.surfaceColor,
+                        projection.perspective, projection.tall, camera.surfaceColor,
                         // They come two at a time, and leave one at a time.
                         emptyBack + 2.5 / max(1, fullCount))),
                 // A line's end stands in the side wall, where nothing hides it,
@@ -221,7 +222,8 @@
                 // specks along the wall. A little farther in there are none,
                 // and nobody misses the piece. Not turned, there is no wall to
                 // see, and the lines end where today's do.
-                ends: SIMD4(Float(0.5 * abs(sin(camera.turn * .pi / 180))), 0, 0, 0))
+                ends: SIMD4(
+                    Float(0.5 * abs(sin(camera.turn * .pi / 180))), Float(camera.lineDepth), 0, 0))
             withUnsafeBytes(of: turn) {
                 encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 3)
                 encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 1)
@@ -247,7 +249,11 @@
             // next seen from 45 degrees. The eye's distance and the angle make
             // the real one smaller lower down: two fifths of it at 0 degrees
             // and half of it at 20, where the limit is about one whole line.
-            let row = 0.25 / max(1, fullCount)
+            //
+            // From higher up `lineDepth` puts a line's lower half farther away
+            // than this makes up for, and the body hides part of it: the lines
+            // of an even sound are about half as thick there.
+            let row = 1 / projection.depthUnit / max(1, fullCount)
             encoder.setDepthBias(
                 0, slopeScale: Float(RidgeStyle.liveWidth * scale / 2 + 1), clamp: Float(row / 2))
             // From the back edge to the oldest line, between the finished
@@ -280,14 +286,14 @@
         struct Turn {
             float4x4 matrix;  // across, back, height, 1 to clip space
             float4 look;  // perspective, tallest, surface colour, room at the back
-            float4 ends;  // how far in the lines end
+            float4 ends;  // how far in the lines end, how upright they are
         };
 
         // How much nearer than it is the wall below the live line counts, and
         // the live line twice as much. Finished lines may stand in the very
         // same place, and the wall hides them. Nothing is ever in front of it,
         // so this may be a lot, but not more than 0.075: the nearest depth
-        // there is, is about 0.15, the live line takes 0.14 of that, and what
+        // there is, is about 0.158, the live line takes 0.14 of that, and what
         // comes out below 0 is cut off.
         constant float frontWall = 0.07;
 
@@ -457,10 +463,35 @@
             float4 levels [[flat]];
             float4 depths [[flat]];
             float halfWidth [[flat]];
+            float2 slope [[flat]];
             float age [[flat]];
             float fadesFrom [[flat]];
             bool isTransmit [[flat]];
         };
+
+        // How far a pixel's own middle may be from the line's and still get some
+        // of the line, and from there to its farthest sample.
+        static float roomOf(float halfWidth) { return halfWidth + 0.4 + 0.4; }
+
+        // How the depth changes from a pixel to the next one to the right and
+        // the next one down, on a wall that stands on the floor where the line
+        // does. The sound falls so steeply that the body around a line is much
+        // like that wall. Seen from high up it gets a lot deeper within the
+        // line's width, and with one depth for all of it a line right behind
+        // the body would show through.
+        //
+        // `RidgeCamera.lineDepth` says how much of that counts.
+        static float2 slopeOf(Line line, constant Frame &frame, constant Turn &turn) {
+            float upright = turn.ends.y;
+            // Nothing is in front of the live line.
+            if (line.live || upright <= 0) return 0;
+            float4 a = placed(0, line.place, 0, turn);
+            float4 b = placed(1, line.place, 0, turn);
+            float3 along = b.xyz / b.w - a.xyz / a.w;
+            float down = turn.matrix[2].z / turn.matrix[2].y;
+            float right = (along.z - along.y * down) / along.x;
+            return upright * float2(right, -down) * 2 / frame.view.xy;
+        }
 
         // One of the two ends of the upright edge at a point. The step from the
         // point to the next one is painted between this edge and that point's.
@@ -505,9 +536,8 @@
 
             out.halfWidth =
                 line.live ? frame.live.x : mix(frame.style.x, frame.style.y, line.depth);
-            // How far from the line's middle a pixel's own middle may be and
-            // still get some of it, and from there to its farthest sample.
-            float room = out.halfWidth + 0.4 + 0.4;
+            out.slope = slopeOf(line, frame, turn);
+            float room = roomOf(out.halfWidth);
             // The steeper a step, the farther up and down from the point that
             // reaches.
             float2 before = p[2] - p[1];
@@ -524,7 +554,7 @@
             // The nearest that any place on either step is, so that the GPU
             // can leave out hidden pixels before it works on them.
             out.position = float4(at.x / frame.view.x * 2 - 1, 1 - at.y / frame.view.y * 2,
-                                  nearest - 1e-6, 1);
+                                  nearest - room * length(out.slope) - 1e-6, 1);
             out.before = p[1];
             out.from = p[2];
             out.to = p[3];
@@ -539,9 +569,9 @@
 
         struct Shown {
             float4 color [[color(0)]];
-            // That of the line's middle, where it is nearest to the pixel. The
-            // line is flat on the picture, and has no depth of its own. It is
-            // never nearer than the strip.
+            // That of the line's middle, where it is nearest to the pixel, and
+            // from there as `slopeOf` says. The line is flat on the picture, and
+            // has no depth of its own. It is never nearer than the strip.
             float depth [[depth(greater)]];
         };
 
@@ -559,24 +589,34 @@
             bool isLast = all(in.after == in.to);
             float cover = stretch(at, in.from, in.to, in.halfWidth, isFirst, isLast);
             // The level and the depth at that place.
+            float part = partOf(at, in.from, in.to);
             float2 there = mix(float2(in.levels.y, in.depths.y), float2(in.levels.z, in.depths.z),
-                               partOf(at, in.from, in.to));
+                               part);
+            float2 middle = mix(in.from, in.to, part);
             float before = stretch(at, in.before, in.from, in.halfWidth, false, false);
             if (before > cover) {
                 cover = before;
+                part = partOf(at, in.before, in.from);
                 there = mix(float2(in.levels.x, in.depths.x), float2(in.levels.y, in.depths.y),
-                            partOf(at, in.before, in.from));
+                            part);
+                middle = mix(in.before, in.from, part);
             }
             float after = stretch(at, in.to, in.after, in.halfWidth, false, false);
             if (after > cover) {
                 cover = after;
+                part = partOf(at, in.to, in.after);
                 there = mix(float2(in.levels.z, in.depths.z), float2(in.levels.w, in.depths.w),
-                            partOf(at, in.to, in.after));
+                            part);
+                middle = mix(in.to, in.after, part);
             }
             if (cover <= 0 || there.x <= in.fadesFrom) return { float4(0), 1 };
             float4 color = colorOf(
                 there.x, in.fadesFrom, in.age, in.isTransmit, mixed, frame);
-            return { float4(color.rgb, 1) * (cover * color.a), there.y };
+            // A sharp bend's nearest place can be farther off than the line is
+            // wide. Nothing much of the line is seen there.
+            float2 off = at - middle;
+            off *= min(1.0, roomOf(in.halfWidth) / max(length(off), 1e-6));
+            return { float4(color.rgb, 1) * (cover * color.a), there.y + dot(off, in.slope) };
         }
         """
 #endif

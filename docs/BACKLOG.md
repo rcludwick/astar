@@ -12,7 +12,59 @@ inline. All 228 issues (164 of them closed) were exported to
 `docs/issues-archive.jsonl`, which is gitignored and local-only; a committed copy of the
 tracker's final state survives in git history at the migration commit.
 
-## Open items (241)
+## Open items (243)
+
+### astar-speech — speech to text for the net recorder, the server and the app
+*P2 medium · feature · labels: speech, netrec, server, app*
+
+Whisper runs in a program of its own, `crates/astar-speech`, which the program
+that wants text starts through `crates/astar-transcript`. Four stages, each
+useful by itself and with its own plan:
+
+1. The helper, measured: the helper, and `just speech-check` to measure it over
+   a folder of overs. **Built.**
+2. The net recorder: a live and a final pass, the page, search, check-ins, a
+   summary, and captions in the videos.
+3. The server: the key, the routes, the Recordings page with corrections, and
+   the listener page. Needs the public page turned on.
+4. The app: settings, the panel, and text beside recordings.
+
+No `docs/FEATURES.md` row or user guide page until stage 2, because a user
+can't do anything new before then.
+
+For the stages still to come:
+
+- Later owners of the helper (net recorder, app) must run `models::check`
+  before giving it a model: the helper refuses a file of the wrong size, but a
+  damaged file of the right size can still end it.
+- Two processes that download the same model at the same time share one
+  `<file>.part` file. Two overlapping downloads can both fail; a unique
+  temporary name or a file lock fixes it, before
+  `astar-netrec speech download` ships.
+- In a host program that isn't Rust (the macOS app), writing to a helper that
+  has died raises SIGPIPE. The fix is `F_SETNOSIGPIPE` on the child's stdin; do
+  it before the app uses the helper.
+- Before the net recorder uses the helper: a helper whose parent dies while
+  Whisper is working notices only when that over ends, and a hung one never
+  does and keeps its gigabytes. Add a small thread that exits when `getppid()`
+  changes.
+- `transcribe` can't be cancelled and may run up to its time limit (about two
+  hours for 30 minutes of audio), and neither can `models::download`. The
+  recorder needs to stop a final pass when a net starts or it shuts down, and
+  the app's Download button needs a stop.
+- `Refused` covers both a missing model, which fails every over, and one failed
+  run. The recorder's "three failures, then pause" rule needs to tell them
+  apart without reading the text.
+- Send whisper.cpp's warnings and errors to stderr, which the keeper already
+  saves; today the logging hooks drop its reason for a refusal.
+- The README's crate map lacks astar-speech and astar-transcript.
+
+### astar-speech-iphone — measure a speech model on an iPhone
+*P3 low · task · labels: speech, ios*
+
+No speech to text on the iPhone in the first version: a model needs hundreds of
+megabytes at least. Measure the memory, speed and battery use of a small or
+compressed model on a real iPhone before deciding.
 
 ### astar-ios-spokenprompt — AstarCore does not build for iOS: SpokenPrompt.swift uses macOS-only CoreAudio device IDs
 *P2 medium · bug · labels: ios, build, remote-keys*

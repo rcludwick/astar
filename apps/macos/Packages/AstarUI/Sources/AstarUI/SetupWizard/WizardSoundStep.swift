@@ -80,11 +80,11 @@ struct WizardSoundStep: View {
 
     private var builtInRow: some View {
         WizardChoiceRow(
-            title: "This Mac’s microphone and speakers",
+            title: "This \(DeviceWords.device)’s microphone and \(DeviceWords.speaker)",
             detail: model.builtInAvailable
-                ? "astar won’t listen while it plays, so the speakers can’t feed back "
-                    + "into the microphone."
-                : "This Mac has no microphone of its own.",
+                ? "astar won’t listen while it plays, so the \(DeviceWords.speaker) can’t "
+                    + "feed back into the microphone."
+                : "This \(DeviceWords.device) has no microphone of its own.",
             isSelected: model.soundKind == .builtIn,
             isEnabled: model.builtInAvailable
         ) { model.soundKind = .builtIn }
@@ -137,7 +137,7 @@ struct WizardSoundStep: View {
     @ViewBuilder
     private var uci150Details: some View {
         Text(
-            "macOS calls its sound card “\(SoundStep.uci150AudioName)”, and so do some "
+            "\(DeviceWords.system) calls its sound card “\(SoundStep.uci150AudioName)”, and so do some "
                 + "radios. Talk into the radio’s microphone and check the level bar moves."
         )
         .font(.astar(.caption))
@@ -235,14 +235,14 @@ private struct WizardMicrophoneAccessNote: View {
             }
             .font(.astar(.callout))
             if model.micAccess == .refused {
-                Button("Open System Settings") {
+                Button("Open \(DeviceWords.settingsApp)") {
                     openURL(MicrophoneAccess.privacyURL)
                 }
                 .astarButton(size: .small)
             } else {
                 Button("Allow the Microphone") { model.askForMicrophone() }
                     .astarButton(size: .small)
-                    .help("macOS asks you once")
+                    .help("\(DeviceWords.system) asks you once")
             }
         }
         .padding(10)
@@ -254,10 +254,10 @@ private struct WizardMicrophoneAccessNote: View {
 
     private var text: String {
         model.micAccess == .refused
-            ? "macOS isn’t letting astar use the microphone, so you can listen but not "
-                + "talk. Turn on astar under Privacy & Security, Microphone."
+            ? "\(DeviceWords.system) isn’t letting astar use the microphone, so you can listen "
+                + "but not talk. Turn on astar under Privacy & Security, Microphone."
             : "astar needs the microphone to send your voice. It listens only while you "
-                + "talk or test. macOS will ask you once."
+                + "talk or test. \(DeviceWords.system) will ask you once."
     }
 }
 

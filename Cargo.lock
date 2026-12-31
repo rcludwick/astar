@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "astar-asl3"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-http",
  "serde_json",
@@ -334,7 +334,7 @@ dependencies = [
 
 [[package]]
 name = "astar-audio"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -353,7 +353,7 @@ dependencies = [
 
 [[package]]
 name = "astar-ble-ptt"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "proptest",
  "serde_json",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "astar-cli"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-asl3",
  "astar-audio",
@@ -378,7 +378,7 @@ dependencies = [
 
 [[package]]
 name = "astar-codec"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "ambe-thumbdv",
  "astar-codec2",
@@ -400,11 +400,11 @@ dependencies = [
 
 [[package]]
 name = "astar-codec2"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 
 [[package]]
 name = "astar-conformance"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-iax-core",
  "pcap-parser",
@@ -415,7 +415,7 @@ dependencies = [
 
 [[package]]
 name = "astar-console"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-asl3",
  "astar-audio",
@@ -444,7 +444,7 @@ dependencies = [
 
 [[package]]
 name = "astar-discord"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-audio",
  "astar-iax",
@@ -458,18 +458,18 @@ dependencies = [
 
 [[package]]
 name = "astar-dmr"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "sha2 0.11.3",
 ]
 
 [[package]]
 name = "astar-dstar"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 
 [[package]]
 name = "astar-echolink"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-codec",
  "miniz_oxide 0.9.1",
@@ -479,7 +479,7 @@ dependencies = [
 
 [[package]]
 name = "astar-gui"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-station",
  "directories",
@@ -494,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "astar-http"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "proptest",
  "rcgen",
@@ -506,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "astar-iax"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -529,7 +529,7 @@ dependencies = [
 
 [[package]]
 name = "astar-iax-core"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "bitflags 2.13.2",
  "bytes",
@@ -545,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "astar-inspect"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-asl3",
  "astar-audio",
@@ -562,14 +562,14 @@ dependencies = [
 
 [[package]]
 name = "astar-m17"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "rand 0.10.5",
 ]
 
 [[package]]
 name = "astar-netarchive"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-http",
  "astar-netarchive",
@@ -584,7 +584,7 @@ dependencies = [
 
 [[package]]
 name = "astar-netrec"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -616,7 +616,7 @@ dependencies = [
 
 [[package]]
 name = "astar-netvideo"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "ab_glyph",
  "astar-netarchive",
@@ -640,7 +640,7 @@ dependencies = [
 
 [[package]]
 name = "astar-nodebench"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -661,15 +661,15 @@ dependencies = [
 
 [[package]]
 name = "astar-nxdn"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 
 [[package]]
 name = "astar-p25"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 
 [[package]]
 name = "astar-ptt"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "nusb",
  "serialport",
@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "astar-radioid"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-http",
  "rusqlite",
@@ -689,7 +689,7 @@ dependencies = [
 
 [[package]]
 name = "astar-record"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "claxon",
  "flacenc",
@@ -704,7 +704,7 @@ dependencies = [
 
 [[package]]
 name = "astar-secrets"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "tempfile",
  "toml_edit",
@@ -712,7 +712,7 @@ dependencies = [
 
 [[package]]
 name = "astar-serial-sys"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-ptt",
  "futures-lite",
@@ -721,7 +721,7 @@ dependencies = [
 
 [[package]]
 name = "astar-server"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-audio",
  "astar-codec",
@@ -767,8 +767,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "astar-speech"
+version = "0.1.38-beta"
+dependencies = [
+ "astar-transcript",
+ "libc",
+ "tempfile",
+ "whisper-rs",
+]
+
+[[package]]
 name = "astar-sstv"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-record",
  "claxon",
@@ -782,7 +792,7 @@ dependencies = [
 
 [[package]]
 name = "astar-station"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-asl3",
  "astar-audio",
@@ -811,7 +821,7 @@ dependencies = [
 
 [[package]]
 name = "astar-sys"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "astar-audio",
  "astar-ble-ptt",
@@ -829,8 +839,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "astar-transcript"
+version = "0.1.38-beta"
+dependencies = [
+ "clap",
+ "hound",
+ "libc",
+ "proptest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "ureq",
+]
+
+[[package]]
 name = "astar-wireguard"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 dependencies = [
  "base64 0.23.1",
  "boringtun",
@@ -840,7 +866,7 @@ dependencies = [
 
 [[package]]
 name = "astar-ysf"
-version = "0.1.37-beta"
+version = "0.1.38-beta"
 
 [[package]]
 name = "async-broadcast"
@@ -1103,6 +1129,26 @@ dependencies = [
  "base64 0.21.7",
  "pastey 0.1.1",
  "serde",
+]
+
+[[package]]
+name = "bindgen"
+version = "0.72.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "993776b509cfb49c750f11b8f07a46fa23e0a1386ffc01fb1e7d343efc387895"
+dependencies = [
+ "bitflags 2.13.2",
+ "cexpr",
+ "clang-sys",
+ "itertools",
+ "log",
+ "prettyplease",
+ "proc-macro2",
+ "quote",
+ "regex",
+ "rustc-hash 2.1.4",
+ "shlex 1.3.0",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1391,7 +1437,16 @@ dependencies = [
  "find-msvc-tools",
  "jobserver",
  "libc",
- "shlex",
+ "shlex 2.0.1",
+]
+
+[[package]]
+name = "cexpr"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6fac387a98bb7c37292057cffc56d62ecb629900026402633ae9160df93a8766"
+dependencies = [
+ "nom 7.1.3",
 ]
 
 [[package]]
@@ -1495,6 +1550,17 @@ name = "circular"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b0fc239e0f6cb375d2402d48afb92f76f5404fd1df208a41930ec81eda078bea"
+
+[[package]]
+name = "clang-sys"
+version = "1.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "157a8ba7b480713b56f4c09fd13fc3e0a22a5dfab8097ba61cbc5feef950788a"
+dependencies = [
+ "glob",
+ "libc",
+ "libloading 0.8.9",
+]
 
 [[package]]
 name = "clap"
@@ -2909,6 +2975,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "fs_extra"
+version = "1.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "42703706b716c37f96a77aea830392ad231f44c9e9a67872fa5548707e11b11c"
+
+[[package]]
 name = "futures"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3120,6 +3192,12 @@ name = "glam"
 version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "151665d9be52f9bb40fc7966565d39666f2d1e69233571b71b87791c7e0528b3"
+
+[[package]]
+name = "glob"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "glow"
@@ -3530,6 +3608,12 @@ checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
 dependencies = [
  "digest 0.11.3",
 ]
+
+[[package]]
+name = "hound"
+version = "3.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62adaabb884c94955b19907d60019f4e145d091c75345379e70d1ee696f7854f"
 
 [[package]]
 name = "hpke-rs"
@@ -4148,6 +4232,15 @@ name = "is_terminal_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
+
+[[package]]
+name = "itertools"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "413ee7dfc52ee1a4949ceeb7dbc8a33f2d6c088194d9f922fb8318faf1f01186"
+dependencies = [
+ "either",
+]
 
 [[package]]
 name = "itoa"
@@ -6328,6 +6421,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8cf8e6a8aa66ce33f63993ffc4ea4271eb5b0530a9002db8455ea6050c77bfa"
 
 [[package]]
+name = "prettyplease"
+version = "0.2.37"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "479ca8adacdd7ce8f1fb39ce9ecccbfe93a3f1344b3d0d97f20bc0196208f62b"
+dependencies = [
+ "proc-macro2",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "primal-check"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7624,6 +7727,12 @@ checksum = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6"
 dependencies = [
  "lazy_static",
 ]
+
+[[package]]
+name = "shlex"
+version = "1.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0fda2ff0d084019ba4d7c6f371c95d8fd75ce3524c3cb8fb653a3023f6323e64"
 
 [[package]]
 name = "shlex"
@@ -9707,6 +9816,28 @@ dependencies = [
  "log",
  "thiserror 2.0.21",
  "web-sys",
+]
+
+[[package]]
+name = "whisper-rs"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2088172d00f936c348d6a72f488dc2660ab3f507263a195df308a3c2383229f6"
+dependencies = [
+ "whisper-rs-sys",
+]
+
+[[package]]
+name = "whisper-rs-sys"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6986c0fe081241d391f09b9a071fbcbb59720c3563628c3c829057cf69f2a56f"
+dependencies = [
+ "bindgen",
+ "cfg-if",
+ "cmake",
+ "fs_extra",
+ "semver",
 ]
 
 [[package]]

@@ -55,7 +55,8 @@ extension SoundStep {
     /// `keptName` is the name of the config `.keep` names.
     public static func savedSummary(_ choice: SoundChoice, keptName: String?) -> String {
         switch choice {
-        case .builtIn: return "This Mac’s microphone and speakers."
+        case .builtIn:
+            return "This \(DeviceWords.device)’s microphone and \(DeviceWords.speaker)."
         case .headset(let input, _): return "Headset: \(input)."
         case .uci150: return "AllScan UCI150."
         case .keep: return "Kept “\(keptName ?? "your setup")” as it was."

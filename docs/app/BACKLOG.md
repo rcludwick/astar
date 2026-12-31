@@ -12,7 +12,7 @@ inline. All 129 issues (107 of them closed) were exported to
 `docs/issues-archive.jsonl`, which is gitignored and local-only; a committed copy of the
 tracker's final state survives in git history at the migration commit.
 
-## Open items (82)
+## Open items (83)
 
 ### astar-acctcall — saving or clearing the AllStarLink account hangs up a live call
 *P2 medium · bug · labels: macos, settings, cx:2*
@@ -299,6 +299,23 @@ them against this item when the replacement lands, not before. The Android
 audio spike (astar-6a8e) and the iOS audio spike (astar-44c3) are
 prerequisites, not duplicates.
 
+### astar-phonesettingslinks — The iPhone's "open Settings" buttons use the Mac's addresses
+*P2 medium · bug · labels: ios, cx:1*
+
+Raised 2026-12-27 by the review of the iPhone's large-text work. When the
+microphone or Bluetooth is off or refused, astar offers a button that opens
+the right page of the system's settings. The addresses behind those buttons
+all start with `x-apple.systempreferences:`, which only the Mac knows
+(`MicrophoneAccess.swift`, and `settingsLink(for:)` in
+`BluetoothPTTSettingsText.swift`, both in AstarCore). On the iPhone the
+button probably does nothing. **Not tried**: this comes from reading the code.
+
+On the iPhone, open astar's own page in Settings instead
+(`UIApplication.openSettingsURLString`), where the microphone and Bluetooth
+switches for astar are. That page cannot turn Bluetooth itself on, so for
+"Bluetooth is off" say where the switch is. A test should check that no
+address the iPhone offers starts with `x-apple.systempreferences:`.
+
 ### astar-pttcancel — Does the Mac's Hold to Talk unkey when the press is cancelled, not released?
 *P2 medium · bug · labels: macos, ptt, safety, cx:2*
 
@@ -336,8 +353,14 @@ function with exact-value tests; the phone spike wrote one
 can be the model. Nothing in the fix may ever key. The `astar-uiclone`
 clients owe the same behaviour.
 
-**Fix this before anyone transmits from an iPhone.** The iPhone app uses this same
-button, and there the system does cancel touches, for example when a call comes in.
+**Fix this before anyone transmits from an iPhone** (2026-12-27). The iPhone app
+uses this same button, and there the system does cancel touches, for example
+when a call comes in. The button also sits inside the panel's `ScrollView`. When a finger on Hold to Talk drifts far
+enough to scroll the panel, iOS can cancel the touch, `onEnded` then never
+runs, and the radio could stay keyed until the transmit time-out. Large text
+makes this likelier, because the panel is then taller than the screen and
+scrolls more. The part about scrolling comes from reading the code. It has not
+been tried, on a phone or in the simulator.
 
 `RidgeTurningArea` for the Mac, in `RidgeTurning.swift` (AstarUI), has a
 `@GestureState` to copy. It is true while a drag goes on and falls back to false
@@ -1042,21 +1065,29 @@ Stage 3: build AstarUI with Skip for Android, and keep the meters, level graph a
 - Call ended (`callEnded`): the same picture as the hang-up button
 - Record (`record`): Android's "adjust" picture
 
-### astar-phone-largetext — with large text, parts of the iPhone's screens are cut off or run together
-*P2 medium · bug · labels: ios, a11y, ui, cx:2*
+### astar-phone-largetext — what is left to check of the iPhone's large text
+*P3 low · task · labels: ios, a11y, tests, cx:2*
 
-Seen in the iPhone's large-text pictures. Branch `work/phone-large-text` fixes
-most of this; check each point against it once it is merged.
+The faults this item listed are fixed (merged 2026-12-30):
+the main panel fits the screen at every text size, a frequency mark that would
+touch the next one is left out, and the mic analyzer's buttons, a mic profile's
+name and an EchoLink call keep their words whole. `MainPanelWidthTests`,
+`MainPanelLargeTextTests` and `SpectrumAxisTests` hold them there. What is left:
 
-- The main panel is wider than the screen, so both its edges are cut off, the
-  warning in `quick-settings-same-name-large-light` included.
-- In `levels-open-large-light` that cuts off the 2D / 3D switch, and the 4k mark
-  touches 7.9k.
-- In `mic-analyzer-3d-large-text-light` the Analyze button breaks as "Ana-lyze".
-- The touch tests measure Quick settings, the config cards, the mic screens and
-  Settings at one large text size as well as the default. The rest of the main
-  panel and the controls on their own are measured only at the default size, and
-  nothing is measured in a right-to-left layout.
+- On a screen 320 points wide, which is what Display Zoom makes of the smaller
+  iPhones, the idle main panel is up to about 30 points too wide at the usual
+  text size and the one above it. Both edges are cut off, the Settings gears
+  included. `MainPanelWidthTests` measures 375 and 393 points only.
+- Nothing is measured or drawn in a right-to-left layout.
+- The touch tests measure these only at the default text size: the main panel's
+  DMR row, vocoder hint and received picture, and the controls on their own.
+- In a config card, the warning about a missing device runs on under its icon
+  at the largest sizes, where the main panel's warnings keep clear of it.
+- With VoiceOver at the accessibility sizes, touching the EchoLink status line
+  says nothing. It is read together with the station's name instead.
+- `PickerButtonsLayout` expects its label to be exactly one view, but
+  `PickerButtonsRow` accepts any number. A label of two views would crash it.
+- Nobody has tried any of this on a real iPhone, or with VoiceOver.
 
 ### astar-phone-links — plain links are too short for a finger on the iPhone
 *P3 low · bug · labels: ios, a11y, cx:1*
@@ -1071,6 +1102,14 @@ them the height the other controls have (`AstarMetrics.touchTarget`).
 No picture shows Settings → Mic Profiles with profiles in it, only the empty
 list. The mic analyzer is drawn at 310 points on the Mac and with the largest
 ordinary text on the iPhone, but not at an accessibility text size.
+
+### astar-shot-textrow — a settings text row sometimes draws 1 point higher
+*P3 low · bug · labels: tests, macos, cx:1*
+
+On 2026-12-29 one run of `just app-shots-check` found 6 of 267 pictures changed:
+the Operator, DMR and NXDN settings, light and dark. In each, a text field's
+label and typed text sat about 1 point higher than in the reference. Two more
+runs of the same build matched. The cause is unknown.
 
 ### astar-onchange — `onChange` deprecation warnings
 *P3 low · chore · labels: macos, ios, cx:1*

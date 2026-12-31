@@ -140,9 +140,10 @@ once.
 
 The ridges are solid, like hills. A loud one at the front covers quieter ones
 behind it. The hidden sound was still heard and measured; it is only out of
-sight. Drag the graph downward to look over the tall ridge from higher up. The
-next section shows how. You can also wait for the ridge to move back, or switch to
-2D to look at the current sound by itself.
+sight. Turn the graph to look past the side of the tall ridge, or drag it all the way
+down to look from straight above, where nothing is hidden. The next section shows
+how. You can also wait for the ridge to move back, or switch to 2D to look at the
+current sound by itself.
 
 ## Looking from another angle
 
@@ -157,17 +158,18 @@ moves as if you had taken hold of its front edge:
 The graph stops at those limits, and moves again as soon as you drag the other way.
 
 <figure markdown="span">
-  ![The 3D call spectrum from high above and turned to the right: separate hills of sound stand on a dark floor, colored all over. Green ones, received, are at the front and at the back, and red ones, sent, in between](../images/macos-spectrum-3d-turned.png){ width="422" }
+  ![The 3D call spectrum from high above and turned to the right: separate hills of sound stand on a dark floor, drawn in colored lines. Green ones, received, are at the front and at the back, and red ones, sent, in between](../images/macos-spectrum-3d-turned.png){ width="422" }
   <figcaption>Made-up sound with a few short syllables, from 60 degrees above the floor and turned 25 degrees to the right. The arrow beside RX goes back to the usual angle.</figcaption>
 </figure>
 
-From higher up you look down between the ridges, so a loud one hides less of what is
-behind it. The colors change on the way up, too. At first only the lines have color,
-and the surface between them is as dark as the floor. As you rise, the surface takes
-on the color of the sound, and the lines at the back stop getting fainter.
+Up to 80 degrees the ridges stay as tall as at the usual angle, so a loud one still hides
+what is behind it. Only the lines have color: the surface between them is as dark as the
+floor. In the last 10 degrees that changes. The surface takes on the color of the sound,
+the lines at the back stop getting fainter, and the ridges flatten, until the graph is a
+flat, colored map with nothing hidden.
 
-From level with the floor you see the opposite: the ridges stand right behind one
-another, and only what rises above the ones in front is visible.
+From level with the floor the ridges stand right behind one another, and only what
+rises above the ones in front is visible.
 
 Some of the marks for pitch disappear when the stage is turned far to one side. The
 front edge is shorter then, and there is no room for all of them.

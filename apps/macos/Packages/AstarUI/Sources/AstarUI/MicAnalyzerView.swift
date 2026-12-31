@@ -284,9 +284,17 @@ struct MicAnalyzerView: View {
                             HStack(spacing: 10) { resultButtons(shortTitles: false) }
                             harmonicCombToggle
                         }
+                        // With large text only "Save" may have to be short.
+                        VStack(alignment: .leading, spacing: 4) {
+                            analyzeButton(shortTitle: false)
+                            HStack(spacing: 10) { resultButtons(shortTitles: true) }
+                            harmonicCombToggle
+                        }
                     #endif
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) { actionButtons(shortTitles: true) }
+                        // On the iPhone a button that does not fit goes on to
+                        // the next line: squeezed, it would break its word.
+                        AstarWrap(spacing: 8) { actionButtons(shortTitles: true) }
                         harmonicCombToggle
                     }
                 }

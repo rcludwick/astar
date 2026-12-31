@@ -122,7 +122,7 @@ struct ConfigTransferView: View {
 
             SettingsNote(
                 "Your AllStarLink username, node and password are never exported, "
-                    + "and nor are the vocoder sticks this Mac trusts.",
+                    + "and nor are the vocoder sticks this \(DeviceWords.device) trusts.",
                 icon: .lockedFill
             )
             .font(.astar(.caption2))
@@ -246,7 +246,7 @@ struct ConfigTransferView: View {
             }
 
             SettingsNote(
-                "Importing adds and updates. Nothing already on this Mac is deleted.",
+                "Importing adds and updates. Nothing already on this \(DeviceWords.device) is deleted.",
                 icon: .merge
             )
             .font(.astar(.caption2))

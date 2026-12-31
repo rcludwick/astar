@@ -153,6 +153,9 @@ private struct LevelMeter: View {
     let tint: Color
     let active: Bool
 
+    @ScaledMetric(relativeTo: .caption2) private var labelWidth: CGFloat = 22
+    @ScaledMetric(relativeTo: .caption) private var percentWidth: CGFloat = 34
+
     private var fraction: CGFloat {
         CGFloat(max(0, min(1, (db + 60) / 60)))
     }
@@ -168,7 +171,7 @@ private struct LevelMeter: View {
             Text(label)
                 .font(.astar(.caption2, .semibold, face: .mono))
                 .foregroundStyle(AstarTone.secondary)
-                .frame(width: 22, alignment: .leading)
+                .frame(width: labelWidth, alignment: .leading)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(AstarColor.track)
@@ -184,7 +187,7 @@ private struct LevelMeter: View {
             Text("\(percent)%")
                 .font(.astar(.caption, face: .digits))
                 .foregroundStyle(AstarTone.secondary)
-                .frame(width: 34, alignment: .trailing)
+                .frame(width: percentWidth, alignment: .trailing)
         }
         // astar-a9c3 F5: the label, bar, and percent were three separate
         // elements ("TX", then silence over the bar, then "47%") — combine
@@ -221,13 +224,17 @@ struct DialpadKey: View {
         }
     }
 
-    private static let height: CGFloat = 38
+    /// Room for a digit, which at the largest text sizes is more than the key
+    /// has.
+    @ScaledMetric(relativeTo: .title2) private var digitHeight: CGFloat = 30
+
+    private var height: CGFloat { max(38, digitHeight) }
 
     var body: some View {
         Button(action: action) {
             face
                 .frame(maxWidth: .infinity)
-                .frame(height: Self.height)
+                .frame(height: height)
                 .background(
                     flashed ? AstarColor.accent.opacity(0.85) : AstarColor.key,
                     in: RoundedRectangle(cornerRadius: AstarRadius.key, style: .continuous)
@@ -241,7 +248,7 @@ struct DialpadKey: View {
         }
         .astarButton(.quiet)
         // A finger's reach goes into the gaps between the rows.
-        .padding(.vertical, -max(0, AstarMetrics.touchTarget - Self.height) / 2)
+        .padding(.vertical, -max(0, AstarMetrics.touchTarget - height) / 2)
         .disabled(!enabled)
         .accessibilityLabel("Key \(label)")
     }

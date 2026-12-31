@@ -62,7 +62,7 @@ extension MainPanel {
     /// with Clear + Send while idle; a locked progress readout (played
     /// digits dimmed) with Stop while the sequence plays.
     private var dialpadCommandBar: some View {
-        HStack(spacing: Self.commandBarGap) {
+        AstarLeadRow(spacing: Self.commandBarGap, leastLead: 110, relativeTo: .body) {
             if let playing = dtmfPlaying {
                 let split = DialpadComposer.progressSplit(
                     command: playing, played: session.dtmfPlayed)
@@ -128,7 +128,7 @@ extension MainPanel {
         Text("Sent: \(dtmfHistory.joined(separator: " · "))")
             .font(.astar(.caption, face: .mono))
             .foregroundStyle(AstarTone.secondary)
-            .lineLimit(1)
+            .lineLimit(shortLineLimit)
             .truncationMode(.head)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityLabel("Commands sent")

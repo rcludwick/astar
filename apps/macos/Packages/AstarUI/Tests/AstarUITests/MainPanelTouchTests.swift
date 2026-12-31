@@ -16,7 +16,7 @@
 
     /// A part of the main panel outside its scroll view, which hides what is in
     /// it from a test.
-    private struct PanelPart<Part: View>: View {
+    struct PanelPart<Part: View>: View {
         var panel = MainPanel()
         @ViewBuilder let part: (MainPanel) -> Part
 
@@ -25,8 +25,16 @@
         }
     }
 
+    /// Everything VoiceOver finds in `object`.
+    @MainActor
+    func voiceOverElements(in object: NSObject) -> [NSObject] {
+        if object.isAccessibilityElement { return [object] }
+        return (object.accessibilityElements as? [NSObject] ?? [])
+            .flatMap(voiceOverElements(in:))
+    }
+
     /// The two cards of Settings → Audio configs, out of their list.
-    private struct SetupsProbe: View {
+    struct SetupsProbe: View {
         @Environment(SetupController.self) private var setups
         @Environment(AudioDeviceMonitor.self) private var devices
 
@@ -40,7 +48,7 @@
         }
     }
 
-    private struct AnalyzerProbe: View {
+    struct AnalyzerProbe: View {
         @Environment(MicAnalyzerController.self) private var micAnalyzer
 
         var body: some View { MicAnalyzerView(vm: micAnalyzer.vm) }
@@ -70,6 +78,57 @@
 
         func testTheVocoderHint() throws {
             _ = try areas("idle-light", count: 2) { $0.vocoderHint }
+        }
+
+        // The main panel's rows with large text, where they take more lines.
+
+        func testTheDialRowWithLargeText() throws {
+            for size in Self.largeSizes {
+                let allstar = try areas(count: 5, textSize: size, picture("idle-light")) {
+                    $0.connectControls
+                }
+                try checkHeights(
+                    of: ["field"],
+                    startingWith: ["Search the AllStar node directory", "Saved nodes", "Connect"],
+                    in: allstar)
+                let dmr = try areas(
+                    count: 9, textSize: size, picture("main-dmr-talkgroups-menu-light")
+                ) { $0.connectControls }
+                try checkHeights(of: ["field"], in: dmr)
+            }
+        }
+
+        func testTheDialpadWithLargeText() throws {
+            for size in Self.largeSizes {
+                _ = try areas(count: 20, textSize: size, picture("dialpad-open-light")) {
+                    $0.dialpadSection
+                }
+            }
+        }
+
+        func testTheStatusRowWithLargeText() throws {
+            for size in Self.largeSizes {
+                let areas = try areas(count: 1, textSize: size, everyCallButton) { $0.statusRow }
+                try checkHeights(of: ["TX enabled"], in: areas)
+            }
+        }
+
+        /// Hold to Talk keeps a finger's height and more than twice its width,
+        /// with every button there can be beside or under it.
+        func testTheCallControlsWithLargeText() throws {
+            for size in Self.largeSizes {
+                let areas = try areas(
+                    count: 4, awaiting: "Disconnect", textSize: size, everyCallButton
+                ) { $0.callControls }
+                try checkHeights(of: ["Push to talk", "Disconnect"], in: areas)
+                let talk = try XCTUnwrap(areas.first { $0.name == "Push to talk" }?.frame)
+                XCTAssertGreaterThanOrEqual(talk.width, 100, "\(size)")
+                for area in areas {
+                    XCTAssertGreaterThanOrEqual(area.frame.minX, 0, area.name)
+                    XCTAssertLessThanOrEqual(
+                        area.frame.maxX, ShotCatalog.phoneSize.width, area.name)
+                }
+            }
         }
 
         func testTheReceivedPicture() throws {
@@ -213,11 +272,11 @@
                 let recording = try areas(count: 5, textSize: size, openSettings) { _ in
                     RecordingSettingsView()
                 }
-                try checkHeights(of: ["Choose…", "Show in Finder", "Advanced"], in: recording)
+                try checkHeights(of: ["Choose…", "Show in Files", "Advanced"], in: recording)
                 let sstv = try areas(count: 5, textSize: size, openSettings) { _ in
                     SstvSettingsView()
                 }
-                try checkHeights(of: ["Choose…", "Show in Finder"], in: sstv)
+                try checkHeights(of: ["Choose…", "Show in Files"], in: sstv)
                 let directories = try areas(count: 3, textSize: size, openSettings) { _ in
                     ReflectorSettingsView()
                 }
@@ -283,7 +342,7 @@
                         ["Test WebTransceiver sign-in", "Test AppAuth sign-in", "field"], []
                     ),
                     (.echolink, 2, ["field"], []),
-                    (.dstar, 2, [], ["Software, on this Mac", "A dongle"]),
+                    (.dstar, 2, [], ["Software, on this iPhone", "A dongle"]),
                     (
                         .dmr, 4, ["field", "Which DMR network the password is for"],
                         ["Test the password for"]
@@ -410,7 +469,17 @@
             ShotCatalog.bluetoothConnect(env)
         }
 
+        /// A call with every button its row can have.
+        private func everyCallButton(_ env: ShotEnvironment) {
+            env.defaults.set(ShotStation.outputs[1], forKey: "audio.monitor")
+            env.session.recordingSettings.debugMode = true
+            ShotCatalog.call(env)
+        }
+
         private static let textSizes: [DynamicTypeSize] = [.large, .accessibility3]
+        private static let largeSizes: [DynamicTypeSize] = [
+            .xLarge, .xxxLarge, .accessibility1, .accessibility3, .accessibility5,
+        ]
 
         /// `starts` is for rows whose name goes on into their second line.
         private func checkHeights(
@@ -493,8 +562,7 @@
         }
 
         private func elements(in object: NSObject) -> [NSObject] {
-            if object.isAccessibilityElement { return [object] }
-            return (object.accessibilityElements as? [NSObject] ?? []).flatMap(elements)
+            voiceOverElements(in: object)
         }
 
         private func fields(in view: UIView) -> [UITextField] {

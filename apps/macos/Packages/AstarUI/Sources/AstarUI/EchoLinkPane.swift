@@ -45,6 +45,7 @@ enum EchoLinkLinks {
 /// through this view.
 struct EchoLinkLoginLine: View {
     @Environment(CallSession.self) private var session
+    @Environment(\.dynamicTypeSize) private var textSize
     /// Open Settings → EchoLink.
     var onOpenSettings: () -> Void
 
@@ -76,19 +77,24 @@ struct EchoLinkLoginLine: View {
     private var content: some View {
         switch session.echolinkLogin {
         case .loggedIn:
-            HStack(spacing: 6) {
-                AstarIconView(.success)
-                    .foregroundStyle(AstarColor.good)
-                    .accessibilityHidden(true)
-                Text(verbatim: session.echolinkStatusLine)
-                    .foregroundStyle(AstarTone.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Text("·").foregroundStyle(AstarTone.tertiary).accessibilityHidden(true)
-                Button("Log out", action: session.echolinkLogOut)
-                    .astarButton(.link)
-                    .accessibilityHint("Logs off the EchoLink directory")
-                Spacer(minLength: 0)
+            if textSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 6) {
+                        loggedInMark
+                        loggedInLine.fixedSize(horizontal: false, vertical: true)
+                    }
+                    logOutButton
+                }
+            } else {
+                HStack(spacing: 6) {
+                    loggedInMark
+                    loggedInLine
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Text("·").foregroundStyle(AstarTone.tertiary).accessibilityHidden(true)
+                    logOutButton
+                    Spacer(minLength: 0)
+                }
             }
         case .loggingIn:
             progressLine
@@ -135,6 +141,23 @@ struct EchoLinkLoginLine: View {
         }
     }
 
+    private var loggedInMark: some View {
+        AstarIconView(.success)
+            .foregroundStyle(AstarColor.good)
+            .accessibilityHidden(true)
+    }
+
+    private var loggedInLine: some View {
+        Text(verbatim: session.echolinkStatusLine)
+            .foregroundStyle(AstarTone.secondary)
+    }
+
+    private var logOutButton: some View {
+        Button("Log out", action: session.echolinkLogOut)
+            .astarButton(.link)
+            .accessibilityHint("Logs off the EchoLink directory")
+    }
+
     /// What to do next, beside the button that does it.
     private func note(_ words: String) -> some View {
         Text(words)
@@ -145,15 +168,15 @@ struct EchoLinkLoginLine: View {
 
     /// A login on its way, or one waiting to try the servers again.
     private var progressLine: some View {
-        HStack(spacing: 6) {
+        AstarRowOrColumn(spacing: 6) {
             ProgressView()
                 .controlSize(.mini)
                 .accessibilityHidden(true)
             Text(verbatim: session.echolinkStatusLine)
                 .foregroundStyle(AstarTone.secondary)
-                .lineLimit(2)
+                .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
+            if !textSize.isAccessibilitySize { Spacer(minLength: 4) }
             Button("Cancel", action: session.echolinkLogOut)
                 .astarButton(size: .small)
                 .accessibilityHint("Stops logging in to EchoLink")
@@ -718,6 +741,7 @@ private struct EchoLinkStatusDot: View {
 struct EchoLinkCallPane: View {
     @Environment(CallSession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
     var onDisconnect: () -> Void
     @State private var draft = ""
     /// The chat with ids that stay with each line (see
@@ -735,35 +759,34 @@ struct EchoLinkCallPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                AstarIconView(Network.echolink.icon)
-                    .foregroundStyle(AstarTone.secondary)
-                    .accessibilityHidden(true)
+            if textSize.isAccessibilitySize {
+                // Between the icon and the star there is too little room for a
+                // callsign or "EchoLink", which would break in the middle.
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: peerName)
-                        .font(.astar(.headline))
-                        .lineLimit(1)
-                        .textSelection(.enabled)
-                    Text(linkLine)
-                        .font(.astar(.caption))
-                        .foregroundStyle(AstarTone.secondary)
-                }
-                .accessibilityElement(children: .combine)
-                if let callStation = session.echolinkCallStation {
-                    // The same shared favorite as the dial row's star.
-                    let _ = session.directoryChangeCount
-                    EchoLinkFavoriteStar(isFavorite: session.isEchoLinkFavorite(callStation)) {
-                        session.toggleFavorite(
-                            node: callStation, network: .echolink, label: callStation)
+                    AstarWrap(spacing: 8) {
+                        networkIcon
+                        // The star is between them, so they can't be combined:
+                        // the name says both, as one item, to VoiceOver.
+                        peerTitle.accessibilityLabel("\(peerName), \(linkLine)")
+                        favoriteStar
                     }
+                    linkStatus.accessibilityHidden(true)
                 }
-                Spacer(minLength: 8)
-                Button(role: .destructive, action: onDisconnect) {
-                    Label("Disconnect", icon: .hangUp)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    networkIcon
+                    VStack(alignment: .leading, spacing: 1) {
+                        peerTitle
+                        linkStatus
+                    }
+                    .accessibilityElement(children: .combine)
+                    favoriteStar
+                    Spacer(minLength: 8)
+                    if !textSize.stacksRows { disconnectButton }
                 }
-                .astarButton(.destructive, size: .small)
-                .accessibilityHint("Hangs up and stays logged in")
             }
+            // With large text the station's name needs the row to itself.
+            if textSize.stacksRows { disconnectButton }
 
             if let notice = session.echolinkNotice {
                 // The 10-minute transmit cap stopped the over.
@@ -797,7 +820,7 @@ struct EchoLinkCallPane: View {
             chatHistory
                 .frame(height: 110)
 
-            HStack(spacing: 6) {
+            AstarLeadRow(spacing: 6, leastLead: 110, relativeTo: .body) {
                 AstarTextField("Message", text: $draft)
                     .onSubmit(send)
                     .accessibilityLabel("Chat message")
@@ -810,6 +833,44 @@ struct EchoLinkCallPane: View {
                 .accessibilityLabel("Send message")
             }
         }
+    }
+
+    private var networkIcon: some View {
+        AstarIconView(Network.echolink.icon)
+            .foregroundStyle(AstarTone.secondary)
+            .accessibilityHidden(true)
+    }
+
+    private var peerTitle: some View {
+        Text(verbatim: peerName)
+            .font(.astar(.headline))
+            .lineLimit(textSize.stacksRows ? 3 : 1)
+            .textSelection(.enabled)
+    }
+
+    private var linkStatus: some View {
+        Text(linkLine)
+            .font(.astar(.caption))
+            .foregroundStyle(AstarTone.secondary)
+    }
+
+    @ViewBuilder private var favoriteStar: some View {
+        if let callStation = session.echolinkCallStation {
+            // The same shared favorite as the dial row's star.
+            let _ = session.directoryChangeCount
+            EchoLinkFavoriteStar(isFavorite: session.isEchoLinkFavorite(callStation)) {
+                session.toggleFavorite(
+                    node: callStation, network: .echolink, label: callStation)
+            }
+        }
+    }
+
+    private var disconnectButton: some View {
+        Button(role: .destructive, action: onDisconnect) {
+            Label("Disconnect", icon: .hangUp)
+        }
+        .astarButton(.destructive, size: .small)
+        .accessibilityHint("Hangs up and stays logged in")
     }
 
     private var chatHistory: some View {
@@ -852,7 +913,7 @@ struct EchoLinkCallPane: View {
 
     private func chatRow(_ line: EchoLinkChatLine) -> some View {
         // Both strings come from the far station: verbatim, never markup.
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        AstarRowOrColumn(alignment: .firstTextBaseline, spacing: 6) {
             Text(verbatim: line.from)
                 .font(.astar(.caption, .semibold))
                 .foregroundStyle(line.mine ? AstarColor.accent : AstarColor.primary)

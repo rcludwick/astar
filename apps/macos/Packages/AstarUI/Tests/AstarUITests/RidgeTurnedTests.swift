@@ -235,7 +235,7 @@
                 (0..<256).map { -50 + 30 * abs(sin(Float($0) / 21 + Float(time) * 3)) }
             }
             let silent = wall { _ in Self.flat(-120) }
-            for elevation in [0.0, 30, 60] {
+            for elevation in [0.0, 30, 60, 80] {
                 for turn in [-45.0, 0, 45] {
                     try checkWall(
                         [(0, 0, 0), (0, 0, 1), (1, 0, 1), (1, 0, 0)],
@@ -254,7 +254,7 @@
                     [Self.flat(level), Self.flat(-20)], isTransmit: false, elapsed: 0)
                 return history
             }
-            for elevation in [10.0, 21, 50] {
+            for elevation in [10.0, 21, 50, 80] {
                 try checkWall(
                     [(0, 0, 0), (0, 0, 1), (1, 0, 1), (1, 0, 0)],
                     RidgeCamera(elevation: elevation, turn: 15), wall(over: -35),
@@ -272,7 +272,7 @@
                 }
                 let with = history { _ in bins(tone: true) }
                 let without = history { _ in bins(tone: false) }
-                for elevation in [0.0, 30, 60] {
+                for elevation in [0.0, 30, 60, 80] {
                     try checkWall(
                         [(side, 0, 0), (side, 0, 1), (side, 1, 1), (side, 1, 0)],
                         RidgeCamera(elevation: elevation, turn: turn), with, without)
@@ -283,7 +283,8 @@
         /// The same with a wall that isn't the front one: loud lines, silence
         /// before them, and other sound right behind them. Seen from low down,
         /// the lines stand so close together that being hidden is a matter of
-        /// very little depth.
+        /// very little depth. Seen from high up, the wall gets a lot deeper from
+        /// one pixel to the next.
         func testAWallInsideHidesWhatIsBehind() throws {
             func wall(behind: Float) -> SpectrumHistory {
                 history { time in
@@ -297,7 +298,7 @@
                 silent.ridges.last { ($0.bins.first ?? -120) > -100 }.map {
                     silent.age(of: $0) / silent.seconds
                 })
-            for elevation in [0.0, 10, 20] {
+            for elevation in [0.0, 10, 20, 30, 45, 52, 60, 70, 80] {
                 for turn in [-45.0, 0.5, 45] {
                     // The wall ends below the highest place the other sound
                     // could have on the picture.
@@ -318,13 +319,18 @@
         /// steeply right behind the wall. The limit lets a line show within
         /// about its own distance to the next: that was 1 pixel in 90 at the
         /// most when measured. With four times the limit it was 1 in 6.
+        ///
+        /// From higher up the lines stand less than a pixel apart along the
+        /// wall, and more of their steep ends shows: 1 in 12 from 80 degrees.
+        /// Those are the wall's own lines, right at its edge, so more is
+        /// allowed there.
         func testASideWallSeenAlongItselfHidesWhatIsBehind() throws {
             let program = try program()
             func wall(_ inside: Float) -> SpectrumHistory {
                 history { _ in (0..<256).map { $0 < 2 ? -20 : inside } }
             }
             let (loud, silent) = (wall(-34), wall(-120))
-            for elevation in [0.0, 10, 20] {
+            for (elevation, oneIn) in [(0.0, 35), (10, 35), (20, 35), (45, 8), (60, 8), (80, 8)] {
                 for (turn, side) in [(30.0, 0.0), (-30, 1)] {
                     let camera = RidgeCamera(elevation: elevation, turn: turn)
                     let projection = RidgeProjection(camera)
@@ -348,7 +354,7 @@
                     }
                     XCTAssertGreaterThan(place.count, 20_000)
                     print("ridge side wall \(camera): \(changed) of \(place.count)")
-                    XCTAssertLessThan(changed, place.count / 35, "\(camera)")
+                    XCTAssertLessThan(changed, place.count / oneIn, "\(camera)")
                 }
             }
         }
@@ -359,11 +365,17 @@
         }
 
         /// The body is closed: as loud as the scale goes everywhere, there is
-        /// nothing in it to see the panel or the floor through. With Reduce
-        /// Motion the oldest lines are left out, and it is closed all the same.
+        /// nothing in it to see the panel through, nor the floor, wherever it
+        /// has the sound's colour. With Reduce Motion the oldest lines are left
+        /// out, and it is closed all the same.
         func testASurfaceHasNoCracks() throws {
+            let cameras = [
+                RidgeCamera(elevation: 90), RidgeCamera(elevation: 88, turn: 45),
+                RidgeCamera(elevation: 84, turn: 45), RidgeCamera(elevation: 80, turn: 45),
+                RidgeCamera(elevation: 60, turn: 45), RidgeCamera(elevation: 45, turn: 45),
+            ]
             for reduceMotion in [false, true] {
-                for camera in [RidgeCamera(elevation: 90), RidgeCamera(elevation: 60, turn: 45)] {
+                for camera in cameras {
                     try checkNoCracks(camera, reduceMotion: reduceMotion)
                 }
             }
@@ -376,14 +388,20 @@
             func corner(_ along: Double, _ age: Double, _ level: Double) -> CGPoint {
                 projection.point(along: along, age: age, level: level)
             }
+            // Without the sound's colour the body ends at the oldest line, and
+            // leaves a strip of floor free behind it, which is not drawn here.
+            // It grows across that strip as it gets the colour.
+            let back = 0.9 + 0.1 * camera.surfaceColor
             // The top, and all of the body: turned to the right, the left
             // side is the near one.
-            let top = [corner(0, 0, 1), corner(0, 1, 1), corner(1, 1, 1), corner(1, 0, 1)]
+            let top = [
+                corner(0, 0, 1), corner(0, back, 1), corner(1, back, 1), corner(1, 0, 1),
+            ]
             let body =
                 camera.turn == 0
                 ? top
                 : [
-                    corner(0, 0, 0), corner(0, 1, 0), corner(0, 1, 1), corner(1, 1, 1),
+                    corner(0, 0, 0), corner(0, back, 0), corner(0, back, 1), corner(1, back, 1),
                     corner(1, 0, 1), corner(1, 0, 0),
                 ]
             for scale in [1, 2] {
@@ -405,6 +423,8 @@
                 XCTAssertGreaterThan(all.count, 20_000 * scale)
                 let open = all.filter { onBlack.pixels[$0 * 4] != onWhite.pixels[$0 * 4] }
                 XCTAssertEqual(open.count, 0, id)
+                // Lower down the surface is as dark as the floor.
+                guard camera.surfaceColor == 1 else { continue }
                 // Low on the walls, quiet sound has the floor's colour.
                 let dark = inside(top, of: onBlack, margin: 2).filter { i in
                     (0..<3).allSatisfy {
@@ -447,22 +467,30 @@
         // MARK: Motion
 
         /// How much a steady sound's picture may change from one frame to the
-        /// next, of 255. The limits are about twice what an M4 Pro measured,
-        /// but at least 0.1 and at most 4. The microphone from 30 degrees comes
-        /// closest to its own, with 3.6: there are gaps between its lines, and
-        /// they are seen to move, as at the standard angle (2.8).
+        /// next, of 255. Where the picture hardly changes, the limits are about
+        /// twice what an M4 Pro measured, but at least 0.1. The microphone from
+        /// 30 degrees comes close to its own, with 3.6: there are gaps between
+        /// its lines, and they are seen to move, as at the standard angle (2.8).
+        ///
+        /// Turned, there are lines on black from 45 to 80 degrees too, and they
+        /// slide sideways. That is most from 45: 5.4 for a call, which has 3.3
+        /// turned as much at the standard height. The limits from 60 on are
+        /// about 1.4 times what was measured. At 84 degrees the surface has half
+        /// its colour, which hides more than half of it, and at 88 all of it.
         func testASteadySoundDoesNotShimmerWhenTurned() throws {
             let program = try program()
             let bins = (0..<256).map { -48 + 26 * abs(sin(Float($0) / 21)) }
             let mic = try XCTUnwrap(ShotCatalog.micHistory.live).bins
             let sounds: [(String, [Float], Double, RidgeScale, CGSize, [Double])] = [
-                ("call", bins, 62.5, .call, Self.size, [1.7, 0.2, 0.35]),
+                ("call", bins, 62.5, .call, Self.size, [1.7, 6, 7, 5, 4, 2.2, 0.3, 0.35]),
                 (
                     "microphone", mic, 31.25, .microphone, CGSize(width: 448, height: 436),
-                    [4, 0.1, 0.1]
+                    [4, 6, 6, 6, 6, 3.2, 0.1, 0.1]
                 ),
             ]
-            let cameras = [(30.0, 0.0), (60, 30), (90, 0)]
+            let cameras = [
+                (30.0, 0.0), (45, 30), (60, 30), (70, 30), (80, 30), (84, 30), (88, 30), (90, 0),
+            ]
             for (name, bins, rate, ridgeScale, size, limits) in sounds {
                 for ((elevation, turn), limit) in zip(cameras, limits) {
                     for scale in [1, 2] {
@@ -633,8 +661,8 @@
                     mics + [CGSize(width: 448, height: 436)]
                 ),
             ]
-            let level = [0.0, 20, 30, 45, 60, 90].map { RidgeCamera(elevation: $0) }
-            let sides = [20.0, 60, 90].flatMap { elevation in
+            let level = [0.0, 20, 45, 60, 80, 84, 88, 90].map { RidgeCamera(elevation: $0) }
+            let sides = [20.0, 60, 80, 90].flatMap { elevation in
                 [-45.0, 45].map { RidgeCamera(elevation: elevation, turn: $0) }
             }
             for (name, sound, sizes) in sheets {

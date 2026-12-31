@@ -156,7 +156,7 @@ struct SettingsFolderRow: View {
     private var buttons: some View {
         HStack(spacing: AstarSpace.gutter) {
             Button("Choose…", action: choose)
-            Button("Show in Finder", action: show)
+            Button("Show in \(DeviceWords.filesApp)", action: show)
         }
         .astarButton(size: .small)
         .disabled(!FilePanels.canPick)
