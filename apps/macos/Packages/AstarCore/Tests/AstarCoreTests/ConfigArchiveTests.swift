@@ -56,6 +56,16 @@ final class ConfigArchiveTests: XCTestCase {
         XCTAssertFalse(ConfigArchive.isImportable(key: "radioid.interval"))
     }
 
+    func testTheNewVersionCheckStaysOnThisMac() {
+        let defaults: [String: Any] = [
+            "updates.checkForNewVersions": false, "updates.etag": "\"one\"",
+            "audio.inputGain": 0.4,
+        ]
+        XCTAssertEqual(Set(ConfigArchive.settingsSlice(from: defaults).keys), ["audio.inputGain"])
+        XCTAssertTrue(ConfigArchive.interfaceSlice(from: defaults).isEmpty)
+        XCTAssertFalse(ConfigArchive.isImportable(key: "updates.checkForNewVersions"))
+    }
+
     func testInterfaceSliceTakesOnlyUIKeys() {
         let defaults: [String: Any] = [
             "ui.showInDock": true, "ui.network": "allstar", "audio.inputGain": 0.4,

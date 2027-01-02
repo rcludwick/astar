@@ -3,10 +3,13 @@
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 use std::ffi::{CStr, CString};
 
+use astar_serial_sys::{IAX_ERR_NO_DEVICE, IAX_ERR_PORT_NOT_CONNECTED};
 use astar_serial_sys::{IAX_ERR_NULL, iax_serial_autodetect, iax_serial_ptt_tick};
 use astar_serial_sys::{IAX_ERR_OPEN, IAX_OK, iax_serial_error_text};
+use astar_serial_sys::{IAX_ERR_PORT_AMBIGUOUS, IAX_ERR_PORT_UNSUPPORTED};
 use astar_serial_sys::{IaxKeyLine, IaxRadioLine, IaxRxKeyMode, IaxSerialConfig};
 use astar_serial_sys::{IaxSerialTransport, iax_serial_close, iax_serial_open};
+use astar_serial_sys::{iax_serial_autodetect_usb, iax_serial_open_status};
 
 #[test]
 fn error_text_is_static_and_human_readable() {
@@ -57,15 +60,65 @@ fn bogus_config(path: &CString) -> IaxSerialConfig {
 }
 
 #[test]
-fn usb_transport_selects_usb_backend_and_ignores_path() {
-    // transport=Usb routes to the raw-USB backend and never consults port_path.
-    let path = CString::new("/dev/should-be-ignored").unwrap();
-    let cfg = IaxSerialConfig {
+fn usb_transport_stays_on_usb_and_keeps_the_chosen_port() {
+    // A port chosen with transport=Usb says which USB device to open. It never
+    // turns the choice into the tty backend, which asserts RTS (the key line).
+    let path = CString::new("/dev/cu.wchusbserialA11").unwrap();
+    let mut cfg = IaxSerialConfig {
         transport: IaxSerialTransport::Usb,
         ..bogus_config(&path)
     };
     let plan = unsafe { astar_serial_sys::test_backend_plan(&cfg) };
-    assert_eq!(plan, Some((true, None)), "USB ignores port_path");
+    assert_eq!(plan, Some((true, Some("/dev/cu.wchusbserialA11".into()))));
+    cfg.port_path = std::ptr::null();
+    let plan = unsafe { astar_serial_sys::test_backend_plan(&cfg) };
+    assert_eq!(plan, Some((true, None)), "null path = autodetect");
+}
+
+/// No device can be behind a port that does not exist, so this opens nothing
+/// whatever is plugged in, and it says why.
+#[test]
+fn usb_open_of_a_missing_port_says_it_is_not_connected() {
+    let path = CString::new("/dev/iax-nonexistent-serial").unwrap();
+    let cfg = IaxSerialConfig {
+        transport: IaxSerialTransport::Usb,
+        ..bogus_config(&path)
+    };
+    let mut error = IAX_OK;
+    let h = unsafe { iax_serial_open_status(&raw const cfg, &raw mut error) };
+    assert!(h.is_null());
+    assert_eq!(error, IAX_ERR_PORT_NOT_CONNECTED);
+    assert!(unsafe { iax_serial_open(&raw const cfg) }.is_null());
+}
+
+#[test]
+fn open_status_reports_the_other_failures() {
+    let path = CString::new("/dev/iax-nonexistent-serial").unwrap();
+    let cfg = bogus_config(&path);
+    let mut error = IAX_OK;
+    assert!(unsafe { iax_serial_open_status(&raw const cfg, &raw mut error) }.is_null());
+    assert_eq!(error, IAX_ERR_OPEN);
+    assert!(unsafe { iax_serial_open_status(std::ptr::null(), &raw mut error) }.is_null());
+    assert_eq!(error, IAX_ERR_NULL);
+    assert!(
+        unsafe { iax_serial_open_status(&raw const cfg, std::ptr::null_mut()) }.is_null(),
+        "the code is optional"
+    );
+}
+
+#[test]
+fn each_reason_for_choosing_no_device_has_its_own_words() {
+    let texts: std::collections::HashSet<_> = [
+        IAX_ERR_NO_DEVICE,
+        IAX_ERR_PORT_NOT_CONNECTED,
+        IAX_ERR_PORT_UNSUPPORTED,
+        IAX_ERR_PORT_AMBIGUOUS,
+    ]
+    .into_iter()
+    .map(|code| unsafe { CStr::from_ptr(iax_serial_error_text(code)) })
+    .collect();
+    assert_eq!(texts.len(), 4);
+    assert!(!texts.contains(&unsafe { CStr::from_ptr(iax_serial_error_text(-999)) }));
 }
 
 #[test]
@@ -107,7 +160,7 @@ fn open_with_null_config_returns_null_and_close_null_is_noop() {
 
 #[test]
 fn error_text_is_secret_free() {
-    for code in [IAX_OK, IAX_ERR_OPEN, -1, -2, -4, -5, -6, -999] {
+    for code in [IAX_OK, IAX_ERR_OPEN, -1, -2, -4, -5, -6, -7, -8, -9, -999] {
         let t = unsafe { CStr::from_ptr(iax_serial_error_text(code)) }
             .to_str()
             .unwrap()
@@ -139,6 +192,9 @@ fn autodetect_into_small_buffer_or_no_device_is_negative() {
     // Either no WCH device is attached (IAX_ERR_NO_DEVICE) or one is, but a
     // 1-byte buffer cannot hold its path (IAX_ERR_BUFFER). Both are negative.
     let mut buf = [0i8; 1];
-    let rc = unsafe { iax_serial_autodetect(buf.as_mut_ptr(), buf.len()) };
-    assert!(rc < 0, "expected negative, got {rc}");
+    for detect in [iax_serial_autodetect, iax_serial_autodetect_usb] {
+        let rc = unsafe { detect(buf.as_mut_ptr(), buf.len()) };
+        assert!(rc < 0, "expected negative, got {rc}");
+        assert_eq!(unsafe { detect(std::ptr::null_mut(), 0) }, IAX_ERR_NULL);
+    }
 }

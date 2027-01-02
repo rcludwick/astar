@@ -61,6 +61,21 @@ final class SettingsSectionsTests: XCTestCase {
         XCTAssertFalse(SettingsSectionID.sstv.defaultExpanded)
     }
 
+    func testUpdatesSitsJustAboveBackup() {
+        let all = SettingsSectionID.allCases
+        let backup = try! XCTUnwrap(all.firstIndex(of: .backup))
+        XCTAssertEqual(all[backup - 1], .updates)
+        XCTAssertEqual(SettingsSectionID.updates.title, "Updates")
+        XCTAssertEqual(SettingsSectionID.updates.icon, .refresh)
+        XCTAssertEqual(SettingsSectionID.updates.defaultsKey, "ui.settings.updates.expanded")
+        XCTAssertFalse(SettingsSectionID.updates.defaultExpanded)
+    }
+
+    func testTheMacShowsEverySection() {
+        XCTAssertTrue(PlatformCapabilities.updateNotice)
+        XCTAssertEqual(SettingsSectionID.shown, SettingsSectionID.allCases)
+    }
+
     func testStateIsRememberedAcrossInstances() {
         let first = SettingsDisclosure(defaults: defaults)
         first.setExpanded(.recording, true)

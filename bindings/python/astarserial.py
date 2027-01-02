@@ -92,8 +92,9 @@ class SerialConfig:
     """Serial PTT settings.
 
     ``transport`` defaults to raw USB, astar's driver-free default (iax-c7e1).
-    ``port_path`` is a TTY-backend concept: the USB backend ignores it and
-    enumerates internally, so pass ``transport=Transport.TTY`` alongside a path.
+    With USB, ``port_path`` says which device to open, by the serial port the
+    system made for it. The port itself is not opened, and no other device is
+    used in its place. ``None`` autodetects.
     """
 
     def __init__(
@@ -138,16 +139,17 @@ def _check_abi(lib: ctypes.CDLL) -> None:
 
 
 def _bind(lib: ctypes.CDLL) -> ctypes.CDLL:
-    lib.iax_serial_open.argtypes = [POINTER(_IaxSerialConfig)]
-    lib.iax_serial_open.restype = _IaxSerialPtr
+    lib.iax_serial_open_status.argtypes = [POINTER(_IaxSerialConfig), POINTER(c_int)]
+    lib.iax_serial_open_status.restype = _IaxSerialPtr
     lib.iax_serial_close.argtypes = [_IaxSerialPtr]
     lib.iax_serial_close.restype = None
     lib.iax_serial_ptt_tick.argtypes = [
         _IaxSerialPtr, c_bool, c_float, POINTER(c_bool), POINTER(c_bool)
     ]
     lib.iax_serial_ptt_tick.restype = c_int
-    lib.iax_serial_autodetect.argtypes = [POINTER(c_char), ctypes.c_size_t]
-    lib.iax_serial_autodetect.restype = c_int
+    for find in (lib.iax_serial_autodetect, lib.iax_serial_autodetect_usb):
+        find.argtypes = [POINTER(c_char), ctypes.c_size_t]
+        find.restype = c_int
     lib.iax_serial_error_text.argtypes = [c_int]
     lib.iax_serial_error_text.restype = c_char_p
     lib.iax_serial_config_size.argtypes = []
@@ -175,16 +177,28 @@ class SerialClient:
             rx_floor_db=config.rx_floor_db,
             rx_hang_ms=config.rx_hang_ms,
         )
-        self._handle = self._lib.iax_serial_open(ctypes.byref(c))
+        code = c_int(0)
+        self._handle = self._lib.iax_serial_open_status(
+            ctypes.byref(c), ctypes.byref(code)
+        )
         if not self._handle:
-            raise SerialError(-3, "serial open failed")
+            text = self._lib.iax_serial_error_text(code.value).decode()
+            raise SerialError(code.value, text)
 
     @staticmethod
-    def autodetect(*, lib_path: str | None = None) -> str | None:
+    def autodetect(
+        *, transport: Transport = Transport.USB, lib_path: str | None = None
+    ) -> str | None:
+        """The port of the device a config with no ``port_path`` opens."""
         path = lib_path or os.environ.get(_LIB_ENV) or _default_lib_path()
         lib = _bind(ctypes.CDLL(path))
         buf = ctypes.create_string_buffer(256)
-        rc = lib.iax_serial_autodetect(buf, len(buf))
+        find = (
+            lib.iax_serial_autodetect_usb
+            if transport == Transport.USB
+            else lib.iax_serial_autodetect
+        )
+        rc = find(buf, len(buf))
         return buf.value.decode() if rc == 0 else None
 
     def ptt_tick(self, remote_keyed: bool, rx_db: float) -> tuple[bool, bool]:

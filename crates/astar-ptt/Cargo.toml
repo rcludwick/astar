@@ -18,7 +18,9 @@ serial-tty = ["dep:serialport"]
 serial-usb = ["dep:nusb"]
 
 [dependencies]
-serialport = { version = "4", optional = true }
+# usbportinfo-location says which USB socket a port's device is in, which is how
+# the raw-USB backend finds the device behind a chosen port.
+serialport = { version = "4.10", features = ["usbportinfo-location"], optional = true }
 # 0.2.5 ships the control_in leak fix we vendored (iax-c683 -> upstream #216).
 nusb = { version = "0.2.5", optional = true }
 

@@ -11,17 +11,15 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use astar_codec::ambe::{AmbeBackend, open_ambe};
-use astar_codec::vocoder_trust::VocoderTrust;
-use astar_dstar::{DsvtPacket, Reflector, RfHeader};
+use astar_dstar::{DsvtPacket, Reflector};
 use astar_netarchive::LogKind;
 use astar_netrec::listen::{LinkStatus, ListenOnlyStation, Network, login_callsign};
 use astar_station::DstarVocoder;
 
 mod common;
 mod dstar_common;
-use common::{SILENCE_RMS, Scratch, assert_two_talkers, record, rms, tone_frame, wait_for};
-use dstar_common::{Talker, dstar_net, loopback, over, recorder_linked};
+use common::{SILENCE_RMS, Scratch, assert_two_talkers, record, rms, wait_for};
+use dstar_common::{Over, Talker, dstar_net, loopback, over, recorder_linked};
 
 #[test]
 fn dstar_two_talkers_end_to_end() {
@@ -217,40 +215,16 @@ impl RecordingReflector {
         self.seen.lock().expect("recorder lock").clone()
     }
 
-    /// One second of a far talker, sent to the linked client.
-    fn far_talker_over(&self) {
+    /// A far talker's over, sent to the linked client.
+    fn far_talker(&self, over: &Over) {
         let to = self
             .client
             .lock()
             .expect("client lock")
             .expect("the client linked");
-        let (mut vocoder, _) = open_ambe(Some(AmbeBackend::Software), &VocoderTrust::none())
-            .expect("the software vocoder");
-        let send = |packet: &DsvtPacket| {
+        over.play(|packet| {
             self.sock.send_to(&packet.encode(), to).expect("send");
-        };
-        send(&DsvtPacket::Header {
-            stream_id: 0x0001,
-            header: RfHeader {
-                flags: [0x00, 0x00, 0x00],
-                rpt2: *b"XRF757 G",
-                rpt1: *b"XRF757 A",
-                ur: *b"CQCQCQ  ",
-                my: *b"N0FAR   ",
-                suffix: *b"    ",
-            },
         });
-        let mut n = 0u32;
-        for k in 0..50u8 {
-            send(&DsvtPacket::Voice {
-                stream_id: 0x0001,
-                seq: k % 21,
-                end: k == 49,
-                ambe: vocoder.encode(&tone_frame(&mut n)),
-                slow_data: [0x00, 0x00, 0x00],
-            });
-            thread::sleep(Duration::from_millis(20));
-        }
     }
 }
 
@@ -267,6 +241,7 @@ impl Drop for RecordingReflector {
 /// talker heard, everything it sends is link or keepalive traffic.
 #[test]
 fn dstar_client_sends_no_voice() {
+    let from_far = over(0x0001, "N0FAR", 1);
     let refl = RecordingReflector::start();
     let mut listener = ListenOnlyStation::new(DstarVocoder::Software, &[]).expect("station");
     let call = login_callsign(Network::Dstar, "N0CALL", 'R').expect("login");
@@ -286,7 +261,7 @@ fn dstar_client_sends_no_voice() {
         assert_eq!(feed.take(), None, "nobody is talking");
         thread::sleep(Duration::from_millis(20));
     }
-    refl.far_talker_over();
+    refl.far_talker(&from_far);
     let mut heard = false;
     let tail = Instant::now() + Duration::from_millis(800);
     while Instant::now() < tail {

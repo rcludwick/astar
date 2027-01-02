@@ -88,6 +88,10 @@ extension ShotCatalog {
             + both("mic-analyzer-3d-rainbow", size: analyzerSize, analyzedMic3DRainbow)
             + both("mic-analyzer-3d-rainbow-narrow", size: narrow, analyzedMic3DRainbow)
             .map { $0.only([.mac]) }
+            + both("mic-analyzer-3d-solid", size: analyzerSize) { env in
+                env.defaults.set(RidgeLook.solid.rawValue, forKey: RidgeLook.key)
+                analyzedMic3D(env)
+            }
             + both("mic-analyzer-in-call", size: analyzerSize, micInCall)
             + both("mic-analyzer-3d-in-call", size: analyzerSize) { env in
                 env.defaults.set(true, forKey: MicSpectrum3DPref.key)
@@ -125,6 +129,18 @@ extension ShotCatalog {
             mutate: { $0.micCharacterization.thresholdDbfs = -40 },
             target: mic3DState("mic-analyzer-3d-threshold-40-light") { env in
                 env.defaults.set(-40.0, forKey: "micAnalyzer.thresholdDbfs")
+                mic3D(env)
+            })
+    }
+
+    /// Picking another style must redraw the open pane too.
+    static var micAnalyzer3DLook: ShotChangeCheck {
+        ShotChangeCheck(
+            name: "mic-analyzer-3d-look",
+            before: mic3DState("mic-analyzer-3d-plain-light", mic3D),
+            mutate: { $0.defaults.set(RidgeLook.solid.rawValue, forKey: RidgeLook.key) },
+            target: mic3DState("mic-analyzer-3d-plain-solid-light") { env in
+                env.defaults.set(RidgeLook.solid.rawValue, forKey: RidgeLook.key)
                 mic3D(env)
             })
     }

@@ -28,6 +28,9 @@ public struct SerialLineSpec: Equatable, Codable, Sendable {
     public var autodetect: Bool?
     /// Resolved autodetect decision: `nil` flag means autodetect.
     public var isAutodetect: Bool { autodetect ?? true }
+    /// Manual, with no port chosen yet. Nothing may be opened for this: no
+    /// port means "find one" to the engine.
+    public var needsPort: Bool { !isAutodetect && (portPath ?? "").isEmpty }
     public var keyLineRaw: UInt32
     public var keyActiveHigh: Bool
     public var radioLineRaw: UInt32

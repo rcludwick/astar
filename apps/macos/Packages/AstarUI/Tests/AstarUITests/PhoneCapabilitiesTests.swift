@@ -17,6 +17,21 @@
             XCTAssertFalse(PlatformCapabilities.sendPicture)
         }
 
+        /// The App Store handles updates there. Expand All must still turn
+        /// into Collapse All once every section there is stands open.
+        @MainActor
+        func testAPhoneHasNoUpdatesSection() {
+            XCTAssertFalse(PlatformCapabilities.updateNotice)
+            XCTAssertFalse(SettingsSectionID.shown.contains(.updates))
+            let disclosure = SettingsDisclosure(defaults: ScratchSuite("phone.sections").defaults)
+            disclosure.setAll(false)
+            for id in SettingsSectionID.shown {
+                XCTAssertFalse(disclosure.allExpanded, "\(id) is still folded")
+                disclosure.setExpanded(id, true)
+            }
+            XCTAssertTrue(disclosure.allExpanded)
+        }
+
         func testPhoneEngineGateStaysShut() {
             XCTAssertFalse(PlatformCapabilities.pictureSendingCompiled)
         }

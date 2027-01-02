@@ -5,7 +5,14 @@ import ctypes
 
 import pytest
 
-from astarserial import SerialClient, SerialConfig, Transport, _IaxSerialConfig, _bind
+from astarserial import (
+    SerialClient,
+    SerialConfig,
+    SerialError,
+    Transport,
+    _bind,
+    _IaxSerialConfig,
+)
 
 
 def _lib():
@@ -32,18 +39,24 @@ def test_default_transport_is_usb():
     assert SerialConfig().transport is Transport.USB
 
 
-def test_open_bogus_path_raises():
+@pytest.mark.parametrize(
+    "transport, text",
+    [
+        (Transport.TTY, "serial open failed"),
+        (Transport.USB, "the chosen serial port is not connected"),
+    ],
+)
+def test_open_bogus_path_raises(transport, text):
     """A bogus device path must fail to open.
 
-    Pinned to TTY on purpose: `port_path` is a tty-backend concept, and the USB
-    backend ignores it and enumerates real attached hardware instead — which a
-    test must never do.
+    No device is behind a port that does not exist, so this opens nothing,
+    whatever is plugged in.
     """
-    with pytest.raises(Exception):
+    with pytest.raises(SerialError, match=text):
         SerialClient(
             SerialConfig(
                 port_path="/dev/iax-nonexistent-serial",
-                transport=Transport.TTY,
+                transport=transport,
             )
         )
 

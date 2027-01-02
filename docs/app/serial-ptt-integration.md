@@ -23,7 +23,7 @@ From `astar-lib/bindings/swift-serial` (module `AstarSerial`):
 
 ```swift
 public struct SerialConfig {
-    public var portPath: String?          // nil = autodetect (first WCH USB device)
+    public var portPath: String?          // nil = autodetect (a WCH device that can be keyed, CH343 first)
     public var keyLine: KeyLine = .cts     // operator-key INPUT line: .cts/.dcd/.dsr/.ri
     public var keyActiveHigh: Bool = true
     public var radioLine: RadioLine = .rts // radio-key OUTPUT line: .rts/.dtr
@@ -35,7 +35,8 @@ public struct SerialConfig {
 }
 
 public final class SerialClient {
-    public static func autodetect() -> String?            // first WCH USB serial path, or nil
+    public static func autodetect(over: Transport = .usb)  // port path of the device a nil
+        -> String?                                        //   portPath opens, or nil
     public init(_ config: SerialConfig) throws            // opens port, clears radio line
     public func pttTick(remoteKeyed: Bool, rxDb: Float)    // ONE keying step:
         throws -> (changed: Bool, ptt: Bool)              //   read key, run bridge, write radio

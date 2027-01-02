@@ -12,10 +12,14 @@
 #   2. Regenerates the Xcode project from project.yml (xcodegen generate).
 #   3. Builds the Release macOS app (ad-hoc signed, as the app builds today) and
 #      locates the produced astar.app.
-#   4. Stages astar.app + an /Applications symlink and packages them into a
-#      compressed, mountable astar.dmg via hdiutil.
+#   4. Packages astar.app and a link to /Applications into a compressed
+#      astar.dmg whose window is laid out, and checks the layout is really in
+#      it (Tools/dmg/package.sh).
 #
-# The .dmg lands at build/astar.dmg. Requires full Xcode (xcodebuild) + xcodegen.
+# The .dmg lands at build/astar.dmg. Requires full Xcode (xcodebuild) + xcodegen,
+# and uv (`brew install uv`) for the installer window. Without uv, a build that
+# will be signed stops at the pre-flight, and an ad-hoc one warns and makes a
+# plain image.
 #
 # Usage:
 #   Tools/make-dmg.sh
@@ -111,6 +115,24 @@ for xcf in "$SWIFT_DIR/astar.xcframework" "$SERIAL_DIR/astarserial.xcframework";
     fi
   done < <(find "$xcf" -path '*macos*' -name '*.a')
 done
+
+# The Developer ID identity, if this machine has one (see step 3b). It is looked
+# up here because it decides how strict the next check is.
+SIGN_IDENTITY="$("$HERE/Tools/sign-identity.sh")"
+
+# The tools that lay out the installer window. Releases up to 0.1.38-beta went
+# out with a bare window because this was missing and the script only mentioned
+# it in passing, so a signed image now stops here, before the long build. An
+# ad-hoc one is for this Mac only and may go on without.
+STYLED=1
+if ! "$HERE/Tools/dmg/package.sh" --check-tools; then
+  if [ -n "$SIGN_IDENTITY" ]; then
+    echo "!! this image would be signed for release, so it must have its installer window." >&2
+    exit 1
+  fi
+  STYLED=0
+  echo "!! WARNING: going on with a PLAIN image: small icons, no background." >&2
+fi
 if [ "${1:-}" = "--check-only" ]; then
   echo ">> pre-flight ok"
   exit 0
@@ -158,11 +180,8 @@ APP="$DD/Build/Products/$CONFIG/$APP_NAME"
 # The identity is DISCOVERED, never hard-coded — a contributor with their own
 # Developer ID gets their own, and someone with none still gets a working
 # ad-hoc DMG instead of a build failure. Override with ASTAR_SIGN_IDENTITY.
+# The pre-flight above already looked it up, into SIGN_IDENTITY.
 # ---------------------------------------------------------------------------
-SIGN_IDENTITY="${ASTAR_SIGN_IDENTITY:-$(
-  security find-identity -v -p codesigning 2>/dev/null |
-    sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1
-)}"
 ENTITLEMENTS="astar.entitlements"
 SIGNED=0
 
@@ -250,20 +269,20 @@ elif [ "$SIGNED" = 1 ]; then
   echo ">> skipping notarization (no '$NOTARY_PROFILE' keychain profile, or ASTAR_SKIP_NOTARIZE=1)"
 fi
 
-# 4. Package the DMG. Prefer dmgbuild for a styled window (astar.app on the left,
-#    /Applications on the right, an arrow background, large icons) — it writes the
-#    layout's .DS_Store directly, so it works headlessly in CI. Fall back to a
-#    plain hdiutil DMG when dmgbuild isn't installed.
+# 4. Package the DMG. package.sh lays out the window (astar on the left,
+#    Applications on the right, large icons, an arrow between them) without
+#    opening Finder, then opens the finished image and fails unless the layout
+#    is in it. It runs before the signing and notarization below, so a bad image
+#    never gets that far. The plain image is only for the ad-hoc build the
+#    pre-flight warned about.
 mkdir -p "$(dirname "$DMG_PATH")"
 rm -f "$DMG_PATH"
-BG="Tools/dmg/background.png"
-SETTINGS="Tools/dmg/dmg-settings.py"
 
-if command -v dmgbuild >/dev/null 2>&1; then
-  echo ">> creating styled $DMG_PATH (dmgbuild)"
-  dmgbuild -s "$SETTINGS" -D app="$APP" -D background="$BG" "$VOL_NAME" "$DMG_PATH"
+if [ "$STYLED" = 1 ]; then
+  echo ">> creating $DMG_PATH"
+  Tools/dmg/package.sh "$APP" "$DMG_PATH"
 else
-  echo ">> dmgbuild not found — plain DMG (run 'pip3 install dmgbuild' for the styled window)"
+  echo "!! WARNING: $DMG_PATH is a PLAIN image (no layout tools; see the pre-flight)" >&2
   STAGE="$(mktemp -d)"
   trap 'rm -rf "$STAGE"' EXIT
   echo ">> staging $APP_NAME + /Applications symlink"

@@ -32,6 +32,8 @@ public final class AppObjects {
     #if os(macOS)
         /// USB radio interfaces are a Mac thing; phones have none.
         public let serial: SerialController
+        /// Whether a newer astar is out. The App Store tells a phone's owner.
+        public let updates: UpdateChecker
     #endif
 
     #if os(macOS)
@@ -42,7 +44,7 @@ public final class AppObjects {
             dialer: Dialer, setups: SetupController, micAnalyzer: MicAnalyzerController,
             deviceMonitor: AudioDeviceMonitor, navigation: AppNavigation,
             vocoders: VocoderSettings, radioID: RadioIDSync, wizard: SetupWizardModel,
-            serial: SerialController
+            serial: SerialController, updates: UpdateChecker
         ) {
             self.session = session
             self.reflectors = reflectors
@@ -59,6 +61,7 @@ public final class AppObjects {
             self.radioID = radioID
             self.wizard = wizard
             self.serial = serial
+            self.updates = updates
         }
     #else
         public init(
@@ -97,12 +100,12 @@ extension View {
             .environment(objects.dmrTalkgroups)
             .environment(objects.allstar)
         #if os(macOS)
-            let withSerial = base.environment(objects.serial)
+            let withMacOnly = base.environment(objects.serial).environment(objects.updates)
         #else
-            let withSerial = base
+            let withMacOnly = base
         #endif
         return
-            withSerial
+            withMacOnly
             .environment(objects.bluetooth)
             .environment(objects.remoteKeys)
             .environment(objects.setups)

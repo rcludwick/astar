@@ -22,6 +22,10 @@ mod runner;
 mod uci150;
 #[cfg(feature = "serial-usb")]
 mod uci150_usb;
+#[cfg(any(feature = "serial-tty", feature = "serial-usb"))]
+mod usb_id;
+#[cfg(feature = "serial-usb")]
+mod usb_pick;
 
 pub use agent::PttAgent;
 pub use backend::{PttBackend, PttError};
@@ -34,3 +38,5 @@ pub use runner::{PttIo, RadioKeyInput, spawn};
 pub use uci150::Uci150Serial;
 #[cfg(feature = "serial-usb")]
 pub use uci150_usb::Uci150Usb;
+#[cfg(feature = "serial-usb")]
+pub use usb_pick::PickError;

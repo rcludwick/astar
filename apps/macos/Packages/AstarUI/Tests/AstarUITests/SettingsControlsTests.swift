@@ -36,7 +36,7 @@
         /// The real pane, in its real list, with these sections open.
         private func pane(_ open: SettingsSectionID...) -> OffscreenHost { pane(open) }
 
-        private func pane(_ open: [SettingsSectionID]) -> OffscreenHost {
+        private func pane(_ open: [SettingsSectionID], width: CGFloat = 390) -> OffscreenHost {
             for id in SettingsSectionID.allCases {
                 env.settingsDisclosure.setExpanded(id, open.contains(id))
             }
@@ -44,7 +44,7 @@
             return OffscreenHost {
                 ShotCatalog.popover(self.env).appObjects(self.env.objects)
                     .defaultAppStorage(self.env.defaults)
-                    .frame(width: 390, height: open.count > 2 ? 5000 : 1400)
+                    .frame(width: width, height: open.count > 2 ? 5000 : 1400)
             }
         }
 
@@ -144,6 +144,72 @@
             XCTAssertEqual(env.defaults.integer(forKey: SpectrumPacePref.updatesKey), 60)
             XCTAssertEqual(env.defaults.integer(forKey: SpectrumPacePref.secondsKey), 6)
             XCTAssertEqual(env.defaults.string(forKey: RidgeColors.key), "rainbow")
+
+            var old = "Outlines"
+            XCTAssertTrue(try host.element(old).isSelected, old)
+            for (new, stored) in [
+                ("Solid", "solid"), ("Tinted", "tinted"), ("Dark lines", "darkLines"),
+            ] {
+                try host.press(new)
+                XCTAssertEqual(env.defaults.string(forKey: RidgeLook.key), stored)
+                XCTAssertTrue(try host.element(new).isSelected, new)
+                XCTAssertFalse(try host.element(old).isSelected, old)
+                old = new
+            }
+        }
+
+        /// Every sample and its name is whole, whatever the room: four side by
+        /// side, two by two, or one below the other. The largest is about the
+        /// size of the iPhone's largest text, which a Mac can't be set to.
+        func testTheStyleSamplesTakeTheRoomThereIs() throws {
+            for (width, size, columns) in [
+                (420.0, 12.0, 4), (300, 12, 2), (353, 51, 1), (120, 12, 1),
+            ] {
+                let host = OffscreenHost {
+                    RidgeLookPicker(selection: .constant(.outlines), colors: .signal)
+                        .font(.system(size: size))
+                        .frame(width: width, height: 700, alignment: .topLeading)
+                }
+                let frames = try RidgeLook.allCases.map {
+                    try XCTUnwrap(host.element($0.title).frame)
+                }
+                let what = "\(width) wide, text of \(size)"
+                XCTAssertEqual(Set(frames.map { $0.minX.rounded() }).count, columns, what)
+                XCTAssertEqual(Set(frames.map { $0.width.rounded() }).count, 1, what)
+                let all = frames.reduce(CGRect.null) { $0.union($1) }
+                XCTAssertLessThanOrEqual(all.width, width, what)
+                for (i, frame) in frames.enumerated() {
+                    // The sample, and one line of text under it.
+                    XCTAssertGreaterThan(frame.height, 56 + size, what)
+                    XCTAssertLessThan(frame.height, 56 + 2 * size + 16, what)
+                    for other in frames.dropFirst(i + 1) {
+                        let shared = frame.intersection(other)
+                        XCTAssertLessThan(min(shared.width, shared.height), 1, what)
+                    }
+                }
+            }
+        }
+
+        /// The row in the real list, in the window at its narrowest: nothing
+        /// reaches into the pane's margins but the face around a sample.
+        func testTheStyleRowFitsTheNarrowestWindow() throws {
+            let width = ShotCatalog.narrowSize.width
+            let host = pane([.spectrum], width: width)
+            XCTAssertEqual(host.size.width, width)
+            let inside = host.window.frame.insetBy(
+                dx: AstarSpace.paneH - RidgeLookPicker.inset, dy: 0)
+            for look in RidgeLook.allCases {
+                let frame = try XCTUnwrap(host.element(look.title).frame)
+                XCTAssertGreaterThan(frame.width, 88, look.title)
+                XCTAssertTrue(inside.contains(frame), "\(look.title): \(frame) in \(inside)")
+            }
+        }
+
+        /// A sample is its usual size at the usual text and below, and stops
+        /// growing before two of them are too wide for an iPhone.
+        func testTheStyleSamplesGrowWithTheText() {
+            XCTAssertEqual(
+                [0.8, 1, 1.4, 1.75, 3.2].map(RidgeLookSample.scale), [1, 1, 1.4, 1.75, 1.75])
         }
 
         // MARK: - Fields
@@ -260,6 +326,19 @@
             let decoding = env.session.sstvSettings.enabled
             try host.press("Decode SSTV pictures")
             XCTAssertNotEqual(env.session.sstvSettings.enabled, decoding)
+        }
+
+        func testTheUpdatesSwitchSaves() throws {
+            let host = pane(.updates)
+            let title = "Tell me when a new version is out"
+            XCTAssertEqual(try host.element(title).value, "1")
+            XCTAssertNil(env.defaults.object(forKey: UpdateChecker.enabledKey))
+            try host.press(title)
+            XCTAssertFalse(env.updates.isOn)
+            XCTAssertEqual(
+                env.defaults.object(forKey: UpdateChecker.enabledKey) as? Bool, false)
+            try host.press(title)
+            XCTAssertTrue(env.updates.isOn)
         }
 
         /// Sending pictures is off until someone turns it on, and opening

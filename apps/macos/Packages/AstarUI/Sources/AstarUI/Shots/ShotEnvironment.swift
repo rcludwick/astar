@@ -6,6 +6,10 @@ import AstarCore
 import AstarStation
 import SwiftUI
 
+#if os(macOS)
+    import AstarSerial
+#endif
+
 /// Every object the app's views read, built so that none of them can reach
 /// anything real. One environment draws one picture state (or one change
 /// check), then `tearDown()` throws it away.
@@ -27,6 +31,8 @@ import SwiftUI
 ///   fails to open, and tear-down stops the retry that starts.
 /// - Audio devices: fixed lists, no CoreAudio listener, no probe. A
 ///   change check can add a name and announce it, as a hotplug would.
+/// - New versions: a checker that nothing asks to check, over a fetcher that
+///   never connects.
 /// - Vocoders: an enroller that lists nothing and opens nothing.
 /// - Directories: a small fixed feed in memory, and a fetcher that never
 ///   connects (it hands back a fixed feed from memory when a change check
@@ -78,6 +84,12 @@ public final class ShotEnvironment {
     let remoteKeys: RemoteKeysController
     #if os(macOS)
         let serial: SerialController
+        /// Asks only when a state calls `pretendUpdate`, and then its fetcher
+        /// answers from memory. "0.1.37-beta" is made up like the rest, so
+        /// that a release does not change what a picture shows.
+        let updates: UpdateChecker
+        let updateFetcher = ShotFeedFetcher()
+        private static let updateRunningVersion = "0.1.37-beta"
     #endif
     let deviceMonitor: AudioDeviceMonitor
     /// The monitor's device lists, which a change check can add to.
@@ -192,6 +204,9 @@ public final class ShotEnvironment {
                 store: UserDefaultsSerialSettingsStore(defaults),
                 profileStore: UserDefaultsHardwareProfileStore(defaults),
                 opener: nil, ports: serialPorts)
+            updates = UpdateChecker(
+                runningVersion: Self.updateRunningVersion, defaults: defaults,
+                fetcher: updateFetcher, now: clock)
         #endif
         deviceMonitor = AudioDeviceMonitor(session: session, source: deviceSource)
         setups = SetupController(store: UserDefaultsSetupStore(defaults))
@@ -339,6 +354,27 @@ public final class ShotEnvironment {
         #endif
     }
 
+    /// Pretend `version` has been published, newer than the one running. The
+    /// checker reads a list from memory, and the picture waits for it.
+    func pretendUpdate(_ version: String = "0.1.38-beta") {
+        #if os(macOS)
+            func release(_ version: String, _ ordinal: Int) -> String {
+                """
+                {"version": "\(version)", "ordinal": \(ordinal), "release_url":
+                 "https://github.com/rcludwick/astar/releases/tag/v\(version)"}
+                """
+            }
+            let newest = release(version, 2)
+            updateFetcher.payload = Data(
+                """
+                {"schema": 1, "current": \(newest),
+                 "releases": [\(newest), \(release(Self.updateRunningVersion, 1))]}
+                """.utf8)
+            let updates = updates
+            track { await updates.checkIfDue() }
+        #endif
+    }
+
     /// Pretend this is a Mac with no microphone of its own, like a Mac
     /// mini, with a headset plugged in. Call it before the wizard opens.
     func pretendNoBuiltInMicrophone() {
@@ -358,7 +394,7 @@ public final class ShotEnvironment {
                 allstar: allstar, bluetooth: bluetooth, remoteKeys: remoteKeys, dialer: dialer,
                 setups: setups, micAnalyzer: micAnalyzer, deviceMonitor: deviceMonitor,
                 navigation: navigation, vocoders: vocoders, radioID: radioID, wizard: wizard,
-                serial: serial)
+                serial: serial, updates: updates)
         #else
             AppObjects(
                 session: session, reflectors: reflectors, dmrTalkgroups: dmrTalkgroups,
@@ -406,6 +442,7 @@ public final class ShotEnvironment {
             checks += [
                 ("serial controller holds no open port", serial.openPortCount == 0),
                 ("serial controller was built with no opener", !serial.canOpen),
+                ("no update check was made", updateFetcher.fetches == 0),
             ]
         #endif
         return checks
@@ -492,11 +529,16 @@ final class ShotSpeaker: SpokenPrompt {
 
 #if os(macOS)
     /// No serial ports, and no autodetected one unless a state sets
-    /// `detected` to a made-up path.
+    /// `detected` to a made-up path. `others` are plugged in beside it.
     final class ShotSerialPortListing: SerialPortListing {
         var detected: String?
-        func autodetect() -> String? { detected }
-        func usbSerialPorts() -> [String] { detected.map { [$0] } ?? [] }
+        var others: [String] = []
+        private(set) var autodetectCalls = 0
+        func autodetect(over transport: Transport) -> String? {
+            autodetectCalls += 1
+            return detected
+        }
+        func usbSerialPorts() -> [String] { (others + [detected].compactMap { $0 }).sorted() }
     }
 #endif
 
@@ -587,7 +629,12 @@ final class ShotFeedFetcher: ReflectorFeedFetching, @unchecked Sendable {
         set { lock.withLock { stored = newValue } }
     }
 
+    private var count = 0
+    /// How many times it has been asked.
+    var fetches: Int { lock.withLock { count } }
+
     func fetch(_ request: ReflectorFeedRequest) async throws -> ReflectorFeedResponse {
+        lock.withLock { count += 1 }
         guard let data = payload else { throw URLError(.notConnectedToInternet) }
         return .payload(data: data, etag: nil, lastModified: nil)
     }

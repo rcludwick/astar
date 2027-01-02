@@ -46,6 +46,21 @@
 #define IAX_ERR_BUFFER -6
 
 /**
+ * The chosen serial port is not there. Plugging it back in cures this.
+ */
+#define IAX_ERR_PORT_NOT_CONNECTED -7
+
+/**
+ * The chosen serial port's device cannot be keyed over raw USB.
+ */
+#define IAX_ERR_PORT_UNSUPPORTED -8
+
+/**
+ * The chosen serial port could be more than one USB device.
+ */
+#define IAX_ERR_PORT_AMBIGUOUS -9
+
+/**
  * Which transport reaches the radio interface's modem-control lines.
  *
  * `Usb` is the raw-USB backend (no tty, no dext): sandbox/MAS- and iOS-eligible,
@@ -108,7 +123,9 @@ typedef struct IaxSerial IaxSerial;
  */
 typedef struct {
   /**
-   * Serial device path; NULL = autodetect. Ignored when `transport` is `Usb`.
+   * Serial device path; NULL = autodetect. With `transport` `Usb` it says
+   * which USB device to open, by the port the system made for it. The port
+   * itself is not opened, and no other device is used in its place.
    */
   const char *port_path;
   /**
@@ -177,8 +194,16 @@ const char *iax_serial_error_text(int code);
  * Open the serial port (explicit `port_path` or autodetect when NULL), clear
  * the radio line, and build the keying bridge. Returns NULL on any failure
  * (NULL config, no device, port busy, bad path, non-UTF-8 path).
+ * [`iax_serial_open_status`] is the same and says which.
  */
 IaxSerial *iax_serial_open(const IaxSerialConfig *cfg);
+
+/**
+ * [`iax_serial_open`], with the reason for a failure written to `out_error`:
+ * `IAX_OK` or a negative `IAX_ERR_*`, for [`iax_serial_error_text`].
+ * `out_error` may be NULL.
+ */
+IaxSerial *iax_serial_open_status(const IaxSerialConfig *cfg, int *out_error);
 
 /**
  * Close the handle: stop the worker (its fail-safe drops the radio line on
@@ -208,11 +233,19 @@ int iax_serial_ptt_tick(IaxSerial *s,
                         bool *out_changed);
 
 /**
- * Autodetect a serial port (first WCH USB device) and write its path into
- * `out` (NUL-terminated, `cap` bytes). Returns `IAX_OK`, `IAX_ERR_NO_DEVICE`,
- * `IAX_ERR_BUFFER` (path + NUL would not fit), or `IAX_ERR_NULL`.
+ * Write the path of the serial port the `Tty` transport autodetects (a WCH USB
+ * device's) into `out` (NUL-terminated, `cap` bytes). Lists only; opens
+ * nothing. Returns `IAX_OK`, `IAX_ERR_NO_DEVICE`, `IAX_ERR_BUFFER` (path + NUL
+ * would not fit), or `IAX_ERR_NULL`.
  */
 int iax_serial_autodetect(char *out, uintptr_t cap);
+
+/**
+ * [`iax_serial_autodetect`] for the `Usb` transport: the serial port of the
+ * device it opens by itself. A WCH device raw USB cannot drive, such as a
+ * CH340 programming cable, is not found here.
+ */
+int iax_serial_autodetect_usb(char *out, uintptr_t cap);
 
 #ifdef __cplusplus
 }  // extern "C"

@@ -100,6 +100,7 @@ impl AudioBackend for PullBackend {
         let join = thread::Builder::new()
             .name("pull-backend".to_string())
             .spawn(move || {
+                astar_record::priority::raise_to_audio_priority();
                 let mut buf = vec![0.0_f32; len];
                 let mut start = Instant::now();
                 let mut k: u32 = 0;
@@ -367,6 +368,31 @@ mod tests {
         let told = told.lock().unwrap();
         assert!(!told.is_empty(), "never told");
         assert!(told.iter().all(|&t| t == (100, 8_000)), "{told:?}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_pull_thread_runs_at_audio_priority() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        // The sink runs on the pull thread.
+        let backend = PullBackend::new(Arc::new(move |_| {
+            let _ = tx.send(astar_record::priority::runs_at_audio_priority());
+        }));
+        let dev = backend.default_output().expect("output");
+        let h = backend
+            .open_output(
+                &dev,
+                cfg(),
+                Box::new(Ramp {
+                    reads: Arc::default(),
+                    n: None,
+                    counter: 0.0,
+                }),
+            )
+            .expect("open");
+        let raised = rx.recv_timeout(Duration::from_secs(30)).expect("a tick");
+        h.stop();
+        assert!(raised);
     }
 
     #[test]

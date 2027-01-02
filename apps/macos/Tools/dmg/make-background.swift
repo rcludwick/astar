@@ -2,64 +2,63 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Licensed under the GNU Affero General Public License v3.0 only. See LICENSE.
 
-// Generates the DMG window background: a light canvas with a gray arrow pointing
-// from the astar.app icon (left) toward the Applications drop target (right).
-// Run: swift Tools/dmg/make-background.swift  → writes Tools/dmg/background.png
-// Keep the canvas size in sync with window_rect/icon_locations in dmg-settings.py.
+// Draws the picture behind the icons in the installer window: a nearly white
+// surface with a soft arrow from astar (left) to Applications (right).
+//
+//   swift Tools/dmg/make-background.swift
+//
+// writes background.png and background@2x.png (the same picture at twice the
+// pixels, for Retina screens) beside this file. Commit both.
+//
+// It stays light on purpose. Once a window has a background picture, Finder
+// draws the icon names in black, in dark mode too, so a dark picture would
+// hide them.
+//
+// The size and the icon centres are dmg-settings.py's; change them together.
 import AppKit
 
-let W = 640, H = 400
-let rep = NSBitmapImageRep(
-    bitmapDataPlanes: nil, pixelsWide: W, pixelsHigh: H,
-    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+let width = 660, height = 400
+let iconCentreY: CGFloat = 170  // from the top, as in dmg-settings.py
+let arrowFrom: CGFloat = 295, arrowTo: CGFloat = 365  // centred between the icons
 
-NSGraphicsContext.saveGraphicsState()
-NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-
-// Background fill (subtle light gray).
-NSColor(calibratedWhite: 0.93, alpha: 1).setFill()
-NSBezierPath(rect: NSRect(x: 0, y: 0, width: W, height: H)).fill()
-
-// Small horizontal arrow that fits in the gap BETWEEN the two 160px icons
-// (app right edge ~x240, Applications left edge ~x400) so neither icon covers it.
-let midY: CGFloat = 200
-let shaftStartX: CGFloat = 266, shaftEndX: CGFloat = 356, tipX: CGFloat = 380
-let headHalf: CGFloat = 13
-let arrow = NSColor(calibratedWhite: 0.55, alpha: 1)
-arrow.setStroke()
-arrow.setFill()
-
-let shaft = NSBezierPath()
-shaft.lineWidth = 6
-shaft.lineCapStyle = .round
-shaft.move(to: NSPoint(x: shaftStartX, y: midY))
-shaft.line(to: NSPoint(x: shaftEndX, y: midY))
-shaft.stroke()
-
-let head = NSBezierPath()
-head.move(to: NSPoint(x: tipX, y: midY))                 // tip
-head.line(to: NSPoint(x: shaftEndX, y: midY + headHalf))
-head.line(to: NSPoint(x: shaftEndX, y: midY - headHalf))
-head.close()
-head.fill()
-
-// Caption near the bottom, clear of the icon name labels.
-let caption = "Drag astar to Applications"
-let style = NSMutableParagraphStyle(); style.alignment = .center
-let attrs: [NSAttributedString.Key: Any] = [
-    .font: NSFont.systemFont(ofSize: 14, weight: .medium),
-    .foregroundColor: NSColor(calibratedWhite: 0.5, alpha: 1),
-    .paragraphStyle: style,
-]
-let text = NSAttributedString(string: caption, attributes: attrs)
-text.draw(in: NSRect(x: 0, y: 34, width: CGFloat(W), height: 20))
-
-NSGraphicsContext.restoreGraphicsState()
-
-let out = "Tools/dmg/background.png"
-guard let png = rep.representation(using: .png, properties: [:]) else {
-    FileHandle.standardError.write("failed to encode PNG\n".data(using: .utf8)!); exit(1)
+func gray(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> NSColor {
+    NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
 }
-try! png.write(to: URL(fileURLWithPath: out))
-print("wrote \(out) (\(W)x\(H))")
+
+func draw() {
+    NSGradient(starting: gray(1, 1, 1), ending: gray(0.945, 0.95, 0.96))!
+        .draw(in: NSRect(x: 0, y: 0, width: width, height: height), angle: -90)
+
+    let y = CGFloat(height) - iconCentreY  // AppKit counts up from the bottom
+    let head: CGFloat = 15
+    let arrow = NSBezierPath()
+    arrow.lineWidth = 6
+    arrow.lineCapStyle = .round
+    arrow.lineJoinStyle = .round
+    arrow.move(to: NSPoint(x: arrowFrom, y: y))
+    arrow.line(to: NSPoint(x: arrowTo, y: y))
+    arrow.move(to: NSPoint(x: arrowTo - head, y: y + head))
+    arrow.line(to: NSPoint(x: arrowTo, y: y))
+    arrow.line(to: NSPoint(x: arrowTo - head, y: y - head))
+    gray(0.66, 0.69, 0.74).setStroke()
+    arrow.stroke()
+}
+
+let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+for (scale, name) in [(1, "background.png"), (2, "background@2x.png")] {
+    let plain = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: width * scale, pixelsHigh: height * scale,
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    let rep = plain.retagging(with: .sRGB)!
+    // The size in points is the same for both, which is what makes the larger
+    // one a Retina picture and scales the drawing to fit it.
+    rep.size = NSSize(width: width, height: height)
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    draw()
+    NSGraphicsContext.restoreGraphicsState()
+    let file = folder.appendingPathComponent(name)
+    try rep.representation(using: .png, properties: [:])!.write(to: file)
+    print("wrote \(file.path) (\(width * scale)x\(height * scale))")
+}

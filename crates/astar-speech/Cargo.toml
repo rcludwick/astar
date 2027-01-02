@@ -24,7 +24,7 @@ name = "real_helper"
 required-features = ["whisper"]
 
 [dependencies]
-astar-transcript = { path = "../astar-transcript", version = "0.1.38-beta" }
+astar-transcript = { path = "../astar-transcript", version = "0.1.39-beta" }
 libc = { workspace = true }
 # Exact pin: it decides which whisper.cpp is compiled in, and a bump is a new
 # licence read (LICENSE-EXCEPTIONS.md section 17).

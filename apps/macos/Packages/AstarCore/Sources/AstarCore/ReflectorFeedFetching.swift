@@ -55,7 +55,8 @@ public enum ReflectorFeedError: Error, Equatable {
 /// sync metadata, and a second, invisible cache in front of them would make
 /// "when did we last actually check" unanswerable.
 public struct URLSessionReflectorFeedFetcher: ReflectorFeedFetching {
-    private let session: URLSession
+    /// Read by a test, to see which session the app's fetcher was given.
+    let session: URLSession
 
     public init(session: URLSession = .shared) {
         self.session = session

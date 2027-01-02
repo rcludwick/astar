@@ -13,22 +13,29 @@ final class SerialClientTests: XCTestCase {
         XCTAssertEqual(SerialConfig().transport, .usb)
     }
 
+    /// No device is behind a port that does not exist, so neither transport
+    /// opens anything here, whatever is plugged in.
     func testOpenBogusPathThrows() {
         var cfg = SerialConfig()
-        // Explicitly the tty backend: `portPath` is what this exercises, and the
-        // default transport ignores it.
-        cfg.transport = .tty
         cfg.portPath = "/dev/iax-nonexistent-serial"
+        cfg.transport = .tty
         XCTAssertThrowsError(try SerialClient(cfg))
+        cfg.transport = .usb
+        XCTAssertThrowsError(try SerialClient(cfg)) {
+            XCTAssertEqual(
+                ($0 as? SerialError)?.text, "the chosen serial port is not connected")
+        }
     }
 
     func testAutodetectIsNilOrAPath() {
         // No device on CI → nil; with a UCI150 → a non-empty path. Never crashes.
-        if let p = SerialClient.autodetect() { XCTAssertFalse(p.isEmpty) }
+        for transport in [Transport.usb, .tty] {
+            if let p = SerialClient.autodetect(over: transport) { XCTAssertFalse(p.isEmpty) }
+        }
     }
 
     func testErrorTextSecretFree() {
-        for code: Int32 in [0, -1, -2, -3, -4, -5, -6] {
+        for code: Int32 in [0, -1, -2, -3, -4, -5, -6, -7, -8, -9] {
             let t = SerialError.from(code).text.lowercased()
             for bad in ["secret", "password", "token"] {
                 XCTAssertFalse(t.contains(bad))

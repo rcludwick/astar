@@ -4,6 +4,7 @@
 
 #if os(macOS)
     import AppKit
+    import Combine
     import SwiftUI
     import AstarCore
     import AstarUI
@@ -35,6 +36,9 @@
         /// The main window — created on first use; the asterisk toggles its visibility.
         /// Replaces the old transient popover so the UI persists and can be moved.
         private lazy var window: NSWindow = makeWindow()
+        /// Hears astar being unhidden. Made with the window, because asking
+        /// `window` whether it is visible would otherwise build it.
+        private var unhideSubscription: AnyCancellable?
         /// The SSTV Pictures window, made on first use and kept (closing it
         /// hides it), so a second Show Pictures brings the same one forward.
         private var sstvGalleryWindow: NSWindow?
@@ -136,6 +140,12 @@
             if !w.setFrameUsingName("astarMainWindow.v2") {  // first run: place under the star
                 positionUnderStatusItem(w)
             }
+            unhideSubscription = NotificationCenter.default
+                .publisher(for: NSApplication.didUnhideNotification)
+                .sink { [weak self] _ in
+                    guard let self, self.window.isVisible else { return }
+                    self.checkForUpdate()
+                }
             return w
         }
 
@@ -151,6 +161,11 @@
         /// item goes through `windowWentAway()` directly.
         func windowWillClose(_ notification: Notification) {
             windowWentAway()
+        }
+
+        /// Back from its thumbnail in the Dock, which AppKit does by itself.
+        func windowDidDeminiaturize(_ notification: Notification) {
+            checkForUpdate()
         }
 
         /// The window is gone from the screen but its views are not removed, so
@@ -211,7 +226,16 @@
             let wasHidden = !window.isVisible
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
-            if wasHidden { windowCameBack() }
+            guard wasHidden else { return }
+            windowCameBack()
+            checkForUpdate()
+        }
+
+        /// astar may run for weeks, so its window appearing is a moment to
+        /// look for a newer version too. The checker decides if it is due.
+        private func checkForUpdate() {
+            let updates = objects.updates
+            Task { @MainActor in await updates.checkIfDue() }
         }
 
         /// Show the window on the setup wizard, from its first step. What the

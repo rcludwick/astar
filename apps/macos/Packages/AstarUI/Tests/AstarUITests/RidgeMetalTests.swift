@@ -208,11 +208,11 @@ final class RidgeRendererTests: XCTestCase {
             }
         }
 
-        /// Every colour choice, at one and two pixels to a point. Set
+        /// Every colour choice and look, at the scales `scales(_:)` names. Set
         /// `ASTAR_RIDGE_PAIRS` to a folder to keep each pair and its
         /// difference, four times as strong.
         func testTheGPUDrawsWhatTheShapesDraw() throws {
-            try compare(Self.sounds)
+            for look in RidgeLook.allCases { try compare(Self.sounds, look: look) }
         }
 
         // The same in other places than the ones the shader's edges were
@@ -235,10 +235,12 @@ final class RidgeRendererTests: XCTestCase {
 
         /// The mic analyzer's graph: another scale, and much taller.
         func testItIsTheSamePictureOfAMicrophone() throws {
-            try compare(
-                [("microphone", ShotCatalog.micHistory(framesPerSecond: 10))],
-                size: CGSize(width: 448, height: 436),
-                scale: .microphone)
+            for look in RidgeLook.allCases {
+                try compare(
+                    [("microphone", ShotCatalog.micHistory(framesPerSecond: 10))],
+                    size: CGSize(width: 448, height: 436),
+                    scale: .microphone, look: look)
+            }
         }
 
         /// The ridges in another place on their way back. At this one the
@@ -261,18 +263,19 @@ final class RidgeRendererTests: XCTestCase {
 
         private func compare(
             _ sounds: [(name: String, history: SpectrumHistory)], size: CGSize? = nil,
-            scale ridgeScale: RidgeScale = .call, reduceMotion: Bool = false, suffix: String = "",
-            ignoring: Int = 0
+            scale ridgeScale: RidgeScale = .call, look: RidgeLook = .outlines,
+            reduceMotion: Bool = false, suffix: String = "", ignoring: Int = 0
         ) throws {
+            let suffix = suffix + (look == .outlines ? "" : "-\(look.rawValue)")
             let program = try program()
             let size = size ?? Self.size
             var pairs: [(id: String, shapes: Picture, gpu: Picture)] = []
             for (name, history) in sounds {
                 for colors in RidgeColors.allCases {
-                    for scale in [1, 2] {
+                    for scale in Self.scales(look) {
                         let drawing = RidgeDrawing(
                             history: history, reduceMotion: reduceMotion, scale: ridgeScale,
-                            colors: colors)
+                            colors: colors, look: look)
                         pairs.append(
                             (
                                 "\(name)-\(colors.rawValue)\(suffix)-\(scale)x",
@@ -309,8 +312,9 @@ final class RidgeRendererTests: XCTestCase {
                 let means = (0..<3).map { String(format: "%.2f", mean[$0]) }
                 print("ridge pair \(id): mean \(means), strayed \(moved), worst \(worst)")
                 XCTAssertLessThanOrEqual(mean.max(), Self.meanLimit, id)
-                XCTAssertLessThanOrEqual(moved, Self.strayLimit, id)
-                XCTAssertLessThanOrEqual(worst, Self.seamLimit, id)
+                let limit = Self.strayLimit(look)
+                XCTAssertLessThanOrEqual(moved, limit, id)
+                XCTAssertLessThanOrEqual(worst, max(limit, Self.seamLimit), id)
                 XCTAssertGreaterThan(colors, 5, "\(id): there is a picture at all")
                 if let folder {
                     let to = URL(fileURLWithPath: folder)
@@ -322,6 +326,20 @@ final class RidgeRendererTests: XCTestCase {
             }
         }
 
+        /// How many pixels to a point the looks are compared at.
+        ///
+        /// On the iPhone simulator SwiftUI smooths about twenty pixels of a
+        /// filled ridge differently at 1x than it does on the Mac, by up to 90
+        /// of 255, while the GPU draws the very same picture on both. No iPhone
+        /// has a 1x screen, so the filled looks are compared at 2x and 3x there.
+        private static func scales(_ look: RidgeLook) -> [Int] {
+            #if os(iOS)
+                return look == .outlines ? [1, 2] : [2, 3]
+            #else
+                return [1, 2]
+            #endif
+        }
+
         /// How far the two may be apart on average, out of 255. Most of a
         /// picture is empty, so even the wrong colours come to little more
         /// (the next test).
@@ -330,7 +348,17 @@ final class RidgeRendererTests: XCTestCase {
         /// How far outside the colours within one pixel of it a pixel may be.
         /// The two smooth an edge a little differently, which this allows for;
         /// a line moved by two pixels is well over it (the next test).
-        private static let strayLimit = 48
+        ///
+        /// The worst pixels are where loud sound falls steeply. With Solid and
+        /// Dark lines they differ more, because there is a bright fill on both
+        /// sides of a line: 49 and 65 when measured (an M4 Pro).
+        private static func strayLimit(_ look: RidgeLook) -> Int {
+            switch look {
+            case .outlines, .tinted: return 48
+            case .solid: return 54
+            case .darkLines: return 72
+            }
+        }
 
         /// The same for a pixel that a test lets through. The worst one in the
         /// mid-slide test's seams is 59 out, as "worst" in that test's own
@@ -341,17 +369,22 @@ final class RidgeRendererTests: XCTestCase {
         /// one with the wrong colours, does not pass.
         func testTheComparisonNoticesAMovedLine() throws {
             let program = try program()
-            let drawing = RidgeDrawing(
-                history: ShotCatalog.spectrumHistory, reduceMotion: false, scale: .call,
-                colors: .signal)
-            let picture = try Picture(gpu: drawing, size: Self.size, scale: 2, program: program)
-            XCTAssertLessThanOrEqual(picture.lowered(by: 1).strayed(from: picture), 0)
-            XCTAssertGreaterThan(picture.lowered(by: 2).strayed(from: picture), Self.strayLimit)
-            var other = drawing
-            other.colors = .rainbow
-            let rainbow = try Picture(gpu: other, size: Self.size, scale: 2, program: program)
-            XCTAssertGreaterThan(rainbow.meanDifference(from: picture).max(), Self.meanLimit)
-            XCTAssertGreaterThan(rainbow.strayed(from: picture), Self.strayLimit)
+            for look in RidgeLook.allCases {
+                let limit = Self.strayLimit(look)
+                let drawing = RidgeDrawing(
+                    history: ShotCatalog.spectrumHistory, reduceMotion: false, scale: .call,
+                    colors: .signal, look: look)
+                let picture = try Picture(gpu: drawing, size: Self.size, scale: 2, program: program)
+                XCTAssertLessThanOrEqual(picture.lowered(by: 1).strayed(from: picture), 0)
+                XCTAssertGreaterThan(
+                    picture.lowered(by: 2).strayed(from: picture), limit, "\(look)")
+                var other = drawing
+                other.colors = .rainbow
+                let rainbow = try Picture(gpu: other, size: Self.size, scale: 2, program: program)
+                XCTAssertGreaterThan(
+                    rainbow.meanDifference(from: picture).max(), Self.meanLimit, "\(look)")
+                XCTAssertGreaterThan(rainbow.strayed(from: picture), limit, "\(look)")
+            }
         }
 
         /// Under its line a ridge has exactly the floor's colour. The
@@ -369,14 +402,93 @@ final class RidgeRendererTests: XCTestCase {
             XCTAssertEqual(RidgePalette.planeRGB * 255, [14, 15, 18])
         }
 
+        /// Well below its line, a ridge has the color of the ramp at that
+        /// height, as strong as the look fills it, at the front and further back
+        /// alike. All three ways of drawing are held against the gradient SwiftUI
+        /// makes of the ramp.
+        func testAFilledRidgeHasTheSoundsColor() throws {
+            let program = try program()
+            let loud = [[Float](repeating: -20, count: 256)]
+            var live = SpectrumHistory()
+            live.append(loud, isTransmit: false, elapsed: 0)
+            // The same sound halfway back. Its line has faded a little there. The
+            // live line is silent, so nothing stands in front of it.
+            var old = SpectrumHistory()
+            old.append(loud, isTransmit: false, elapsed: 0)
+            old.append([[]], isTransmit: false, elapsed: 0)
+            old.append([], isTransmit: false, elapsed: old.seconds / 2)
+            let places = [
+                ("front", live, RidgeGeometry.frame(depth: 0)),
+                ("halfway", old, RidgeGeometry.frame(depth: 0.5)),
+            ]
+            let plane = RidgePalette.planeRGB * 255
+            let shares: [RidgeLook: Float] = [
+                .outlines: 0, .solid: 1, .tinted: 0.45, .darkLines: 1,
+            ]
+            for colors in RidgeColors.allCases {
+                var stops = RidgePalette(colors).stops(isTransmit: false, strength: 1)
+                // The lowest color reaches up to where a line has its full
+                // strength.
+                stops[0].location = 0.06
+                let ramp = try Picture(
+                    of: LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing),
+                    size: CGSize(width: 500, height: 4))
+                for (place, history, frame) in places {
+                    for look in RidgeLook.allCases {
+                        let share = try XCTUnwrap(shares[look])
+                        let drawing = RidgeDrawing(
+                            history: history, reduceMotion: false, scale: .call, colors: colors,
+                            look: look)
+                        let pictures = [
+                            ("shapes", try Picture(shapes: drawing, size: Self.size, scale: 2)),
+                            (
+                                "gpu",
+                                try Picture(
+                                    gpu: drawing, size: Self.size, scale: 2, program: program)
+                            ),
+                            (
+                                "turned",
+                                try Picture(
+                                    gpu: drawing, size: Self.size, scale: 2, program: program,
+                                    turned: true)
+                            ),
+                        ]
+                        for (name, picture) in pictures {
+                            for height in [0.15, 0.3, 0.5, 0.7, 0.9] {
+                                let rows = Double(picture.height)
+                                let y = Int((frame.baseline - frame.height * height) * rows)
+                                let up = (frame.baseline - (Double(y) + 0.5) / rows) / frame.height
+                                let sound = ramp.color(x: Int(up * 1000), y: 4)
+                                let seen = picture.color(x: picture.width / 2, y: y)
+                                // Between the rainbow's blue and its cyan, SwiftUI's
+                                // gradient has less than no red. Laid over the floor
+                                // in part, it takes away the 7.7 of 255 of red that
+                                // should be left of it.
+                                let isShort =
+                                    name == "shapes" && look == .tinted && colors == .rainbow
+                                for i in 0..<3 {
+                                    XCTAssertEqual(
+                                        Float(seen[i]),
+                                        plane[i] + (Float(sound[i]) - plane[i]) * share,
+                                        accuracy: isShort && i == 0 ? 8 : 3,
+                                        "\(name), \(place), \(look), \(colors), channel \(i), \(height) up"
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // MARK: What moves and what stays
 
         /// `history` as each renderer draws it, over the panel's colour.
         private func drawn(
-            _ history: SpectrumHistory, scale: Int = 2
+            _ history: SpectrumHistory, look: RidgeLook = .outlines, scale: Int = 2
         ) throws -> [(name: String, picture: Picture)] {
             let drawing = RidgeDrawing(
-                history: history, reduceMotion: false, scale: .call, colors: .signal)
+                history: history, reduceMotion: false, scale: .call, colors: .signal, look: look)
             return [
                 ("shapes", try Picture(shapes: drawing, size: Self.size, scale: scale)),
                 (
@@ -431,10 +543,13 @@ final class RidgeRendererTests: XCTestCase {
                 let bins = level.map { [Float](repeating: $0, count: 256) } ?? []
                 for rate in [10, 62.5] {
                     let history = Self.history(framesPerSecond: rate) { _, _ in bins }
-                    for scale in [1, 2] {
-                        for (name, picture) in try drawn(history, scale: scale) {
+                    for (scale, look) in [(1, RidgeLook.outlines), (2, .outlines)]
+                        + RidgeLook.allCases.dropFirst().map({ (2, $0) })
+                    {
+                        for (name, picture) in try drawn(history, look: look, scale: scale) {
                             XCTAssertEqual(
-                                picture.distinctColors, 1, "\(what), \(name), \(scale)x, \(rate)")
+                                picture.distinctColors, 1,
+                                "\(what), \(name), \(look), \(scale)x, \(rate)")
                         }
                     }
                 }
@@ -862,6 +977,35 @@ final class RidgeRendererTests: XCTestCase {
             new.history = SpectrumHistory()
             check("cleared") { driver.show(new, isVisible: true) }
             XCTAssertFalse(driver.layer.isOpaque)
+        }
+
+        /// The look can be changed while a graph is open and nothing is heard.
+        /// The new one is drawn at once, together with the rest of the window,
+        /// at the usual angle and at another.
+        func testChangingTheLookRedrawsAnOpenGraph() throws {
+            for camera in [RidgeCamera.standard, RidgeCamera(elevation: 50, turn: 10)] {
+                let screen = Screen()
+                let driver = try driver(screen)
+                var drawing = speech()
+                drawing.camera = camera
+                driver.fit(Self.small, scale: 1, isVisible: true)
+                driver.show(drawing, isVisible: true)
+                waitForGPU(driver)
+                XCTAssertEqual(screen.frames, 1)
+                for look in RidgeLook.allCases.dropFirst() {
+                    let before = drawing
+                    drawing.look = look
+                    XCTAssertNotEqual(drawing, before)
+                    XCTAssertTrue(drawing.looksDifferent(from: before))
+                    let (frames, waits) = (screen.frames, screen.waits)
+                    driver.show(drawing, isVisible: true)
+                    XCTAssertEqual(screen.frames, frames + 1, "\(look)")
+                    XCTAssertEqual(screen.waits, waits + 1, "\(look), with the window")
+                    waitForGPU(driver)
+                    driver.show(drawing, isVisible: true)
+                    XCTAssertEqual(screen.frames, frames + 1, "\(look), again")
+                }
+            }
         }
 
         /// Nothing while nobody can see it, and the newest change once they
@@ -1495,6 +1639,53 @@ final class RidgeRendererTests: XCTestCase {
             XCTAssertGreaterThan(try host.picture().colorfulPixels, without + 1000)
         }
 
+        /// The GPU is given up in the middle of a call. The shapes then draw the
+        /// look that was chosen, for both kinds of graph.
+        func testTheShapesKeepTheLookWhenTheGPUFails() async throws {
+            _ = try program()
+            for look in RidgeLook.allCases {
+                for isMicrophone in [false, true] {
+                    let screen = Screen()
+                    screen.showsAnyWindow = true
+                    screen.fault.error = MTLCommandBufferError(.timeout)
+                    let gpu = RidgeGPU(hooks: screen.hooks)
+                    let fixed = SpectrumFixedHistory(
+                        isMicrophone ? ShotCatalog.micHistory : ShotCatalog.spectrumHistory)
+                    @ViewBuilder
+                    func graph(_ look: RidgeLook) -> some View {
+                        if isMicrophone {
+                            MicSpectrumRidges(
+                                history: SpectrumHistory(), topHz: 3900, colors: .signal,
+                                look: look, thresholdDbfs: -60)
+                        } else {
+                            SpectrumRidges(
+                                history: SpectrumHistory(), topHz: 7900, scale: .call,
+                                colors: .signal, look: look)
+                        }
+                    }
+                    let host = Host(
+                        graph(look).environment(\.spectrumFixedHistory, fixed)
+                            .environment(\.ridgeGPU, gpu))
+                    await wait {
+                        host.layOut()
+                        return screen.frames > 0 && gpu.program == nil && host.surface == nil
+                    }
+                    XCTAssertGreaterThan(screen.frames, 0)
+                    XCTAssertNil(host.surface)
+                    let after = try host.picture()
+                    for other in RidgeLook.allCases {
+                        let drawn = try Host(
+                            graph(other).environment(\.spectrumFixedHistory, fixed)
+                                .environment(\.ridgeRenderer, .shapes)
+                        ).picture()
+                        XCTAssertEqual(
+                            after.changes(from: drawn) == "", other == look,
+                            "\(look) beside \(other), microphone \(isMicrophone)")
+                    }
+                }
+            }
+        }
+
         /// The surface, the floor, the labels and the marks are all drawn at
         /// the one angle, and go back to the standard one together when the
         /// GPU fails, first the turned frame and then the usual one.
@@ -1889,7 +2080,7 @@ final class RidgeRendererTests: XCTestCase {
                     Rectangle().fill(RidgePalette.panel)
                     RidgeShapes(
                         history: drawing.history, reduceMotion: drawing.reduceMotion,
-                        scale: drawing.scale, colors: drawing.colors)
+                        scale: drawing.scale, colors: drawing.colors, look: drawing.look)
                 }
                 .drawingGroup()
                 .frame(width: size.width, height: size.height))
@@ -2068,18 +2259,7 @@ final class RidgeRendererTests: XCTestCase {
             // Most pixels are the same in both, and need no closer look.
             for i in pixels.indices
             where abs(Int(pixels[i]) - Int(other.pixels[i])) > worst[ignoring].by {
-                let value = Int(pixels[i])
-                let (x, y, channel) = (i / 4 % width, i / 4 / width, i % 4)
-                var low = 255
-                var high = 0
-                for ny in max(0, y - 1)...min(height - 1, y + 1) {
-                    for nx in max(0, x - 1)...min(width - 1, x + 1) {
-                        let near = Int(other.pixels[(ny * width + nx) * 4 + channel])
-                        low = min(low, near)
-                        high = max(high, near)
-                    }
-                }
-                let by = max(low - value, value - high)
+                let by = outside(i, of: other)
                 if let same = worst.firstIndex(where: { $0.pixel == i / 4 }) {
                     worst[same].by = max(worst[same].by, by)
                 } else if by > worst[ignoring].by {
@@ -2088,6 +2268,34 @@ final class RidgeRendererTests: XCTestCase {
                 worst.sort { $0.by > $1.by }
             }
             return worst[ignoring].by
+        }
+
+        /// How many pixels are more than `limit` outside that range.
+        func strays(beyond limit: Int, from other: Picture) -> Int {
+            guard width == other.width, height == other.height else { return width * height }
+            return (0..<(width * height)).count { pixel in
+                (pixel * 4..<pixel * 4 + 3).contains { i in
+                    abs(Int(pixels[i]) - Int(other.pixels[i])) > limit
+                        && outside(i, of: other) > limit
+                }
+            }
+        }
+
+        /// How far the value at `i` is outside the range of `other`'s pixels
+        /// within one pixel of it, in the same channel.
+        private func outside(_ i: Int, of other: Picture) -> Int {
+            let value = Int(pixels[i])
+            let (x, y, channel) = (i / 4 % width, i / 4 / width, i % 4)
+            var low = 255
+            var high = 0
+            for ny in max(0, y - 1)...min(height - 1, y + 1) {
+                for nx in max(0, x - 1)...min(width - 1, x + 1) {
+                    let near = Int(other.pixels[(ny * width + nx) * 4 + channel])
+                    low = min(low, near)
+                    high = max(high, near)
+                }
+            }
+            return max(low - value, value - high)
         }
 
         /// The same picture moved down, its top row repeated.

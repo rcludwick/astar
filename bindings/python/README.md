@@ -190,7 +190,7 @@ python3 bindings/python/examples/parrot.py
 
 `astarserial.py` is a pure-`ctypes` wrapper over `astar-serial-sys` — the
 cross-platform serial radio-interface PTT library. It mirrors the C-ABI
-(`iax_serial_open`, `iax_serial_ptt_tick`, `iax_serial_close`) and exposes a
+(`iax_serial_open_status`, `iax_serial_ptt_tick`, `iax_serial_close`) and exposes a
 Pythonic `SerialClient` / `SerialConfig` surface. No native extension, no
 third-party packages.
 
@@ -216,7 +216,8 @@ Library search order (unlike `astarstation`, there is **no** automatic
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `port_path` | `str \| None` | `None` | Serial device path; `None` = autodetect |
+| `port_path` | `str \| None` | `None` | Serial device path; `None` = autodetect. Over USB it says which device to open, and the port itself is not opened |
+| `transport` | `Transport` | `Transport.USB` | Raw USB, or the serial port (`TTY`), which asserts RTS when it opens |
 | `key_line` | `KeyLine` | `KeyLine.CTS` | Operator-key input line |
 | `key_active_high` | `bool` | `True` | Input asserted == keyed |
 | `radio_line` | `RadioLine` | `RadioLine.RTS` | Radio-key output line |
@@ -230,7 +231,7 @@ Library search order (unlike `astarstation`, there is **no** automatic
 
 | Method | Description |
 | --- | --- |
-| `SerialClient.autodetect() -> str \| None` | Detect the first UCI150 device path |
+| `SerialClient.autodetect(transport=Transport.USB) -> str \| None` | The port of the device that opens when `port_path` is `None` |
 | `ptt_tick(remote_keyed, rx_db) -> tuple[bool, bool]` | One tick → `(changed, set_ptt)` |
 | `close()` / `__enter__`/`__exit__` | Drop the radio line (fail-safe), then free |
 

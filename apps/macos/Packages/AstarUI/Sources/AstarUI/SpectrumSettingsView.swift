@@ -7,7 +7,7 @@ import SwiftUI
 
 /// Settings → Spectrum, shown in the full Settings pane (a section of
 /// `MainPanel.devicesPane`): how fast peaks fall, how often the spectrum
-/// moves, and the history, noise floor and colours of the 3D call spectrum.
+/// moves, and the history, noise floor, colours and style of the 3D call spectrum.
 /// The mic analyzer's graph follows all but the noise floor. All are global,
 /// not per-Setup or per-mic-profile, and all are remembered.
 ///
@@ -28,6 +28,7 @@ struct SpectrumSettingsView: View {
     @AppStorage(SpectrumDecayPref.key) private var decay = SpectrumDecayPref.defaultValue
     @AppStorage(Spectrum3DFloorPref.key) private var storedFloor = Spectrum3DFloorPref.defaultValue
     @AppStorage(RidgeColors.key) private var colors = RidgeColors.signal
+    @AppStorage(RidgeLook.key) private var look = RidgeLook.outlines
     @AppStorage(SpectrumPacePref.updatesKey)
     private var storedUpdates = SpectrumPace().updatesPerSecond
     @AppStorage(SpectrumPacePref.secondsKey) private var storedSeconds = SpectrumPace().seconds
@@ -55,6 +56,7 @@ struct SpectrumSettingsView: View {
                 secondsRow
                 floorRow
                 colorsRow
+                lookRow
             }
             .font(.astar(.callout))
             .listRowSeparator(.hidden)
@@ -121,6 +123,36 @@ struct SpectrumSettingsView: View {
                 "3D colors", selection: $colors,
                 options: RidgeColors.allCases.map { AstarOption(value: $0, title: $0.title) })
             help("Green / red shows who is talking. Rainbow shows loudness only.")
+        }
+    }
+
+    /// The samples go two by two rather than leave the label's column, and
+    /// under the label only where that is too wide as well.
+    private var lookRow: some View {
+        let label = Text(RidgeLookPicker.title).accessibilityHidden(true)
+        func samples(columns: Int? = nil) -> some View {
+            RidgeLookPicker(selection: $look, colors: colors, columns: columns)
+                // The first picture starts where the controls above it do, or
+                // where the label over it does, at every text size.
+                .padding(.horizontal, -RidgeLookPicker.inset)
+        }
+        func beside(columns: Int) -> some View {
+            HStack(alignment: .top, spacing: AstarSpace.gutter) {
+                label.frame(width: labelWidth, alignment: .leading)
+                    .padding(.top, RidgeLookPicker.inset)
+                samples(columns: columns)
+            }
+        }
+        return VStack(alignment: .leading, spacing: 4) {
+            ViewThatFits(in: .horizontal) {
+                beside(columns: 4)
+                beside(columns: 2)
+                VStack(alignment: .leading, spacing: 0) {
+                    label
+                    samples()
+                }
+            }
+            help("How the ridges are drawn. The mic analyzer follows this too.")
         }
     }
 

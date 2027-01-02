@@ -20,6 +20,7 @@ struct MicSpectrumRidges: View {
     /// The top of the band the bins cover. Unknown, no frequency is marked.
     let topHz: Double?
     let colors: RidgeColors
+    var look = RidgeLook.outlines
     var peaks: [Double] = []
     let thresholdDbfs: Double
     /// `nil` before the microphone delivers sound, and then not drawn.
@@ -27,7 +28,7 @@ struct MicSpectrumRidges: View {
 
     var body: some View {
         SpectrumRidges(
-            history: history, topHz: topHz, scale: .microphone, colors: colors,
+            history: history, topHz: topHz, scale: .microphone, colors: colors, look: look,
             showsDirections: false, hasRowAbove: !peaks.isEmpty
         ) { projection in
             MicRidgeMarks(

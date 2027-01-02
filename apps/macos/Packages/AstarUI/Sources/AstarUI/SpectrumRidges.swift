@@ -344,9 +344,14 @@ struct RidgePalette {
     /// Louder is higher, and the colour changes with height: one gradient
     /// runs up the ridge's own box, from its floor to its top. `height` is
     /// the drawing's, in points.
-    func gradient(for line: RidgeLine, height: Double) -> LinearGradient {
+    ///
+    /// `strength` and `brightness` are as in `stops`.
+    func gradient(
+        for line: RidgeLine, height: Double, strength: Double, brightness: Float = 1
+    ) -> LinearGradient {
         let frame = RidgeGeometry.frame(depth: line.depth)
-        var stops = stops(isTransmit: line.isTransmit, strength: line.strength)
+        var stops = stops(
+            isTransmit: line.isTransmit, strength: strength, brightness: brightness)
         stops[0].location = Self.fullStrengthAt
         stops.insert(
             Gradient.Stop(
@@ -375,13 +380,16 @@ struct RidgePalette {
     }
 
     /// The colours of a line that keeps `strength` of them, quietest first.
-    /// Older ridges fade toward the panel.
-    func stops(isTransmit: Bool, strength: Double) -> [Gradient.Stop] {
+    /// Older ridges fade toward the panel. `brightness` is what the result is
+    /// multiplied by.
+    func stops(
+        isTransmit: Bool, strength: Double, brightness: Float = 1
+    ) -> [Gradient.Stop] {
         let strength = Float(strength)
         return (isTransmit ? transmit : receive).map { stop in
-            Gradient.Stop(
-                color: Self.color(Self.panelRGB + (stop.rgb - Self.panelRGB) * strength),
-                location: CGFloat(stop.at))
+            let faded = Self.panelRGB + (stop.rgb - Self.panelRGB) * strength
+            return Gradient.Stop(
+                color: Self.color(faded * brightness), location: CGFloat(stop.at))
         }
     }
 
@@ -403,7 +411,8 @@ struct RidgePalette {
 /// The last few seconds of the call spectrum as a row of ridges, with the
 /// sound right now as a live line at the front. They rise from a dark floor
 /// that never moves. Each ridge is filled with the floor's colour before its
-/// line is drawn, so it hides whatever it stands in front of.
+/// line is drawn, so it hides whatever it stands in front of. A `RidgeLook`
+/// may paint the sound's own colour over that.
 ///
 /// The graph is dark in light mode too, with everything drawn on it.
 ///
@@ -416,6 +425,7 @@ struct SpectrumRidges<Marks: View>: View {
     private let topHz: Double?
     private let scale: RidgeScale
     private let colors: RidgeColors
+    private let look: RidgeLook
     /// Whether the sound is sent and received, so that a TX / RX legend means
     /// something.
     private let showsDirections: Bool
@@ -476,13 +486,14 @@ struct SpectrumRidges<Marks: View>: View {
 
     init(
         history: SpectrumHistory, topHz: Double?, scale: RidgeScale, colors: RidgeColors,
-        showsDirections: Bool = true, hasRowAbove: Bool = false,
+        look: RidgeLook = .outlines, showsDirections: Bool = true, hasRowAbove: Bool = false,
         @ViewBuilder marks: @escaping (RidgeProjection) -> Marks
     ) {
         liveHistory = history
         self.topHz = topHz
         self.scale = scale
         self.colors = colors
+        self.look = look
         self.showsDirections = showsDirections
         self.hasRowAbove = hasRowAbove
         self.marks = marks
@@ -536,7 +547,7 @@ struct SpectrumRidges<Marks: View>: View {
                     program: program,
                     drawing: RidgeDrawing(
                         history: history, reduceMotion: reduceMotion, scale: scale,
-                        colors: colors, camera: camera),
+                        colors: colors, look: look, camera: camera),
                     hooks: gpu.hooks,
                     failed: { gpu.fail($0, cost: $1) }
                 )
@@ -553,8 +564,10 @@ struct SpectrumRidges<Marks: View>: View {
 
     /// The ridges as SwiftUI shapes.
     private func shapes(_ history: SpectrumHistory) -> some View {
-        RidgeShapes(history: history, reduceMotion: reduceMotion, scale: scale, colors: colors)
-            .drawingGroup()
+        RidgeShapes(
+            history: history, reduceMotion: reduceMotion, scale: scale, colors: colors, look: look
+        )
+        .drawingGroup()
     }
 }
 
@@ -562,10 +575,10 @@ extension SpectrumRidges where Marks == EmptyView {
     /// With nothing over the ridges.
     init(
         history: SpectrumHistory, topHz: Double?, scale: RidgeScale, colors: RidgeColors,
-        showsDirections: Bool = true
+        look: RidgeLook = .outlines, showsDirections: Bool = true
     ) {
         self.init(
-            history: history, topHz: topHz, scale: scale, colors: colors,
+            history: history, topHz: topHz, scale: scale, colors: colors, look: look,
             showsDirections: showsDirections
         ) { _ in EmptyView() }
     }
@@ -793,6 +806,7 @@ struct RidgeShapes: View {
     let reduceMotion: Bool
     let scale: RidgeScale
     let colors: RidgeColors
+    var look = RidgeLook.outlines
     @State private var cache = RidgeBinsCache()
 
     var body: some View {
@@ -811,9 +825,18 @@ struct RidgeShapes: View {
             let bins = cache.bins(of: line)
             SpectrumRidgeShape(bins: bins, depth: line.depth, scale: scale, closed: true)
                 .fill(RidgePalette.plane)
+            if look.fill > 0 {
+                // It does not fade with age, unlike the line.
+                SpectrumRidgeShape(bins: bins, depth: line.depth, scale: scale, closed: true)
+                    .fill(
+                        palette.gradient(for: line, height: height, strength: 1)
+                            .opacity(Double(look.fill)))
+            }
             SpectrumRidgeShape(bins: bins, depth: line.depth, scale: scale, closed: false)
                 .stroke(
-                    palette.gradient(for: line, height: height),
+                    palette.gradient(
+                        for: line, height: height, strength: line.strength,
+                        brightness: look.lineBrightness),
                     style: StrokeStyle(lineWidth: line.width, lineJoin: .round))
         }
     }

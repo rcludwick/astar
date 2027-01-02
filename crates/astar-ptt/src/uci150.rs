@@ -13,6 +13,7 @@ use std::time::Duration;
 use serialport::SerialPort;
 
 use crate::lines::{KeyLine, ModemPort, RadioLine};
+use crate::usb_id::{CH343_PID, UsbPlace, WCH_VID};
 use crate::{PttBackend, PttError};
 
 impl ModemPort for Box<dyn SerialPort> {
@@ -42,27 +43,26 @@ pub struct Uci150Serial {
     radio: RadioLine,
 }
 
-/// WCH (Jiangsu Qinheng) USB vendor id — the CH343 used by the UCI150.
-pub const WCH_VID: u16 = 0x1a86;
-
-/// Lowest-named USB serial port whose vendor id is WCH. Pure; the OS query is
-/// in [`Uci150Serial::autodetect`].
-fn pick_wch_port(ports: &[serialport::SerialPortInfo]) -> Option<String> {
-    let mut names: Vec<String> = ports
+/// A USB serial port whose vendor id is WCH: a CH343's before any other, then
+/// the lowest USB socket, as the raw-USB backend chooses, then the lowest name.
+/// Pure; the OS query is in [`Uci150Serial::autodetect`].
+pub(crate) fn pick_wch_port(ports: &[serialport::SerialPortInfo]) -> Option<String> {
+    ports
         .iter()
         .filter_map(|p| match &p.port_type {
-            serialport::SerialPortType::UsbPort(info) if info.vid == WCH_VID => {
-                Some(p.port_name.clone())
-            }
+            serialport::SerialPortType::UsbPort(info) if info.vid == WCH_VID => Some((
+                info.pid != CH343_PID,
+                UsbPlace::of_port(info),
+                p.port_name.clone(),
+            )),
             _ => None,
         })
-        .collect();
-    names.sort();
-    names.into_iter().next()
+        .min()
+        .map(|(_, _, name)| name)
 }
 
 impl Uci150Serial {
-    /// First WCH USB serial port (the UCI150's CH343), if any. Cross-platform
+    /// The WCH USB serial port to use (the UCI150's CH343 first), if any. Cross-platform
     /// (macOS `/dev/cu.*`, Linux `/dev/ttyUSB*`, Windows `COM*`). The caller may
     /// prefer an explicit path from its own config.
     #[must_use]
@@ -129,6 +129,7 @@ mod tests {
                 serial_number: None,
                 manufacturer: None,
                 product: None,
+                location: None,
             }),
         }
     }
@@ -145,6 +146,26 @@ mod tests {
             usb("/dev/ttyUSB0", 0x2341), // not WCH
         ];
         assert_eq!(pick_wch_port(&ports).as_deref(), Some("/dev/ttyUSB2"));
+    }
+
+    /// A programming cable's port sorts first by name, in either order.
+    #[test]
+    fn a_ch343_comes_before_a_programming_cable() {
+        let with_pid = |name: &str, pid: u16| {
+            let mut port = usb(name, WCH_VID);
+            if let SerialPortType::UsbPort(info) = &mut port.port_type {
+                info.pid = pid;
+            }
+            port
+        };
+        let radio = "/dev/cu.wchusbserialA11";
+        let mut ports = [
+            with_pid("/dev/cu.wchusbserial3120", 0x7523),
+            with_pid(radio, CH343_PID),
+        ];
+        assert_eq!(pick_wch_port(&ports).as_deref(), Some(radio));
+        ports.reverse();
+        assert_eq!(pick_wch_port(&ports).as_deref(), Some(radio));
     }
 
     #[test]

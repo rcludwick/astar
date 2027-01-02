@@ -11,7 +11,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Duration;
 
 use astar_ptt::{
-    BridgeConfig, KeyLine, PttAgent, PttBackend, RadioLine, RxKeyMode, Uci150Serial, Uci150Usb,
+    BridgeConfig, KeyLine, PickError, PttAgent, PttBackend, PttError, RadioLine, RxKeyMode,
+    Uci150Serial, Uci150Usb,
 };
 
 /// Success.
@@ -28,6 +29,12 @@ pub const IAX_ERR_SERIAL: c_int = -4;
 pub const IAX_ERR_NO_DEVICE: c_int = -5;
 /// A caller buffer was too small.
 pub const IAX_ERR_BUFFER: c_int = -6;
+/// The chosen serial port is not there. Plugging it back in cures this.
+pub const IAX_ERR_PORT_NOT_CONNECTED: c_int = -7;
+/// The chosen serial port's device cannot be keyed over raw USB.
+pub const IAX_ERR_PORT_UNSUPPORTED: c_int = -8;
+/// The chosen serial port could be more than one USB device.
+pub const IAX_ERR_PORT_AMBIGUOUS: c_int = -9;
 
 /// Size in bytes of [`IaxSerialConfig`] as this library lays it out.
 ///
@@ -54,6 +61,11 @@ pub unsafe extern "C" fn iax_serial_error_text(code: c_int) -> *const c_char {
         IAX_ERR_SERIAL => b"serial i/o error\0",
         IAX_ERR_NO_DEVICE => b"no serial device found\0",
         IAX_ERR_BUFFER => b"buffer too small\0",
+        IAX_ERR_PORT_NOT_CONNECTED => b"the chosen serial port is not connected\0",
+        IAX_ERR_PORT_UNSUPPORTED => {
+            b"the chosen serial port belongs to a device that cannot work a radio's PTT over USB\0"
+        }
+        IAX_ERR_PORT_AMBIGUOUS => b"the chosen serial port matches more than one USB device\0",
         _ => b"unknown error\0",
     };
     s.as_ptr().cast::<c_char>()
@@ -106,7 +118,9 @@ pub enum IaxSerialTransport {
 /// Serial client configuration. The only string is `port_path`; carries no credentials.
 #[repr(C)]
 pub struct IaxSerialConfig {
-    /// Serial device path; NULL = autodetect. Ignored when `transport` is `Usb`.
+    /// Serial device path; NULL = autodetect. With `transport` `Usb` it says
+    /// which USB device to open, by the port the system made for it. The port
+    /// itself is not opened, and no other device is used in its place.
     pub port_path: *const c_char,
     /// Which transport reaches the modem-control lines. Set it explicitly:
     /// `Usb` for the raw-USB / sandbox-eligible backend, `Tty` for the OS
@@ -168,14 +182,15 @@ pub fn test_bridge_config(cfg: &IaxSerialConfig) -> BridgeConfig {
 }
 
 /// The backend choice resolved from a config, before any I/O. Keeps the
-/// transport routing (which backend, and for tty whether to autodetect) pure and
+/// transport routing (which backend, and whether to autodetect) pure and
 /// testable; [`iax_serial_open`] just executes the plan.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum BackendPlan {
     /// tty backend; `None` = autodetect, `Some(path)` = explicit device path.
     Tty(Option<String>),
-    /// Raw-USB backend (enumerates internally; `port_path` is ignored).
-    Usb,
+    /// Raw-USB backend; `None` = autodetect, `Some(path)` = the device behind
+    /// that serial port.
+    Usb(Option<String>),
 }
 
 /// Decide which backend to build from `cfg` without opening anything. `Err` only
@@ -184,19 +199,19 @@ pub(crate) enum BackendPlan {
 /// # Safety
 /// `cfg.port_path` must be NULL or point to a valid NUL-terminated C string.
 unsafe fn backend_plan(cfg: &IaxSerialConfig) -> Result<BackendPlan, ()> {
-    match cfg.transport {
-        IaxSerialTransport::Usb => Ok(BackendPlan::Usb),
-        IaxSerialTransport::Tty if cfg.port_path.is_null() => Ok(BackendPlan::Tty(None)),
-        IaxSerialTransport::Tty => {
-            let s = unsafe { CStr::from_ptr(cfg.port_path) }
-                .to_str()
-                .map_err(|_| ())?;
-            Ok(BackendPlan::Tty(Some(s.to_string())))
-        }
-    }
+    let path = if cfg.port_path.is_null() {
+        None
+    } else {
+        let s = unsafe { CStr::from_ptr(cfg.port_path) };
+        Some(s.to_str().map_err(|_| ())?.to_string())
+    };
+    Ok(match cfg.transport {
+        IaxSerialTransport::Usb => BackendPlan::Usb(path),
+        IaxSerialTransport::Tty => BackendPlan::Tty(path),
+    })
 }
 
-/// Test-only accessor: `(is_usb, tty_path)`. `None` mirrors a `backend_plan`
+/// Test-only accessor: `(is_usb, port_path)`. `None` mirrors a `backend_plan`
 /// `Err` (non-UTF-8 path).
 ///
 /// # Safety
@@ -205,7 +220,7 @@ unsafe fn backend_plan(cfg: &IaxSerialConfig) -> Result<BackendPlan, ()> {
 #[must_use]
 pub unsafe fn test_backend_plan(cfg: &IaxSerialConfig) -> Option<(bool, Option<String>)> {
     match unsafe { backend_plan(cfg) } {
-        Ok(BackendPlan::Usb) => Some((true, None)),
+        Ok(BackendPlan::Usb(p)) => Some((true, p)),
         Ok(BackendPlan::Tty(p)) => Some((false, p)),
         Err(()) => None,
     }
@@ -228,41 +243,70 @@ pub struct IaxSerial {
 /// Open the serial port (explicit `port_path` or autodetect when NULL), clear
 /// the radio line, and build the keying bridge. Returns NULL on any failure
 /// (NULL config, no device, port busy, bad path, non-UTF-8 path).
+/// [`iax_serial_open_status`] is the same and says which.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn iax_serial_open(cfg: *const IaxSerialConfig) -> *mut IaxSerial {
-    if cfg.is_null() {
-        return std::ptr::null_mut();
-    }
-    let cfg = unsafe { &*cfg };
-    catch_unwind(AssertUnwindSafe(|| {
-        let key = key_line(cfg.key_line);
-        let radio = radio_line(cfg.radio_line);
+    unsafe { iax_serial_open_status(cfg, std::ptr::null_mut()) }
+}
+
+/// [`iax_serial_open`], with the reason for a failure written to `out_error`:
+/// `IAX_OK` or a negative `IAX_ERR_*`, for [`iax_serial_error_text`].
+/// `out_error` may be NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_serial_open_status(
+    cfg: *const IaxSerialConfig,
+    out_error: *mut c_int,
+) -> *mut IaxSerial {
+    let opened = if cfg.is_null() {
+        Err(IAX_ERR_NULL)
+    } else {
+        let cfg = unsafe { &*cfg };
         // SAFETY: caller guarantees `port_path` is NULL or a valid C string.
-        let Ok(plan) = (unsafe { backend_plan(cfg) }) else {
-            return std::ptr::null_mut();
-        };
-        let backend: Box<dyn PttBackend> = match plan {
-            BackendPlan::Tty(path) => {
-                // Explicit path, or autodetect the first WCH tty device.
-                let Some(path) = path.or_else(Uci150Serial::autodetect) else {
-                    return std::ptr::null_mut();
-                };
-                match Uci150Serial::open_with(&path, key, radio) {
-                    Ok(b) => Box::new(b),
-                    Err(_) => return std::ptr::null_mut(),
-                }
-            }
-            BackendPlan::Usb => match Uci150Usb::open_with(key, radio) {
-                Ok(b) => Box::new(b),
-                Err(_) => return std::ptr::null_mut(),
-            },
-        };
-        let Some(agent) = PttAgent::new(backend, bridge_config(cfg)) else {
-            return std::ptr::null_mut();
-        };
-        Box::into_raw(Box::new(IaxSerial { agent }))
-    }))
-    .unwrap_or(std::ptr::null_mut())
+        catch_unwind(AssertUnwindSafe(|| unsafe { open_agent(cfg) })).unwrap_or(Err(IAX_ERR_PANIC))
+    };
+    let (handle, code) = match opened {
+        Ok(agent) => (Box::into_raw(Box::new(IaxSerial { agent })), IAX_OK),
+        Err(code) => (std::ptr::null_mut(), code),
+    };
+    if !out_error.is_null() {
+        unsafe { *out_error = code };
+    }
+    handle
+}
+
+/// Open the backend `cfg` asks for and start its worker.
+///
+/// # Safety
+/// As [`backend_plan`]: `cfg.port_path` must be NULL or a valid C string.
+unsafe fn open_agent(cfg: &IaxSerialConfig) -> Result<PttAgent, c_int> {
+    let key = key_line(cfg.key_line);
+    let radio = radio_line(cfg.radio_line);
+    let plan = unsafe { backend_plan(cfg) }.map_err(|()| IAX_ERR_OPEN)?;
+    let backend: Box<dyn PttBackend> = match plan {
+        BackendPlan::Tty(path) => {
+            let path = path
+                .or_else(Uci150Serial::autodetect)
+                .ok_or(IAX_ERR_NO_DEVICE)?;
+            Box::new(Uci150Serial::open_with(&path, key, radio).map_err(|e| open_error(&e))?)
+        }
+        BackendPlan::Usb(None) => {
+            Box::new(Uci150Usb::open_with(key, radio).map_err(|e| open_error(&e))?)
+        }
+        BackendPlan::Usb(Some(path)) => {
+            Box::new(Uci150Usb::open_port(&path, key, radio).map_err(|e| open_error(&e))?)
+        }
+    };
+    PttAgent::new(backend, bridge_config(cfg)).ok_or(IAX_ERR_OPEN)
+}
+
+fn open_error(error: &PttError) -> c_int {
+    match error {
+        PttError::Pick(PickError::NoDevice) => IAX_ERR_NO_DEVICE,
+        PttError::Pick(PickError::PortNotConnected) => IAX_ERR_PORT_NOT_CONNECTED,
+        PttError::Pick(PickError::PortUnsupported) => IAX_ERR_PORT_UNSUPPORTED,
+        PttError::Pick(PickError::PortAmbiguous) => IAX_ERR_PORT_AMBIGUOUS,
+        PttError::Io(_) | PttError::Unsupported(_) => IAX_ERR_OPEN,
+    }
 }
 
 /// Close the handle: stop the worker (its fail-safe drops the radio line on
@@ -320,16 +364,31 @@ pub unsafe extern "C" fn iax_serial_ptt_tick(
     .unwrap_or(IAX_ERR_PANIC)
 }
 
-/// Autodetect a serial port (first WCH USB device) and write its path into
-/// `out` (NUL-terminated, `cap` bytes). Returns `IAX_OK`, `IAX_ERR_NO_DEVICE`,
-/// `IAX_ERR_BUFFER` (path + NUL would not fit), or `IAX_ERR_NULL`.
+/// Write the path of the serial port the `Tty` transport autodetects (a WCH USB
+/// device's) into `out` (NUL-terminated, `cap` bytes). Lists only; opens
+/// nothing. Returns `IAX_OK`, `IAX_ERR_NO_DEVICE`, `IAX_ERR_BUFFER` (path + NUL
+/// would not fit), or `IAX_ERR_NULL`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn iax_serial_autodetect(out: *mut c_char, cap: usize) -> c_int {
+    unsafe { write_path(out, cap, Uci150Serial::autodetect) }
+}
+
+/// [`iax_serial_autodetect`] for the `Usb` transport: the serial port of the
+/// device it opens by itself. A WCH device raw USB cannot drive, such as a
+/// CH340 programming cable, is not found here.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iax_serial_autodetect_usb(out: *mut c_char, cap: usize) -> c_int {
+    unsafe { write_path(out, cap, Uci150Usb::autodetect) }
+}
+
+/// # Safety
+/// `out` must be NULL or point to `cap` writable bytes.
+unsafe fn write_path(out: *mut c_char, cap: usize, find: fn() -> Option<String>) -> c_int {
     if out.is_null() {
         return IAX_ERR_NULL;
     }
     catch_unwind(AssertUnwindSafe(|| {
-        let Some(path) = Uci150Serial::autodetect() else {
+        let Some(path) = find() else {
             return IAX_ERR_NO_DEVICE;
         };
         let bytes = path.as_bytes();

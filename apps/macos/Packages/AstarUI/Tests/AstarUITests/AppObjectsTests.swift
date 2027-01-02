@@ -28,6 +28,7 @@
         @Environment(RadioIDSync.self) var radioID
         @Environment(Dialer.self) var dialer
         @Environment(SetupWizardModel.self) var wizard
+        @Environment(UpdateChecker.self) var updates
 
         var body: some View {
             // Reading each property is what looks the object up, and what
@@ -35,6 +36,7 @@
             let objects: [AnyObject] = [
                 session, reflectors, dmrTalkgroups, allstar, serial, bluetooth, remoteKeys,
                 setups, micAnalyzer, deviceMonitor, navigation, vocoders, radioID, dialer, wizard,
+                updates,
             ]
             didRead()
             return Text("\(objects.count)")

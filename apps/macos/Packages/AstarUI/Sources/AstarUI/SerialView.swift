@@ -56,7 +56,7 @@
             .frame(minWidth: 280)
             .onAppear {
                 config = serial.settings.config
-                explicitPort = (config.portPath != nil)
+                explicitPort = config.portPath != nil || serial.settings.needsPort
                 detectedPort = serial.autodetectedPort()
             }
         }
@@ -78,7 +78,7 @@
                         serial.applyProfile(registry.resolve(id: newID))
                         // Refresh the local mirror from the freshly applied config.
                         config = serial.settings.config
-                        explicitPort = (config.portPath != nil)
+                        explicitPort = config.portPath != nil || serial.settings.needsPort
                         detectedPort = serial.autodetectedPort()
                     }
                 )
@@ -294,6 +294,8 @@
 
         // MARK: - Push edits to the controller (persists + re-opens if enabled)
 
-        private func push() { serial.update(config) }
+        private func push() {
+            serial.update(config, needsPort: explicitPort && config.portPath == nil)
+        }
     }
 #endif

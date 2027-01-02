@@ -440,6 +440,13 @@ app-test-ios:
 dmg:
     apps/macos/Tools/make-dmg.sh
 
+# Package a tiny stand-in app and check the installer window is laid out, and
+# that a plain image is refused. About half a minute, and no app build: run it
+# after changing anything in apps/macos/Tools/dmg/. The rules' own quick test
+# is in `just ci`. Needs uv.
+dmg-layout-test:
+    apps/macos/Tools/dmg/test-package.sh
+
 # Build the Intel (x86_64) DMG (→ apps/macos/build/intel/astar-intel.dmg):
 # rebuilds both xcframeworks with an x86_64 half, then signs and notarizes like
 # `just dmg`. Run `just xcframework` afterwards to drop back to the faster
@@ -720,6 +727,7 @@ ci-guards:
     ./ci/guard-vocals.sh --self-test
     ./ci/guard-vocals.sh
     ./ci/test-vocals-stamp.sh
+    /usr/bin/python3 -I apps/macos/Tools/dmg/test_check_layout.py -q
     ./ci/test_ios_features.sh
 
 # astar-server's opt-in public-tls (HTTPS, ACME, Porkbun) and stream-mp3 (LAME)

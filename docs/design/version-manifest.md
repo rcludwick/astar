@@ -2,9 +2,11 @@
 
 **Status:** the published half is **built**. `ci/version_manifest.py` generates
 `api/v1/releases.json`, `ci/build-docs.sh` publishes it, and `just ci` fails if
-the version is spelled two different ways in the tree. The **client** half —
-the footer indicator and the Settings toggle — is designed here and specified
-below, but not built: backlog item `astar-vercheck`.
+the version is spelled two different ways in the tree. The **client** half is
+built **on the Mac** (2026-12-30): the footer's Update button and the switch in
+Settings → Updates. It differs from this design in a few places, listed in
+[The client half](#the-client-half-built-on-the-mac). `astar-server` does not
+have it yet (backlog item `astar-server-vercheck`), and Windows/Linux is paused.
 
 **Read first:** nothing. This is self-contained, and deliberately small.
 
@@ -323,10 +325,22 @@ The file itself is inert: it has no timestamps, no counters and no fields that
 would encourage anyone to build a tracking design on top of it later. A test
 asserts that (`test_manifest_carries_no_identifiers_or_timestamps`).
 
-## The client half — specified, not built
+## The client half, built on the Mac
 
-Backlog item `astar-vercheck`. Building it is separate work; what follows is
-settled requirement, not open question.
+Built on 2026-12-30 (backlog item `astar-vercheck`): `UpdateChecker` and
+`ReleaseList` in AstarCore, the button in `MainPanel+Footer.swift`, and
+`UpdatesSettingsView` in AstarUI. The guide page is `docs/site/macos/updates.md`.
+The rest of this section, and the Freshness and Privacy sections above, are the
+design as it was written before that. The Mac app differs from it here:
+
+| The design says | What was built |
+|---|---|
+| Check on launch, and otherwise not at all | The window appearing counts as a moment to check too: opened, back from the Dock, or unhidden. astar can run for weeks without a launch. There is still no timer. |
+| After a failure, wait for the next 24-hour window | After a failure, wait 1 hour. The 24 hours count from the last success. |
+| No custom User-Agent | The user agent is `astar`, with no version. Left alone, macOS sends the app's and the system's versions, which says more. |
+| No locale | There is an `Accept-Language` header, and astar always sets it to `en`. Left alone, macOS sends the user's preferred languages. |
+| A small symbol, or a very short label | A small button that reads "Update". It opens `release_url`, and only when that is an address under astar's own GitHub repository. |
+| A checkbox beside `ConfigTransferView` | A switch in a section of its own, Updates, just above Backup. |
 
 ### Where the notification goes
 

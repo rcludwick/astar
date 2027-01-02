@@ -4390,60 +4390,126 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_full_tap_never_delays_the_audio_thread() {
+    /// Run `reads` on a thread of its own and hand back its result. A tap
+    /// that makes the audio thread wait would hang the reads, so the test
+    /// gives up on them after two minutes rather than hanging CI. The limit is
+    /// that long because on a very busy Mac the slowest of these tests, which
+    /// calls this twice, took 15 s with nothing wrong.
+    fn finish_reads<T: Send + 'static>(reads: impl FnOnce() -> T + Send + 'static) -> T {
+        use std::sync::mpsc::RecvTimeoutError;
+        const HANG_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+        let (done_tx, done_rx) = channel();
+        std::thread::spawn(move || {
+            let _ = done_tx.send(reads());
+        });
+        match done_rx.recv_timeout(HANG_LIMIT) {
+            Ok(result) => result,
+            Err(RecvTimeoutError::Timeout) => {
+                panic!("the reads did not finish in two minutes (a tap blocked the audio thread)")
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                panic!("the reading thread panicked; its own message is above")
+            }
+        }
+    }
+
+    /// Make `calls` reads of `tapped_bus`, whose tap is in trouble, and check
+    /// that they all finish and that the median one is hardly slower than the
+    /// median read of a bus with no tap.
+    fn assert_reads_hardly_slower(
+        mut tapped_bus: OutputBus,
+        tapped_call: std::sync::mpsc::Sender<RxFrame>,
+        calls: usize,
+    ) {
         use std::time::{Duration, Instant};
-        const CALLS: usize = 1_000;
-        // A max over many calls is at the mercy of one preemption on a loaded
-        // machine, so: interleave the untapped and tapped calls (both see the
-        // same noise), and allow a few attempts. A tap that really waits fails
-        // every attempt; a scheduler hiccup does not repeat.
-        const ATTEMPTS: usize = 3;
-        // A tap that blocks outright would hang the reads, so they run on a
-        // worker and the test gives up on it rather than hanging CI.
-        const HANG_LIMIT: Duration = Duration::from_secs(30);
+        // How much slower the median read may be with the tap than without one.
+        // This catches a wait longer than the margin on every read, or on most
+        // of them. A shorter wait goes unseen, even on every read. So does a
+        // rare stall (say one read in 100): the check judges the middle read
+        // because a busy machine often holds up the slowest one by tens of
+        // milliseconds, tap or no tap. With a full tap, in a debug build on a
+        // busy Mac, the two medians were about 0.58 ms each and 4 to 8 µs apart.
+        const MARGIN: Duration = Duration::from_millis(1);
         fn timed(bus: &mut OutputBus, out: &mut [f32]) -> Duration {
             let t = Instant::now();
             crate::OutputSource::read(bus, out);
             t.elapsed()
         }
-        let mut seen = Vec::new();
-        for _ in 0..ATTEMPTS {
-            let (done_tx, done_rx) = channel();
-            std::thread::spawn(move || {
-                // Each bus carries a call with audio queued: only a bus
-                // feeding its device something offers.
-                let busy = || {
-                    let mixer = Arc::new(Mutex::new(Mixer::new()));
-                    let (tx, rx) = channel::<RxFrame>();
-                    mixer.lock().unwrap().add_call(rx);
-                    (OutputBus::new(mixer, 8_000), tx)
-                };
-                let (mut plain, plain_call) = busy();
-                let (mut tapped_bus, tapped_call) = busy();
-                let (tap, _never_drained) = astar_record::tap::tap_channel(1);
-                let dropped = tap.dropped_counter();
-                tapped_bus.record_tap().set(Some(tap));
-                let mut out = [0.0_f32; 512];
-                let (mut baseline, mut tapped) = (Duration::ZERO, Duration::ZERO);
-                for _ in 0..CALLS {
-                    let _ = plain_call.send(RxFrame::from(vec![1_000_i16; 512]));
-                    let _ = tapped_call.send(RxFrame::from(vec![1_000_i16; 512]));
-                    baseline = baseline.max(timed(&mut plain, &mut out));
-                    tapped = tapped.max(timed(&mut tapped_bus, &mut out));
-                }
-                let _ = done_tx.send((baseline, tapped, dropped.load(Ordering::Relaxed)));
-            });
-            let (baseline, tapped, dropped) = done_rx
-                .recv_timeout(HANG_LIMIT)
-                .expect("the tapped reads finished (a tap blocked the audio thread)");
-            assert!(dropped > 0, "a full tap drops");
-            if tapped < Duration::from_millis(20) && tapped < baseline * 3 {
-                return;
-            }
-            seen.push((tapped, baseline));
+        fn median(mut times: Vec<Duration>) -> Duration {
+            times.sort_unstable();
+            times[times.len() / 2]
         }
-        panic!("tapped max not under 20 ms and 3x the baseline max: (tapped, baseline) = {seen:?}");
+        let (plain, tapped) = finish_reads(move || {
+            // Each bus carries a call with audio queued: only a bus feeding
+            // its device something offers.
+            let (mut plain_bus, plain_call) = busy_bus(0);
+            let mut out = [0.0_f32; 512];
+            let (mut plain, mut tapped) = (Vec::new(), Vec::new());
+            // The two kinds of read take turns, so both see the same noise.
+            for _ in 0..calls {
+                let _ = plain_call.send(RxFrame::from(vec![1_000_i16; 512]));
+                let _ = tapped_call.send(RxFrame::from(vec![1_000_i16; 512]));
+                plain.push(timed(&mut plain_bus, &mut out));
+                tapped.push(timed(&mut tapped_bus, &mut out));
+            }
+            (median(plain), median(tapped))
+        });
+        assert!(
+            tapped <= plain + MARGIN,
+            "median read with the tap {tapped:?}, without one {plain:?}"
+        );
+    }
+
+    #[test]
+    fn a_full_tap_never_delays_the_audio_thread() {
+        const CALLS: usize = 1_000;
+        let (bus, call) = busy_bus(0);
+        let (tap, _never_drained) = astar_record::tap::tap_channel(1);
+        let dropped = tap.dropped_counter();
+        bus.record_tap().set(Some(tap));
+        assert_reads_hardly_slower(bus, call, CALLS);
+        assert_eq!(
+            dropped.load(Ordering::Relaxed),
+            CALLS as u64 - 1,
+            "the full tap drops and counts"
+        );
+    }
+
+    #[test]
+    fn a_busy_tap_slot_never_delays_the_audio_thread() {
+        const CALLS: usize = 1_000;
+        for who in [HeardConsumer::Record, HeardConsumer::Sstv] {
+            let (bus, call) = busy_bus(0);
+            let (tap, _heard) = astar_record::tap::tap_channel(1);
+            let slot = bus.heard_tap(who);
+            slot.set(Some(tap));
+            let contended = slot.contended_counter();
+
+            // Another thread holds the slot's lock: `try_offer_from` runs its
+            // closure with the lock held, and this closure waits to be let go.
+            // If the test fails, unwinding drops `release`, which ends that
+            // wait too, so the holder never outlives the test's interest.
+            let (locked_tx, locked) = channel();
+            let (release, released) = channel::<()>();
+            let held = slot.clone();
+            let holder = std::thread::spawn(move || {
+                held.try_offer_from(|_| {
+                    let _ = locked_tx.send(());
+                    let _ = released.recv();
+                    None
+                });
+            });
+            locked.recv().expect("the holder has the lock");
+
+            assert_reads_hardly_slower(bus, call, CALLS);
+            assert_eq!(
+                contended.load(Ordering::Relaxed),
+                CALLS as u64,
+                "{who:?}: every read found the lock busy and moved on"
+            );
+            drop(release);
+            holder.join().expect("the holder finished");
+        }
     }
 
     /// A bus carrying a call with `frames` frames of distinct audio queued.
@@ -4535,70 +4601,38 @@ mod tests {
 
     #[test]
     fn a_full_sstv_tap_never_delays_or_starves_the_record_tap() {
-        use std::time::{Duration, Instant};
         const CALLS: usize = 1_000;
-        // Same shape as `a_full_tap_never_delays_the_audio_thread`: the
-        // untapped and tapped reads interleave so both see the same noise,
-        // a few attempts absorb one preemption, and a worker keeps a tap
-        // that blocks outright from hanging CI.
-        const ATTEMPTS: usize = 3;
-        const HANG_LIMIT: Duration = Duration::from_secs(30);
-        fn timed(bus: &mut OutputBus, out: &mut [f32]) -> Duration {
-            let t = Instant::now();
-            crate::OutputSource::read(bus, out);
-            t.elapsed()
-        }
-        let mut seen = Vec::new();
-        for _ in 0..ATTEMPTS {
-            let (done_tx, done_rx) = channel();
-            std::thread::spawn(move || {
-                let (mut plain, plain_call) = busy_bus(0);
-                let (mut tapped_bus, tapped_call) = busy_bus(0);
-                // SSTV: capacity 1 and never drained, so it is full after
-                // the first chunk.
-                let (sstv_tap, _never_drained) = astar_record::tap::tap_channel(1);
-                let sstv_dropped = sstv_tap.dropped_counter();
-                tapped_bus
-                    .heard_tap(HeardConsumer::Sstv)
-                    .set(Some(sstv_tap));
-                // The recorder: drained after every read.
-                let (record_tap, record) = astar_record::tap::tap_channel(4);
-                let record_dropped = record_tap.dropped_counter();
-                tapped_bus.record_tap().set(Some(record_tap));
-                let mut out = [0.0_f32; 512];
-                let (mut baseline, mut tapped) = (Duration::ZERO, Duration::ZERO);
-                let mut recorded = 0_usize;
-                for _ in 0..CALLS {
-                    let _ = plain_call.send(RxFrame::from(vec![1_000_i16; 512]));
-                    let _ = tapped_call.send(RxFrame::from(vec![1_000_i16; 512]));
-                    baseline = baseline.max(timed(&mut plain, &mut out));
-                    tapped = tapped.max(timed(&mut tapped_bus, &mut out));
-                    recorded += std::iter::from_fn(|| record.try_recv().ok()).count();
-                }
-                let _ = done_tx.send((
-                    baseline,
-                    tapped,
-                    recorded,
-                    record_dropped.load(Ordering::Relaxed),
-                    sstv_dropped.load(Ordering::Relaxed),
-                ));
-            });
-            let (baseline, tapped, recorded, record_dropped, sstv_dropped) = done_rx
-                .recv_timeout(HANG_LIMIT)
-                .expect("the tapped reads finished (a tap blocked the audio thread)");
-            assert_eq!(recorded, CALLS, "every read reached the recorder");
-            assert_eq!(record_dropped, 0, "the recorder lost nothing");
-            assert_eq!(
-                sstv_dropped,
-                CALLS as u64 - 1,
-                "the full SSTV tap drops and counts"
-            );
-            if tapped < Duration::from_millis(20) && tapped < baseline * 3 {
-                return;
+        let (recorded, record_dropped, sstv_dropped) = finish_reads(|| {
+            let (mut bus, call) = busy_bus(0);
+            // SSTV: capacity 1 and never drained, so it is full after the
+            // first chunk.
+            let (sstv_tap, _never_drained) = astar_record::tap::tap_channel(1);
+            let sstv_dropped = sstv_tap.dropped_counter();
+            bus.heard_tap(HeardConsumer::Sstv).set(Some(sstv_tap));
+            // The recorder: drained after every read.
+            let (record_tap, record) = astar_record::tap::tap_channel(4);
+            let record_dropped = record_tap.dropped_counter();
+            bus.record_tap().set(Some(record_tap));
+            let mut out = [0.0_f32; 512];
+            let mut recorded = 0_usize;
+            for _ in 0..CALLS {
+                let _ = call.send(RxFrame::from(vec![1_000_i16; 512]));
+                crate::OutputSource::read(&mut bus, &mut out);
+                recorded += std::iter::from_fn(|| record.try_recv().ok()).count();
             }
-            seen.push((tapped, baseline));
-        }
-        panic!("tapped max not under 20 ms and 3x the baseline max: (tapped, baseline) = {seen:?}");
+            (
+                recorded,
+                record_dropped.load(Ordering::Relaxed),
+                sstv_dropped.load(Ordering::Relaxed),
+            )
+        });
+        assert_eq!(recorded, CALLS, "every read reached the recorder");
+        assert_eq!(record_dropped, 0, "the recorder lost nothing");
+        assert_eq!(
+            sstv_dropped,
+            CALLS as u64 - 1,
+            "the full SSTV tap drops and counts"
+        );
     }
 
     #[test]

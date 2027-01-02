@@ -100,7 +100,7 @@ extension SetupWizardModel {
     /// opens anything or shows a prompt.
     public func refreshSoundChecks() {
         #if os(macOS)
-            uci150Detected = serial.autodetectedPort() != nil
+            uci150Detected = serial.autodetectedPort(for: .uci150) != nil
         #endif
         micAccess = microphone.status
     }

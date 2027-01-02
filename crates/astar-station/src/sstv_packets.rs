@@ -285,10 +285,13 @@ impl Ring {
     /// nothing in the ring that ended or have been quiet past
     /// [`CALL_IDLE`].
     fn evict(&mut self, now: Instant) {
-        // A pin is never dropped for its age: every picture that starts also
-        // ends (the sink sees to that even when the decoder panics), only on
-        // a starved machine the decode can end minutes late. Until then what
-        // it holds is bounded by the ring's caps.
+        // A pin is never dropped for its age, because on a starved machine a
+        // decode can end minutes late and still need its packets. A decoder
+        // that returns or panics always ends its picture (the sink sees to
+        // that), and so its pin. One that hangs never does: this keeper lives
+        // on the decoder's thread, so the pin then lasts until the app quits,
+        // even with SSTV turned off. What it holds stays within the ring's
+        // caps.
         let held_from = self.pins.iter().map(|p| p.from).min();
         let old = now.checked_sub(HISTORY);
         self.trim(|front| {

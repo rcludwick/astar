@@ -100,14 +100,19 @@ extension ShotCatalog {
                 "levels-open-3d-rainbow-narrow", size: CGSize(width: 310, height: 760),
                 open3DRainbow
             ).map { $0.only([.mac]) }
+            + both("levels-open-3d-solid") { open3D($0, look: .solid) }.map(\.tallOnPhone)
+            + both("levels-open-3d-tinted") { open3D($0, look: .tinted) }.map(\.tallOnPhone)
+            + both("levels-open-3d-dark-lines") { open3D($0, look: .darkLines) }
+            .map(\.tallOnPhone)
     }
 
     /// Settings → Spectrum where it has the least room: the Mac window at its
-    /// narrowest, and the iPhone with large accessibility text. The iPhone's
-    /// is drawn taller, because the folded sections above it grow as well.
+    /// narrowest, and the iPhone with large accessibility text. Both are drawn
+    /// taller: words take more lines in the narrow window, and on the iPhone
+    /// the folded sections above it grow as well.
     static var spectrumSettingsFits: [ShotState] {
         let narrow = both(
-            "settings-spectrum-narrow", size: CGSize(width: 310, height: settingsSize.height)
+            "settings-spectrum-narrow", size: CGSize(width: 310, height: 1500)
         ) { openSettings($0, expanded: .spectrum) }
         var largeText = ShotState(
             name: "settings-spectrum-large-text-light", scheme: .light, size: settingsSize,
@@ -115,7 +120,26 @@ extension ShotCatalog {
             view: { AnyView(popover($0).environment(\.dynamicTypeSize, .accessibility2)) })
         // Past 2730 points, which is 8192 pixels, a picture comes out black.
         largeText.phoneSizeOverride = CGSize(width: phoneSize.width, height: 2700)
-        return narrow.map { $0.only([.mac]) } + [largeText.only([.phone])]
+        return narrow.map { $0.only([.mac]) } + [largeText, largestText].map { $0.only([.phone]) }
+    }
+
+    /// The section alone at the iPhone's largest text, where the samples of the
+    /// 3D style go one below the other. The whole page is too long to draw then.
+    private static var largestText: ShotState {
+        var state = ShotState(
+            name: "settings-spectrum-largest-text-light", scheme: .light, size: settingsSize,
+            setup: { openSettings($0, expanded: .spectrum) },
+            view: { env in
+                AnyView(
+                    List { SpectrumSettingsView() }
+                        .listStyle(.inset)
+                        .astarCloseSections()
+                        .environment(\.defaultMinListRowHeight, 4)
+                        .environment(env.settingsDisclosure)
+                        .environment(\.dynamicTypeSize, .accessibility5))
+            })
+        state.phoneSizeOverride = CGSize(width: phoneSize.width, height: 2700)
+        return state
     }
 
     /// New ridges must push the others back and be drawn at the front.
@@ -161,6 +185,14 @@ extension ShotCatalog {
             target: light3D("levels-open-3d-rainbow-light", open3DRainbow))
     }
 
+    /// Picking another style must redraw every ridge of an open graph at once.
+    static var spectrum3DLook: ShotChangeCheck {
+        ShotChangeCheck(
+            name: "spectrum-3d-look", before: light3D("levels-open-3d-light", open3D),
+            mutate: { $0.defaults.set(RidgeLook.solid.rawValue, forKey: RidgeLook.key) },
+            target: light3D("levels-open-3d-solid-light") { open3D($0, look: .solid) })
+    }
+
     private static func light3D(
         _ name: String, _ setup: @escaping @MainActor (ShotEnvironment) -> Void
     ) -> ShotState {
@@ -174,6 +206,12 @@ extension ShotCatalog {
         env.defaults.set(true, forKey: "ui.spectrumExpanded")
         env.defaults.set(true, forKey: "ui.spectrum3D")
         receiving(env)
+    }
+
+    @MainActor
+    private static func open3D(_ env: ShotEnvironment, look: RidgeLook) {
+        env.defaults.set(look.rawValue, forKey: RidgeLook.key)
+        open3D(env)
     }
 
     @MainActor

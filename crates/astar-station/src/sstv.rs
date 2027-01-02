@@ -1003,9 +1003,18 @@ impl SstvSlot {
         lock(&self.shared).frame.clone()
     }
 
-    /// A picture is airing, or has ended and is still being rebuilt, saved
-    /// and reported. Once this is false, every picture that started has
-    /// reached [`SstvState::last`].
+    /// A picture is airing, or has ended and its last step (rebuild, save,
+    /// report) is still to finish. It stays true for good if the decoder
+    /// hangs.
+    ///
+    /// False means no such work is left, not that [`SstvState::last`] has
+    /// every picture: a last step that panicked reported nothing, and an
+    /// older picture that finished after a newer one is never `last` (it is
+    /// in [`SstvState::recent`] if it was kept). So check `last` as well.
+    ///
+    /// Only the newest airing picture is counted. One still in a decoder that
+    /// was replaced is missed from when the new decoder starts a picture
+    /// until the old one ends.
     #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn busy(&self) -> bool {
         let sh = lock(&self.shared);

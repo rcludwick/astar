@@ -239,10 +239,13 @@ public struct ConfigArchive: Codable, Equatable {
     /// Mac writes pictures. `radioid.` is the RadioID download switch and
     /// cadence: a file must not turn on a download from a non-commercial
     /// service, and the switch is this Mac's own consent to its notice.
+    /// `updates.` is the new version check: whether this Mac asks the website
+    /// is this Mac's own choice.
     /// Adding these exclusions does not move
     /// `ConfigVersion`: nothing that was ever exported changes meaning.
     public static let machineLocalPrefixes = [
-        "vocoder.", "recording.packetLog", "sstv.", "wizard.", "radioid.", DmrUsedTalkgroups.key,
+        "vocoder.", "recording.packetLog", "sstv.", "wizard.", "radioid.", "updates.",
+        DmrUsedTalkgroups.key,
     ]
 
     /// Interface state that stays on this Mac even though it sits under

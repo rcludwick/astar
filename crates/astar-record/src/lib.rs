@@ -29,6 +29,8 @@ pub mod packet_pool;
 pub mod packet_tap;
 // Std only: astar-iax reads captures back without the writer feature.
 pub mod pcap;
+// Without the writer feature too: astar-audio and astar-console use it.
+pub mod priority;
 #[cfg(feature = "writer")]
 pub mod recorder;
 pub mod tap;

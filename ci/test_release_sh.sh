@@ -63,13 +63,29 @@ contains() { # description, needle, haystack
 
 git_q() { git -C "$REPO" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false "$@"; }
 
-release() { ASTAR_RELEASE_ROOT="$REPO" "$RELEASE_SH" "$@"; }
+# Signed unless a test says otherwise, so no test reads this Mac's keychain.
+IDENTITY="Example Identity"
+release() {
+  PATH="$TMP/bin:$PATH" ASTAR_SIGN_IDENTITY="$IDENTITY" TOOLS_LOG="$TMP/tools.log" \
+    ASTAR_RELEASE_ROOT="$REPO" "$RELEASE_SH" "$@"
+}
 
 # ---------------------------------------------------------------------------
 # The fixture: a miniature astar, at $OLD.
 # ---------------------------------------------------------------------------
 
-mkdir -p "$REPO/crates/astar-x" "$REPO/apps/macos"
+mkdir -p "$REPO/crates/astar-x" "$REPO/apps/macos/Tools/dmg" "$TMP/bin"
+
+# The real signing rule, over a keychain with no identities, and a stand-in for
+# the installer window's tool check, which could otherwise reach the network.
+cp "$HERE/../apps/macos/Tools/sign-identity.sh" "$REPO/apps/macos/Tools/"
+printf '#!/bin/sh\nexit 0\n' >"$TMP/bin/security"
+cat >"$REPO/apps/macos/Tools/dmg/package.sh" <<'EOF'
+#!/bin/sh
+echo "$*" >>"$TOOLS_LOG"
+exit "${TOOLS_STATUS:-0}"
+EOF
+chmod +x "$TMP/bin/security" "$REPO/apps/macos/Tools/dmg/package.sh"
 
 cat >"$REPO/Cargo.toml" <<EOF
 [workspace]
@@ -178,6 +194,30 @@ set -e
 check "refuses a dirty tree" "1" "$rc"
 contains "says the tree is dirty" "tree is dirty" "$out"
 rm "$REPO/dirty.txt"
+
+# A signed image needs the installer window's tools. Not a dry run: the stop has
+# to come before the version files are edited. (Were it missing, the run would
+# go on to the edits and fail at `cargo update` or `just`, both stand-ins here.)
+for tool in cargo just; do
+  printf '#!/bin/sh\nexit 1\n' >"$TMP/bin/$tool"
+  chmod +x "$TMP/bin/$tool"
+done
+set +e
+out="$(TOOLS_STATUS=1 release "$NEW" 2>&1)"
+rc=$?
+set -e
+check "a signed release stops without the installer window's tools" "1" "$rc"
+contains "says nothing was changed" "Nothing was changed" "$out"
+check "and nothing was" "" "$(git -C "$REPO" status --porcelain)"
+check "it asked for the tool check" "--check-tools" "$(tail -1 "$TMP/tools.log")"
+
+rm "$TMP/tools.log"
+set +e
+out="$(IDENTITY="" TOOLS_STATUS=1 release "$NEW" --dry-run 2>&1)"
+rc=$?
+set -e
+check "an ad-hoc release goes on without them" "0" "$rc"
+check "and never asks" "no" "$([ -e "$TMP/tools.log" ] && echo yes || echo no)"
 
 # ---------------------------------------------------------------------------
 # 3. The dry run reports the right files and touches nothing.

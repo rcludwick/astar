@@ -38,6 +38,16 @@ public enum PlatformCapabilities {
         #endif
     }()
 
+    /// The Update button beside the version, and Settings → Updates. On a
+    /// phone the App Store handles updates.
+    public static let updateNotice: Bool = {
+        #if os(macOS)
+            return true
+        #else
+            return false
+        #endif
+    }()
+
     /// Whether a session may offer picture sending at all: the engine build
     /// carries the sender (`Station.pictureSendingCompiled`, true in every
     /// xcframework slice) AND this platform has a control that reaches it.

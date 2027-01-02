@@ -123,7 +123,7 @@ Changing the microphone starts the graph afresh, and so does leaving the page.
 
 ## Settings that change the graph
 
-Four settings in Settings (⌘,) → **Spectrum** apply here as well as to the call
+Five settings in Settings (⌘,) → **Spectrum** apply here as well as to the call
 spectrum:
 
 * **Decay** is [how fast peaks fall](spectrum.md#changing-how-fast-peaks-fall).
@@ -135,6 +135,9 @@ spectrum:
 * **3D colors** is [Green / red or Rainbow](spectrum.md#choosing-the-3d-colors). There
   is only one signal here, so Green / red draws it in the greens of received sound,
   with no TX and RX labels. Rainbow has its strip from quiet to loud.
+* **3D style** is [Outlines, Solid, Tinted or Dark lines](spectrum.md#choosing-the-3d-style).
+  A steady tone's lines stand very close together here, so with Dark lines it looks
+  mostly dark.
 
 VoiceOver reads the switch as "Spectrum view", with the current choice, and reads
 the threshold from its slider. It skips the drawing itself. When the 3D graph is turned,

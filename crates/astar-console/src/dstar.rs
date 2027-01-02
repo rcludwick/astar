@@ -96,7 +96,8 @@
 //! are dropped while keyed and stream tracking is reset at key-down, a remote
 //! transmission that was already in progress when the operator keyed cannot
 //! be rejoined after unkey — its voice frames hit the orphan guard in
-//! [`handle_dsvt`] until that talker stops and a fresh `Header` arrives. On a
+//! [`handle_dsvt`] until that talker stops and a fresh `Header` arrives (a
+//! stream remembered from before the key-down is forgotten too). On a
 //! busy reflector a short over from the local operator therefore blanks the
 //! remainder of whatever was already in progress. This is the deliberate
 //! (and, for a half-duplex protocol on one physical dongle, unavoidable)
@@ -107,12 +108,24 @@
 //! Every [`DsvtPacket::Header`] starts a fresh tracked stream (`stream_id`)
 //! and resets both the current talker (`RfHeader::my_callsign`) and the
 //! [`SlowDataRx`] reassembler. A [`DsvtPacket::Voice`] frame is decoded and
-//! forwarded ONLY when its `stream_id` matches the currently tracked one —
-//! an orphan voice frame (no header ever seen, or a stray frame from an
-//! abandoned/unrelated stream) is dropped rather than guessed at, mirroring
+//! forwarded ONLY when its `stream_id` matches the currently tracked one (or
+//! picks an abandoned one up again, below) —
+//! an orphan voice frame (no header ever seen, or a stray frame from a
+//! finished/unrelated stream) is dropped rather than guessed at, mirroring
 //! `astar_dstar::reflector`'s own parrot-capture policy. The talker
 //! deliberately PERSISTS past a stream's `EOT` (last-heard semantics, like a
 //! real D-Star radio's display) — only a fresh `Header` ever replaces it.
+//!
+//! * **Receive: an over is picked up again after a gap.** A stream with no
+//!   voice frame for [`STREAM_IDLE_TIMEOUT`] is abandoned: flushed, its
+//!   recording closed, and no longer current. Its stream number and talker are
+//!   remembered for [`STREAM_RESUME_WINDOW`] from its last voice frame. A
+//!   voice frame with that number starts the over again (same talker, a new
+//!   recording, a fresh priming window and slow-data reassembler) and is
+//!   played. Any `Header`, our own key-down and a lost link forget it, so
+//!   someone else who has started talking keeps the channel. A returning
+//!   `end` frame on its own starts nothing, and a stream that ended with its
+//!   `end` frame is never remembered.
 //!
 //! # Pipelined AMBE decode (iax-b3e7 M0)
 //!
@@ -321,6 +334,13 @@ const BACKLOG_POLL_TIMEOUT: Duration = Duration::from_millis(2);
 /// PREVIOUS talker's audio. 400 ms is 20 missed 20 ms frames — far past any
 /// plausible jitter, well inside human perception of a transmission ending.
 const STREAM_IDLE_TIMEOUT: Duration = Duration::from_millis(400);
+
+/// How long after its last voice frame an abandoned stream (see
+/// [`STREAM_IDLE_TIMEOUT`]) is still remembered, so that the rest of the over
+/// is heard if its frames come back. A gap in the network is over well within
+/// this. The limit is there because stream numbers are reused: an old number
+/// must not credit a stranger's audio to the last talker.
+const STREAM_RESUME_WINDOW: Duration = Duration::from_secs(10);
 
 /// Operator-supplied configuration for a [`DstarSession`].
 pub struct DstarConfig {
@@ -775,6 +795,7 @@ impl DstarSession {
         let handle = std::thread::Builder::new()
             .name("iax-dstar".to_string())
             .spawn(move || {
+                astar_record::priority::raise_to_audio_priority();
                 run_loop(RunLoopParams {
                     socket,
                     fsm,
@@ -1311,6 +1332,17 @@ struct StreamTracker {
     /// When the most recent voice frame for `current_stream` arrived — the
     /// abandoned-stream guard, see [`STREAM_IDLE_TIMEOUT`].
     last_voice: Option<Instant>,
+    /// The stream last given up as abandoned, while it may still be picked up
+    /// again. `None` whenever `current_stream` is `Some`.
+    abandoned: Option<AbandonedStream>,
+}
+
+/// What is remembered of an abandoned stream.
+struct AbandonedStream {
+    stream_id: u16,
+    talker: String,
+    /// When its last voice frame arrived, or its `Header` if none did.
+    last_voice: Instant,
 }
 
 impl StreamTracker {
@@ -1319,15 +1351,46 @@ impl StreamTracker {
             current_stream: None,
             primed_frames: 0,
             last_voice: None,
+            abandoned: None,
         }
     }
 
-    /// A fresh `Header` starts a new transmission: track its `stream_id` and
-    /// reset the priming counter for it.
+    /// Track `stream_id` from here: a fresh `Header`, or an abandoned stream
+    /// picked up again. Resets the priming counter and forgets any abandoned
+    /// stream.
     fn start(&mut self, stream_id: u16, now: Instant) {
         self.current_stream = Some(stream_id);
         self.primed_frames = 0;
         self.last_voice = Some(now);
+        self.abandoned = None;
+    }
+
+    /// [`Self::end`] for a stream that went quiet with no `end` frame: stop
+    /// tracking it, but remember it and its `talker`.
+    fn abandon(&mut self, talker: Option<String>) {
+        self.abandoned = self.current_stream.zip(self.last_voice).zip(talker).map(
+            |((stream_id, last_voice), talker)| AbandonedStream {
+                stream_id,
+                talker,
+                last_voice,
+            },
+        );
+        self.end();
+    }
+
+    /// The talker of the abandoned stream `stream_id`, if it is the one
+    /// remembered and [`STREAM_RESUME_WINDOW`] has not passed. Either way a
+    /// matching stream is no longer remembered.
+    fn take_abandoned(&mut self, stream_id: u16, now: Instant) -> Option<String> {
+        self.abandoned
+            .take_if(|a| a.stream_id == stream_id)
+            .filter(|a| now.duration_since(a.last_voice) <= STREAM_RESUME_WINDOW)
+            .map(|a| a.talker)
+    }
+
+    /// Forget any abandoned stream.
+    fn forget_abandoned(&mut self) {
+        self.abandoned = None;
     }
 
     /// `true` once [`AMBE_STREAM_PRIME_FRAMES`] frames have been accepted by
@@ -1483,6 +1546,46 @@ fn end_rx_stream(rx: &mut RxState<'_>) {
         rx.shared.rec_end(Dir::Rx);
     }
     rx.tracker.end();
+}
+
+/// [`end_rx_stream`] for a stream that went quiet with no `end` frame: its
+/// recording is closed the same way, but the stream is remembered, so that
+/// [`pick_up_abandoned`] can resume it. The caller has already flushed the
+/// pipeline.
+fn abandon_rx_stream(rx: &mut RxState<'_>) {
+    rx.shared.rec_end(Dir::Rx);
+    let talker = rx.shared.talker.lock().expect("talker mutex").clone();
+    rx.tracker.abandon(talker);
+}
+
+/// Called for a voice frame that is not the current stream's: starts the
+/// abandoned over it belongs to again, and returns whether it did, in which
+/// case the frame is to be played.
+fn pick_up_abandoned(stream_id: u16, end: bool, rx: &mut RxState<'_>) -> bool {
+    if rx.tracker.current_stream.is_some() {
+        return false;
+    }
+    let now = Instant::now();
+    let Some(call) = rx.tracker.take_abandoned(stream_id, now) else {
+        return false;
+    };
+    if end {
+        // One frame is not worth a new recording. It was the over's last, so
+        // the stream stays forgotten.
+        return false;
+    }
+    // Discard, as a `Header` does, whatever the abandonment flush gave up on:
+    // coming out now it would be taken for the new recording's audio. The
+    // frame that brought us here is not queued yet, so it is not discarded.
+    flush_pipeline(rx, false);
+    rx.tracker.start(stream_id, now);
+    // Half a text message from before the gap must not join onto a half from
+    // after it.
+    *rx.slow_rx = SlowDataRx::new();
+    rx.shared.heard.note("dstar", &call);
+    rx.shared.rec_start(Dir::Rx, || call.clone());
+    *rx.shared.talker.lock().expect("talker mutex") = Some(call);
+    true
 }
 
 /// Convert one TX frame (`StreamConfig::default()` guarantees 160 `i16`
@@ -1875,6 +1978,8 @@ fn apply_pending_ptt_edge(
         };
         flush_pipeline(&mut rx, true);
         end_rx_stream(&mut rx);
+        // Nor is an over abandoned before we keyed picked up after it.
+        rx.tracker.forget_abandoned();
     }
     keyed
 }
@@ -2205,17 +2310,26 @@ fn run_rx_poll_step(
         shared,
         shutdown,
     };
+    // A link that is down is a disconnect: nothing remembered from before it
+    // is picked up. BEFORE the read, so that it covers a stream abandoned at
+    // the bottom of the last pass, after the link had already gone (a
+    // `DISCONNECTED` read earlier, or the keepalive timeout the run loop
+    // ticks between passes).
+    if fsm.state() != LinkState::Linked {
+        rx.tracker.forget_abandoned();
+    }
     poll_socket(socket, buf, fsm, &mut rx, keyed, packet_tap);
     if !keyed {
         // Keep the pipeline moving even when nothing arrived this pass.
         pump(&mut rx);
         // Abandoned stream (its `end` frame was lost, or the talker's link
         // dropped): flush its tail out and reset tracking so the next
-        // `Header` starts clean rather than inheriting frames.
+        // `Header` starts clean rather than inheriting frames. The stream is
+        // remembered in case it was only a gap.
         if rx.tracker.is_abandoned(Instant::now()) {
             tracing::debug!("dstar: stream went quiet, flushing and resetting tracking");
             flush_pipeline(&mut rx, true);
-            end_rx_stream(&mut rx);
+            abandon_rx_stream(&mut rx);
         }
     }
 }
@@ -2254,9 +2368,11 @@ fn handle_dsvt(pkt: DsvtPacket, rx: &mut RxState<'_>) {
             ambe: frame,
             slow_data,
         } => {
-            if rx.tracker.current_stream != Some(stream_id) {
+            if rx.tracker.current_stream != Some(stream_id)
+                && !pick_up_abandoned(stream_id, end, rx)
+            {
                 // Orphan voice frame: no header seen for this stream (or a
-                // stray frame from an abandoned/unrelated one) — drop
+                // stray frame from a finished/unrelated one) — drop
                 // rather than guess at a talker. Not submitted to the
                 // pipeline either, exactly as it was never decoded before.
                 return;
@@ -3226,5 +3342,50 @@ mod tx_tests {
             recv_sock.recv_from(&mut buf).is_err(),
             "nothing but the unlink may be sent when not keyed"
         );
+    }
+}
+
+/// The memory of an abandoned over, driven with explicit times so that no test
+/// waits out [`STREAM_RESUME_WINDOW`].
+#[cfg(test)]
+mod abandoned_over_tests {
+    use super::*;
+
+    /// A tracker that was given up on a stream whose last voice frame arrived
+    /// at the returned time.
+    fn abandoned(stream_id: u16) -> (StreamTracker, Instant) {
+        let start = Instant::now();
+        let last_voice = start + Duration::from_secs(1);
+        let mut tracker = StreamTracker::new();
+        tracker.start(stream_id, start);
+        tracker.note_voice_arrival(last_voice);
+        tracker.abandon(Some("W1ABC".to_string()));
+        (tracker, last_voice)
+    }
+
+    #[test]
+    fn it_is_remembered_up_to_the_limit_from_the_last_voice_frame() {
+        let (mut tracker, last_voice) = abandoned(7);
+        assert_eq!(tracker.current_stream, None);
+        assert_eq!(
+            tracker.take_abandoned(7, last_voice + STREAM_RESUME_WINDOW),
+            Some("W1ABC".to_string())
+        );
+    }
+
+    #[test]
+    fn past_the_limit_it_is_forgotten() {
+        let (mut tracker, last_voice) = abandoned(7);
+        let late = last_voice + STREAM_RESUME_WINDOW + Duration::from_millis(1);
+        assert_eq!(tracker.take_abandoned(7, late), None);
+        // Gone, not merely refused this once.
+        assert_eq!(tracker.take_abandoned(7, last_voice), None);
+    }
+
+    #[test]
+    fn another_stream_number_leaves_it_remembered() {
+        let (mut tracker, last_voice) = abandoned(7);
+        assert_eq!(tracker.take_abandoned(8, last_voice), None);
+        assert!(tracker.take_abandoned(7, last_voice).is_some());
     }
 }

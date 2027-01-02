@@ -13,6 +13,9 @@ pub enum PttError {
     Io(std::io::Error),
     /// The backend is a stub / unsupported on this platform.
     Unsupported(&'static str),
+    /// No USB device was chosen, so none was opened.
+    #[cfg(feature = "serial-usb")]
+    Pick(crate::PickError),
 }
 
 impl fmt::Display for PttError {
@@ -20,6 +23,8 @@ impl fmt::Display for PttError {
         match self {
             Self::Io(e) => write!(f, "ptt backend I/O: {e}"),
             Self::Unsupported(what) => write!(f, "ptt backend unsupported: {what}"),
+            #[cfg(feature = "serial-usb")]
+            Self::Pick(why) => write!(f, "ptt backend: {why}"),
         }
     }
 }

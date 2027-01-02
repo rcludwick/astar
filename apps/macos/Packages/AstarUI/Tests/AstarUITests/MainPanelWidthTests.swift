@@ -168,7 +168,7 @@
                 for textSize in DynamicTypeSize.allCases {
                     let host = UIHostingController(
                         rootView: PanelPart {
-                            $0.footer(version: "0.1.30-beta · dev 2026-11-01 19:30")
+                            $0.footer(version: "0.1.30-beta · dev 2026-11-01 19:30", update: nil)
                         }
                         .appObjects(env.objects)
                         .environment(\.dynamicTypeSize, textSize))

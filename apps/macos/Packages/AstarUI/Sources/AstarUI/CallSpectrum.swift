@@ -96,6 +96,47 @@ enum RidgeColors: String, CaseIterable {
     }
 }
 
+/// The app-global "3D style" preference: how the ridges of the 3D spectrum
+/// are drawn, in a call and in the mic analyzer. Stored by name, like
+/// `RidgeColors`; a name astar doesn't know reads as `outlines`, the default.
+///
+/// From straight above the graph is a colored map, and all of them look the
+/// same.
+enum RidgeLook: String, CaseIterable {
+    /// Colored lines over the floor's dark color.
+    case outlines
+    /// Filled with the sound's own color.
+    case solid
+    /// Filled with less of it, so that the lines stand out.
+    case tinted
+    /// Filled with the sound's own color, under lines much darker than it.
+    case darkLines
+
+    static let key = "ui.spectrum3DStyle"
+
+    var title: String {
+        switch self {
+        case .outlines: return "Outlines"
+        case .solid: return "Solid"
+        case .tinted: return "Tinted"
+        case .darkLines: return "Dark lines"
+        }
+    }
+
+    /// How much of the sound's own color is inside a ridge, 0 to 1. The rest
+    /// is the floor's.
+    var fill: Float {
+        switch self {
+        case .outlines: return 0
+        case .solid, .darkLines: return 1
+        case .tinted: return 0.45
+        }
+    }
+
+    /// What a line's red, green and blue are multiplied by.
+    var lineBrightness: Float { self == .darkLines ? 0.25 : 1 }
+}
+
 /// The app-global "Updates" and "3D history" preferences: how often the
 /// graph is redrawn, and how much of the past the 3D view shows. Stored like
 /// `SpectrumDecayPref`. `SpectrumPace` turns the two into a pace, and reads a

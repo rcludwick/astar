@@ -29,7 +29,7 @@ private always"). Public `main` is one squashed commit per release, carrying
 the release tag's files and dated at a random evening time (18:00–22:59 MST)
 on the tag's day; `just publish` builds and pushes it. It refuses to push Monday–Friday,
 7 AM–5 PM MST, except inside the dated waiver in `ci/publish.sh`
-(Rob, 2026-11-30: waived until 2027-01-01). Never push a private
+(Rob, 2026-12-31: waived until Monday 2027-01-04 at 8 AM MST). Never push a private
 commit, branch or tag to `public` by any other route, and never fetch
 public's tags into this clone: they name different commits from the private
 tags of the same names (`remote.public.tagOpt=--no-tags`).

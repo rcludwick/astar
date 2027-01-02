@@ -55,15 +55,18 @@ Settings (⌘,) configures accounts (AllStarLink, EchoLink), audio configs,
 microphone profiles and characterization, serial PTT, Bluetooth PTT, transmit
 timeout, SSTV, and audio devices.
 
-The running version is displayed in the popover footer.
+The running version is displayed in the popover footer. When a newer one has been
+published, an **Update** button appears beside it. See
+[New versions of astar](updates.md).
 
 ## Settings navigation
 
 Open Settings with the gear button at the top right of the window, the one at the
 bottom left, or ⌘,.
 Settings is a vertical list of collapsible sections: Audio configs, Mic
-Profiles, Transmit, Operator, AllStarLink, EchoLink, DMR, NXDN, Hardware,
-Vocoders, Favorites, Reflector directory, Spectrum, Recording, SSTV, and Backup.
+Profiles, Transmit, Operator, AllStarLink, EchoLink, DMR, NXDN, RadioID
+database, Hardware, Vocoders, Favorites, Reflector directory, Spectrum,
+Recording, SSTV, Updates, and Backup.
 
 Click any section header (triangle or title) to expand or collapse it.
 
@@ -125,6 +128,7 @@ a config uses either Bluetooth PTT or a USB radio interface. See
 * [Recording](recording.md) and [SSTV pictures](sstv.md) — call recording, and
   receiving and sending SSTV pictures.
 * [Packet log](packet-log.md) — capturing call packets for bug reports.
+* [New versions of astar](updates.md) — the Update button, and turning it off.
 
 A full day-to-day operating guide is not written yet; see
 [Using astar](usage.md).

@@ -25,6 +25,9 @@ public struct MainPanel: View {
 
     #if os(macOS)
         @Environment(SerialController.self) private var serial
+
+        /// What the footer's Update button is drawn from.
+        @Environment(UpdateChecker.self) var updates
     #endif
 
     /// The Bluetooth PTT button. Read here for the poll exemption; the PTT
@@ -205,9 +208,10 @@ public struct MainPanel: View {
     /// rather than as the 2D graph of the sound right now.
     @AppStorage("ui.spectrum3D") var spectrum3D = false
 
-    /// The 3D view's noise floor and colours, from Settings → Spectrum.
+    /// The 3D view's noise floor, colours and look, from Settings → Spectrum.
     @AppStorage(Spectrum3DFloorPref.key) var spectrum3DFloor = Spectrum3DFloorPref.defaultValue
     @AppStorage(RidgeColors.key) var spectrum3DColors = RidgeColors.signal
+    @AppStorage(RidgeLook.key) var spectrum3DLook = RidgeLook.outlines
 
     /// How often the call spectrum is read and how much of it 3D keeps, from
     /// the same place. Read them through `spectrumPace`.

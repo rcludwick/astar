@@ -61,6 +61,10 @@ extension MainPanel {
                     SpectrumSettingsView()
                     RecordingSettingsView()
                     SstvSettingsView()
+                    // On a phone the App Store handles updates.
+                    #if os(macOS)
+                        UpdatesSettingsView()
+                    #endif
                     ConfigTransferView(directoryRevision: $directoryRevision)
                 }
                 .listStyle(.inset)

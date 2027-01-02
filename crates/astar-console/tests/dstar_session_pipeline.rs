@@ -59,6 +59,9 @@ struct VocoderStats {
     /// Every PCM frame the encoder accepted, in order — what a recording's
     /// `Pcm{Tx}` events must reproduce.
     encode_inputs: Vec<[i16; 160]>,
+    /// Whether the thread that last polled for decoded audio (the session's
+    /// run-loop) had audio priority.
+    audio_priority: Option<bool>,
 }
 
 /// An in-process stand-in for the pipelined `ThumbDV` worker: same bounded
@@ -87,6 +90,10 @@ struct FakeVocoder {
     /// owed. Clearing it releases them, which is how a test recreates "the
     /// previous over's encoded audio arrives after its flush gave up".
     stall_encode: Arc<AtomicBool>,
+    /// Test-controlled decode STALL: while set, `submit_decode` keeps
+    /// accepting frames but `poll_decoded` returns nothing, so a flush hits
+    /// `FLUSH_DEADLINE` with frames still owed. Clearing it releases them.
+    stall_decode: Arc<AtomicBool>,
     queue: VecDeque<(Instant, [i16; 160])>,
     stats: Arc<Mutex<VocoderStats>>,
     /// Encode-side stand-in (iax-2f6b `AmbeStream::submit_encode`/
@@ -106,6 +113,7 @@ impl FakeVocoder {
             never_answers_encode: false,
             encode_latency: Duration::ZERO,
             stall_encode: Arc::new(AtomicBool::new(false)),
+            stall_decode: Arc::new(AtomicBool::new(false)),
             queue: VecDeque::new(),
             stats: Arc::clone(stats),
             encode_queue: VecDeque::new(),
@@ -171,7 +179,9 @@ impl AmbeStream for FakeVocoder {
     }
 
     fn poll_decoded(&mut self) -> Option<[i16; 160]> {
-        if self.never_answers {
+        self.stats.lock().unwrap().audio_priority =
+            Some(astar_record::priority::runs_at_audio_priority());
+        if self.never_answers || self.stall_decode.load(Ordering::Relaxed) {
             return None;
         }
         if self
@@ -1832,6 +1842,24 @@ fn unkey_terminates_even_when_the_encoder_never_answers() {
     );
 }
 
+// ---- the run-loop thread's priority ----------------------------------------
+
+/// The session's run-loop carries live audio both ways, so it runs ahead of
+/// ordinary work. The vocoder is polled from that thread.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_session_thread_runs_at_audio_priority() {
+    let f = Fixture::start(|stats| FakeVocoder::new(Duration::ZERO, stats));
+    let talker = f.talker("W1ABC");
+    talker.header(1, "W1ABC");
+    talker.send(&voice_frame(1, 0, 1_000, false));
+    assert!(
+        wait_until(|| f.stats.lock().unwrap().audio_priority.is_some(), 30_000),
+        "the vocoder was never polled"
+    );
+    assert_eq!(f.stats.lock().unwrap().audio_priority, Some(true));
+}
+
 // ---- iax-dstaraudio: the listener-side preferences reach a D-Star session ---
 
 // ---- iax-4c8e: the ConsoleSession snapshot mirrors D-Star -------------------
@@ -2251,4 +2279,418 @@ fn keyed_transmit_emits_tx_frames_after_encode() {
             "event {i} out of Frame/Pcm order: {tx:?}"
         );
     }
+}
+
+// ---- picking an over up again after a gap ----------------------------------
+//
+// Each of these makes its gap by waiting for the recording's `End`, which is
+// the run loop saying it has given the stream up, rather than by sleeping.
+
+/// Sends voice frames `seqs` of `stream_id` at `level`, none of them `end`.
+fn send_voice(talker: &Talker, stream_id: u16, seqs: std::ops::Range<u8>, level: i16) {
+    for seq in seqs {
+        talker.send(&voice_frame(stream_id, seq, level, false));
+    }
+}
+
+/// One received recording, and everything its tap has delivered so far.
+struct Recording {
+    events: std::sync::mpsc::Receiver<FrameEvent>,
+    got: Vec<FrameEvent>,
+}
+
+impl Recording {
+    fn start(f: &Fixture) -> Recording {
+        let (tap, events) = tap_channel(FRAME_TAP_CAPACITY);
+        f.session().frame_tap().set(Some(tap));
+        Recording {
+            events,
+            got: Vec::new(),
+        }
+    }
+
+    /// Blocks until `n` received recordings have been closed.
+    fn wait_for_ends(&mut self, n: usize) {
+        let have = ends(&self.got, Dir::Rx);
+        let more = collect_events(&self.events, |e| have + ends(e, Dir::Rx) >= n, 3_000);
+        self.got.extend(more);
+        assert_eq!(ends(&self.got, Dir::Rx), n, "{:?}", self.edges());
+    }
+
+    /// `start <talker>` and `end`, for every received recording.
+    fn edges(&self) -> Vec<String> {
+        self.got
+            .iter()
+            .filter_map(|e| match e {
+                FrameEvent::Start {
+                    dir: Dir::Rx,
+                    talker,
+                    ..
+                } => Some(format!("start {}", talker.as_deref().unwrap_or("?"))),
+                FrameEvent::End { dir: Dir::Rx } => Some("end".to_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The level of every received frame that was recorded, in order.
+    fn levels(&self) -> Vec<i16> {
+        self.got
+            .iter()
+            .filter_map(|e| match e {
+                FrameEvent::Frame {
+                    dir: Dir::Rx,
+                    bytes,
+                    ..
+                } => Some(i16::from_be_bytes([bytes[0], bytes[1]])),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// A last over from a second station, ended cleanly. Waiting for it proves the
+/// session has handled everything sent before it.
+fn barrier_over(talker: &Talker, rec: &mut Recording, ends_after: usize) {
+    talker.header(0x7E7E, "K2DEF");
+    talker.send(&voice_frame(0x7E7E, 0, 1_000, true));
+    rec.wait_for_ends(ends_after);
+}
+
+const TWO_OVERS: [&str; 4] = ["start W1ABC", "end", "start K2DEF", "end"];
+
+#[test]
+fn an_over_is_picked_up_again_after_a_gap() {
+    const BEFORE: i16 = 2_000;
+    const FIRST_BACK: i16 = 3_000;
+    const AFTER: i16 = 4_000;
+
+    let f = Fixture::start(|s| FakeVocoder::new(Duration::from_millis(2), s));
+    let mut audio = Recorder::new(&f.output_tap);
+    let mut rec = Recording::start(&f);
+    let talker = f.talker("W1ABC");
+
+    talker.header(0x4444, "W1ABC");
+    send_voice(&talker, 0x4444, 1..6, BEFORE);
+    rec.wait_for_ends(1);
+
+    send_voice(&talker, 0x4444, 6..7, FIRST_BACK);
+    send_voice(&talker, 0x4444, 7..11, AFTER);
+    talker.send(&voice_frame(0x4444, 11, AFTER, true));
+    rec.wait_for_ends(2);
+
+    for level in [BEFORE, FIRST_BACK, AFTER] {
+        assert!(audio.wait_for_level(level, 2_000), "level {level} unheard");
+    }
+    assert_eq!(f.session().state().talker.as_deref(), Some("W1ABC"));
+    assert_eq!(rec.edges(), ["start W1ABC", "end", "start W1ABC", "end"]);
+    let mut want = vec![BEFORE; 5];
+    want.push(FIRST_BACK);
+    want.extend([AFTER; 5]);
+    assert_eq!(rec.levels(), want, "both parts, with no frame missing");
+    let heard: Vec<_> = f
+        .session()
+        .heard()
+        .into_iter()
+        .map(|e| e.callsign)
+        .collect();
+    assert_eq!(heard, ["W1ABC"]);
+}
+
+#[test]
+fn an_over_is_picked_up_more_than_once() {
+    let f = Fixture::start(|s| FakeVocoder::new(Duration::from_millis(2), s));
+    let mut audio = Recorder::new(&f.output_tap);
+    let mut rec = Recording::start(&f);
+    let talker = f.talker("W1ABC");
+
+    talker.header(0x4545, "W1ABC");
+    send_voice(&talker, 0x4545, 1..6, 2_000);
+    rec.wait_for_ends(1);
+    send_voice(&talker, 0x4545, 6..11, 3_000);
+    rec.wait_for_ends(2);
+    send_voice(&talker, 0x4545, 11..16, 4_000);
+    rec.wait_for_ends(3);
+
+    for level in [2_000, 3_000, 4_000] {
+        assert!(audio.wait_for_level(level, 2_000), "level {level} unheard");
+    }
+    assert_eq!(
+        rec.edges(),
+        [
+            "start W1ABC",
+            "end",
+            "start W1ABC",
+            "end",
+            "start W1ABC",
+            "end"
+        ]
+    );
+    assert_eq!(rec.levels().len(), 15);
+}
+
+#[test]
+fn another_talkers_header_forgets_the_abandoned_over() {
+    let f = Fixture::start(|s| FakeVocoder::new(Duration::from_millis(2), s));
+    let mut rec = Recording::start(&f);
+    let talker = f.talker("W1ABC");
+
+    talker.header(0x4646, "W1ABC");
+    send_voice(&talker, 0x4646, 1..6, 2_000);
+    rec.wait_for_ends(1);
+
+    // The second station's whole over, so that no stream is current when the
+    // first one's late frames arrive.
+    talker.header(0x4747, "N0FAR");
+    talker.send(&voice_frame(0x4747, 0, 3_000, true));
+    rec.wait_for_ends(2);
+    send_voice(&talker, 0x4646, 6..11, 4_000);
+    barrier_over(&talker, &mut rec, 3);
+
+    assert_eq!(
+        rec.edges(),
+        [
+            "start W1ABC",
+            "end",
+            "start N0FAR",
+            "end",
+            "start K2DEF",
+            "end"
+        ]
+    );
+    assert!(!rec.levels().contains(&4_000), "{:?}", rec.levels());
+}
+
+#[test]
+fn a_cleanly_ended_over_is_not_picked_up() {
+    let f = Fixture::start(|s| FakeVocoder::new(Duration::from_millis(2), s));
+    let mut rec = Recording::start(&f);
+    let talker = f.talker("W1ABC");
+
+    talker.header(0x4848, "W1ABC");
+    send_voice(&talker, 0x4848, 1..6, 2_000);
+    talker.send(&voice_frame(0x4848, 6, 2_000, true));
+    rec.wait_for_ends(1);
+    send_voice(&talker, 0x4848, 7..12, 4_000);
+    barrier_over(&talker, &mut rec, 2);
+
+    assert_eq!(rec.edges(), TWO_OVERS);
+    assert!(!rec.levels().contains(&4_000), "{:?}", rec.levels());
+}
+
+#[test]
+fn a_lone_end_frame_after_the_gap_starts_nothing() {
+    let f = Fixture::start(|s| FakeVocoder::new(Duration::from_millis(2), s));
+    let mut rec = Recording::start(&f);
+    let talker = f.talker("W1ABC");
+
+    talker.header(0x4949, "W1ABC");
+    send_voice(&talker, 0x4949, 1..6, 2_000);
+    rec.wait_for_ends(1);
+    talker.send(&voice_frame(0x4949, 6, 3_000, true));
+    // The over is finished with: frames straggling in behind its `end` are
+    // dropped too.
+    send_voice(&talker, 0x4949, 7..12, 4_000);
+    barrier_over(&talker, &mut rec, 2);
+
+    assert_eq!(rec.edges(), TWO_OVERS);
+    assert!(!rec.levels().contains(&3_000), "{:?}", rec.levels());
+    assert!(!rec.levels().contains(&4_000), "{:?}", rec.levels());
+}
+
+/// Keying up while an over is remembered forgets it: what arrives after our
+/// own transmission is not joined to what came before it.
+#[test]
+fn keying_forgets_the_abandoned_over() {
+    // Not the parrot: it would echo our own header back, which forgets the
+    // over by itself.
+    let reflector = Reflector::bind("127.0.0.1:0".parse().unwrap()).expect("bind reflector");
+    let addr = reflector.local_addr();
+    let _handle = reflector.run();
+    let mut f = Fixture::start_against(addr, |s| FakeVocoder::new(Duration::from_millis(2), s));
+    let mut rec = Recording::start(&f);
+    let talker = f.talker("W1ABC");
+
+    talker.header(0x4A4A, "W1ABC");
+    send_voice(&talker, 0x4A4A, 1..6, 2_000);
+    rec.wait_for_ends(1);
+    f.key(true);
+    assert!(wait_until(|| f.session().state().ptt, 1_000), "keyed");
+    f.key(false);
+    assert!(wait_until(|| !f.session().state().ptt, 1_000), "unkeyed");
+    send_voice(&talker, 0x4A4A, 6..11, 4_000);
+    barrier_over(&talker, &mut rec, 2);
+
+    assert_eq!(rec.edges(), TWO_OVERS);
+    assert!(!rec.levels().contains(&4_000), "{:?}", rec.levels());
+}
+
+/// A session linked to a bare socket standing in for the reflector, so that a
+/// test decides exactly what the session is sent. Returns the fixture, the
+/// socket and the session's address.
+fn linked_to_a_bare_socket() -> (Fixture, UdpSocket, SocketAddr) {
+    let reflector = UdpSocket::bind("127.0.0.1:0").expect("bind hand-rolled reflector");
+    reflector
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .expect("set read timeout");
+    let addr = reflector.local_addr().expect("local addr");
+    let answer = thread::spawn(move || {
+        let mut buf = [0u8; 64];
+        let (n, peer) = reflector.recv_from(&mut buf).expect("the link request");
+        assert_eq!(n, 11);
+        let mut ack = [0u8; 14];
+        ack[..10].copy_from_slice(&buf[..10]);
+        ack[10..].copy_from_slice(b"ACK\0");
+        reflector.send_to(&ack, peer).expect("send ACK");
+        (reflector, peer)
+    });
+    let f = Fixture::start_against(addr, |s| FakeVocoder::new(Duration::from_millis(2), s));
+    let (reflector, session) = answer.join().expect("reflector thread");
+    (f, reflector, session)
+}
+
+/// A reflector that drops us has disconnected us: nothing from before that is
+/// picked up, whether the over had already been given up as abandoned when the
+/// link went or was still current.
+fn a_disconnect_stops_the_over_being_picked_up(after_abandonment: bool) {
+    let (f, reflector, session) = linked_to_a_bare_socket();
+    let send = |pkt: &DsvtPacket| {
+        reflector.send_to(&pkt.encode(), session).expect("send");
+    };
+    let header = |stream_id, callsign| DsvtPacket::Header {
+        stream_id,
+        header: talker_header(callsign),
+    };
+    let disconnect = || {
+        reflector
+            .send_to(b"DISCONNECTED", session)
+            .expect("send DISCONNECTED");
+        assert!(wait_until(
+            || f.session().state().link == LinkState::Failed,
+            1_000
+        ));
+    };
+    let mut rec = Recording::start(&f);
+
+    send(&header(0x4B4B, "W1ABC"));
+    for seq in 1..6 {
+        send(&voice_frame(0x4B4B, seq, 2_000, false));
+    }
+    if after_abandonment {
+        rec.wait_for_ends(1);
+        disconnect();
+    } else {
+        disconnect();
+        rec.wait_for_ends(1);
+    }
+    for seq in 6..11 {
+        send(&voice_frame(0x4B4B, seq, 4_000, false));
+    }
+    send(&header(0x7E7E, "K2DEF"));
+    send(&voice_frame(0x7E7E, 0, 1_000, true));
+    rec.wait_for_ends(2);
+
+    assert_eq!(rec.edges(), TWO_OVERS);
+    assert!(!rec.levels().contains(&4_000), "{:?}", rec.levels());
+}
+
+#[test]
+fn a_reflector_disconnect_forgets_the_abandoned_over() {
+    a_disconnect_stops_the_over_being_picked_up(true);
+}
+
+#[test]
+fn a_reflector_disconnect_keeps_a_current_over_from_being_picked_up() {
+    a_disconnect_stops_the_over_being_picked_up(false);
+}
+
+/// A vocoder that stalls past the abandonment flush's deadline still holds
+/// audio from before the gap when the over is picked up. It is thrown away,
+/// not played or recorded as part of what came after.
+#[test]
+fn a_pick_up_discards_what_the_abandonment_flush_left_behind() {
+    const BEFORE: i16 = 2_000;
+    const AFTER: i16 = 4_000;
+
+    let held = Arc::new(AtomicBool::new(true));
+    let f = Fixture::start(|s| FakeVocoder {
+        stall_decode: Arc::clone(&held),
+        ..FakeVocoder::new(Duration::from_millis(2), s)
+    });
+    let mut audio = Recorder::new(&f.output_tap);
+    let mut rec = Recording::start(&f);
+    let talker = f.talker("W1ABC");
+
+    talker.header(0x4D4D, "W1ABC");
+    send_voice(&talker, 0x4D4D, 1..3, BEFORE);
+    rec.wait_for_ends(1);
+    // The recording closes only after the flush, so it has given up by now.
+    assert_eq!(f.stats().2, 0, "the first flush must have given up");
+    // The vocoder comes back, still holding both frames.
+    held.store(false, Ordering::Relaxed);
+
+    talker.send(&voice_frame(0x4D4D, 3, AFTER, false));
+    rec.wait_for_ends(2);
+    audio.drain();
+
+    let second = rec
+        .got
+        .iter()
+        .rposition(|e| matches!(e, FrameEvent::Start { .. }))
+        .expect("the second recording");
+    let stale = rec.got[second..]
+        .iter()
+        .filter(|e| matches!(e, FrameEvent::Pcm { pcm, .. } if pcm[0] == BEFORE))
+        .count();
+    assert_eq!(
+        stale, 0,
+        "audio from before the gap in the second recording"
+    );
+    assert!(!audio.has(BEFORE), "audio from before the gap was played");
+    assert_eq!(
+        rec.levels(),
+        [BEFORE, BEFORE, AFTER],
+        "the frame that picked the over up is not lost"
+    );
+}
+
+/// Half a text message from before the gap must not join onto a half from
+/// after it.
+#[test]
+fn a_text_message_is_not_joined_across_the_gap() {
+    /// Frame `seq` of `stream_id` carrying `plain` scrambled slow data.
+    fn text_frame(stream_id: u16, seq: u8, plain: [u8; 3], end: bool) -> DsvtPacket {
+        let mut pkt = voice_frame(stream_id, seq, 2_000, end);
+        if let DsvtPacket::Voice { slow_data, .. } = &mut pkt {
+            *slow_data = std::array::from_fn(|i| plain[i] ^ astar_dstar::SCRAMBLE[i]);
+        }
+        pkt
+    }
+
+    let f = Fixture::start(|s| FakeVocoder::new(Duration::from_millis(2), s));
+    let mut rec = Recording::start(&f);
+    let talker = f.talker("W1ABC");
+
+    // Three of the message's four chunks, and the first half of the fourth.
+    talker.header(0x4C4C, "W1ABC");
+    for chunk in 0..3u8 {
+        talker.send(&text_frame(
+            0x4C4C,
+            chunk * 2 + 1,
+            [0x40 + chunk, b'A', b'B'],
+            false,
+        ));
+        talker.send(&text_frame(0x4C4C, chunk * 2 + 2, *b"CDE", false));
+    }
+    talker.send(&text_frame(0x4C4C, 7, [0x43, b'A', b'B'], false));
+    rec.wait_for_ends(1);
+    talker.send(&text_frame(0x4C4C, 8, *b"CDE", false));
+    // The last chunk again, whole: the three from before the gap must not
+    // complete it either.
+    talker.send(&text_frame(0x4C4C, 9, [0x43, b'A', b'B'], false));
+    talker.send(&text_frame(0x4C4C, 10, *b"CDE", true));
+    rec.wait_for_ends(2);
+
+    assert_eq!(rec.edges(), ["start W1ABC", "end", "start W1ABC", "end"]);
+    assert_eq!(f.session().state().slow_text, None);
 }

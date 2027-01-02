@@ -12,6 +12,8 @@
 //!   - read a status line via the WCH vendor status register (req `0x95`),
 //!   - drive RTS/DTR via the CDC `SET_CONTROL_LINE_STATE` request (req `0x22`).
 //!
+//! `usb_pick` chooses the device; nothing is sent to any other.
+//!
 //! Control transfers ride the device's default control pipe and coexist with
 //! macOS's generic CDC-ACM driver; only the WCH *dext* must be absent.
 
@@ -22,17 +24,11 @@ use nusb::transfer::{ControlIn, ControlOut, ControlType, Recipient};
 use nusb::{Device, MaybeFuture};
 
 use crate::lines::{KeyLine, ModemPort, RadioLine};
-use crate::{PttBackend, PttError};
-
-/// WCH (Jiangsu Qinheng) USB vendor id — the CH343 in the UCI150.
-pub const WCH_VID: u16 = 0x1a86;
-
-/// USB base class 0x09 = hub. The UCI150 puts its CH343 behind a WCH hub; skip
-/// the hub when picking the serial device.
-const USB_CLASS_HUB: u8 = 0x09;
-/// USB base class 0x02 = CDC communication. `SET_CONTROL_LINE_STATE` is
-/// addressed to this interface.
-const USB_CLASS_CDC_COMM: u8 = 0x02;
+use crate::usb_id::UsbPlace;
+use crate::usb_pick::{UsbDevice, auto_pick};
+#[cfg(feature = "serial-tty")]
+use crate::usb_pick::{auto_port, pick_for_port};
+use crate::{PickError, PttBackend, PttError};
 
 /// WCH vendor request: read the modem-status register pair (0x06,0x07).
 const CH34X_REQ_READ_REG: u8 = 0x95;
@@ -149,33 +145,57 @@ pub struct Uci150Usb {
     radio: RadioLine,
 }
 
-/// Enumerate USB and open the UCI150's WCH CH343, returning the opened device
-/// and its CDC comm-interface number. Requires that no WCH *dext* holds the
-/// device (macOS's generic CDC-ACM driver is fine — it only claims iface #0).
-fn open_wch() -> Result<(Device, u8), PttError> {
-    let devices = nusb::list_devices()
+/// Every USB device, as the system lists them. Opens none of them.
+fn list_usb() -> Result<Vec<nusb::DeviceInfo>, PttError> {
+    Ok(nusb::list_devices()
         .wait()
-        .map_err(|e| PttError::Io(io_err(e)))?;
-    let info = devices
-        .filter(|d| d.vendor_id() == WCH_VID)
-        .find(|d| d.interfaces().all(|i| i.class() != USB_CLASS_HUB))
-        .ok_or(PttError::Unsupported(
-            "no raw-USB WCH serial device — is the UCI150 plugged in and the WCH dext removed?",
-        ))?;
-    let comm = info
-        .interfaces()
-        .find(|i| i.class() == USB_CLASS_CDC_COMM)
-        .map_or(0, nusb::InterfaceInfo::interface_number);
-    let device = info.open().wait().map_err(|e| PttError::Io(io_err(e)))?;
-    Ok((device, comm))
+        .map_err(|e| PttError::Io(io_err(e)))?
+        .collect())
+}
+
+/// What a device is chosen by.
+fn describe(info: &nusb::DeviceInfo) -> UsbDevice {
+    UsbDevice {
+        vid: info.vendor_id(),
+        pid: info.product_id(),
+        class: info.class(),
+        interfaces: info
+            .interfaces()
+            .map(|i| (i.interface_number(), i.class()))
+            .collect(),
+        serial: info.serial_number().map(str::to_string),
+        place: place(info),
+    }
+}
+
+/// nusb writes a Mac's bus number in hex and serialport in decimal, so this
+/// goes by the location ID they both read.
+#[cfg(target_os = "macos")]
+#[allow(clippy::unnecessary_wraps)]
+fn place(info: &nusb::DeviceInfo) -> Option<UsbPlace> {
+    Some(UsbPlace::of_location_id(info.location_id()))
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[allow(clippy::unnecessary_wraps)]
+fn place(info: &nusb::DeviceInfo) -> Option<UsbPlace> {
+    Some(UsbPlace {
+        bus: crate::usb_id::UsbBus::parse(info.bus_id()),
+        ports: info.port_chain().to_vec(),
+    })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+fn place(_info: &nusb::DeviceInfo) -> Option<UsbPlace> {
+    None
 }
 
 impl Uci150Usb {
     /// Open the UCI150 with the default line profile (CTS in, RTS out).
     ///
     /// # Errors
-    /// [`PttError::Unsupported`] if no raw-USB WCH device is present (e.g. the
-    /// dext still holds it); [`PttError::Io`] on a USB transport failure.
+    /// [`PttError::Pick`] if no device this backend can drive is plugged in;
+    /// [`PttError::Io`] on a USB transport failure.
     pub fn open() -> Result<Self, PttError> {
         Self::open_with(KeyLine::Cts, RadioLine::Rts)
     }
@@ -184,9 +204,52 @@ impl Uci150Usb {
     /// immediately so the radio cannot come up keyed.
     ///
     /// # Errors
-    /// [`PttError::Unsupported`] / [`PttError::Io`] as in [`Self::open`].
+    /// [`PttError::Pick`] / [`PttError::Io`] as in [`Self::open`].
     pub fn open_with(key: KeyLine, radio: RadioLine) -> Result<Self, PttError> {
-        let (device, comm) = open_wch()?;
+        let listed = list_usb()?;
+        let devices: Vec<_> = listed.iter().map(describe).collect();
+        let index = auto_pick(&devices).map_err(PttError::Pick)?;
+        Self::open_device(&listed[index], &devices[index], key, radio)
+    }
+
+    /// Open the device behind the serial port at `path`, and no other. The
+    /// port only says which device is meant: it is not opened, because that
+    /// asserts RTS, the radio's key line.
+    ///
+    /// # Errors
+    /// [`PttError::Pick`] if the port is not there or its device cannot be
+    /// driven over raw USB; [`PttError::Io`] on a USB transport failure.
+    #[cfg(feature = "serial-tty")]
+    pub fn open_port(path: &str, key: KeyLine, radio: RadioLine) -> Result<Self, PttError> {
+        let ports = serialport::available_ports().unwrap_or_default();
+        let listed = list_usb()?;
+        let devices: Vec<_> = listed.iter().map(describe).collect();
+        let index = pick_for_port(path, &ports, &devices).map_err(PttError::Pick)?;
+        Self::open_device(&listed[index], &devices[index], key, radio)
+    }
+
+    /// The serial port of the device [`Self::open`] would open, to show by
+    /// name. Lists only; opens nothing.
+    #[cfg(feature = "serial-tty")]
+    #[must_use]
+    pub fn autodetect() -> Option<String> {
+        let ports = serialport::available_ports().unwrap_or_default();
+        let devices: Vec<_> = list_usb().ok()?.iter().map(describe).collect();
+        auto_port(&ports, &devices)
+    }
+
+    /// Open `info`. macOS's generic CDC-ACM driver, which only claims the
+    /// communication interface, may keep the device.
+    fn open_device(
+        info: &nusb::DeviceInfo,
+        device: &UsbDevice,
+        key: KeyLine,
+        radio: RadioLine,
+    ) -> Result<Self, PttError> {
+        let comm = device
+            .key_interface()
+            .ok_or(PttError::Pick(PickError::NoDevice))?;
+        let device = info.open().wait().map_err(|e| PttError::Io(io_err(e)))?;
         let me = Self {
             port: Ch34xUsbPort {
                 device,

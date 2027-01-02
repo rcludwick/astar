@@ -31,6 +31,11 @@ Gregg Wonderly's vocals vocoder works in source builds made with `ASTAR_VOCALS=1
 
 A few astar-audio router timing tests fail now and then when `just ci` runs the whole workspace in parallel, and pass when run alone. Make them independent of wall-clock load (an injected clock or wider margins) so a green `just ci` stops needing a rerun.
 
+### astar-bluetooth-advanced-flake — `testABluetoothButtonsAdvancedOpens` fails now and then in a full `just app-test`
+*P3 low · bug · labels: macos, tests, flaky, cx:1*
+
+In `SettingsControlsTests.swift`, the test presses **Advanced** in a config's Bluetooth card and expects "expanded"; three full runs on 2026-12-30, on two branches that don't touch that control, found "collapsed" instead. It passed every time it was run again. The cause isn't proven. One guess to check first: a new config's card asks for the name field's focus through `DispatchQueue.main.async` in its `onAppear` (`SetupsView.swift`), and on a busy Mac that may land after `OffscreenHost.settle()` has stopped waiting, so the press is lost. Find out which, then wait for the thing itself rather than for a time.
+
 ### astar-b02hw — Rob's hardware checks for the B02PTT button, before the release that ships it
 *P1 high · task · labels: macos, ptt, bluetooth, hardware, test, cx:3*
 
@@ -1162,6 +1167,11 @@ the ridges, chosen by number (`RidgeGeometry.shapeStride`); all 188 or 375 need 
 GPU. Whether Android gets
 GPU drawing of its own is for the mobile work to decide, once its cost there has
 been measured.
+
+Android also owes the four looks of Settings → Spectrum → 3D style (`RidgeLook` in
+`CallSpectrum.swift`: Outlines, the default, Solid, Tinted and Dark lines) for both
+graphs, and the picker with a sample picture for each (`RidgeLookPicker.swift`).
+`RidgeShapes` already draws all four. Move `RidgeLook` with the rest.
 
 The mic analyzer has the same 3D view (`docs/site/macos/mic-analyzer.md`), so Android
 owes that one too. `MicSpectrumRidges` draws the call's ridges on a fixed scale of

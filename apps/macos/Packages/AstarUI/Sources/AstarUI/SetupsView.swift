@@ -415,6 +415,11 @@ struct ConfigCard: View {
                     // i.e. when this is the active config and its port is open.
                     if isActive && serial.isActive {
                         serialSelfTest
+                    } else if isActive, let problem = serial.problem {
+                        Label(problem, icon: .warningFill)
+                            .font(.astar(.caption))
+                            .foregroundStyle(AstarColor.warnText)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             #endif
@@ -865,34 +870,47 @@ struct ConfigCard: View {
         /// Asked for the port lists, so they come from wherever the controller
         /// was told to look.
         @Environment(SerialController.self) private var serial
+        /// What is plugged in, as last listed. Kept, because listing asks the
+        /// whole USB bus and a slider redraws this at each step of a drag.
+        @State private var ports: [String] = []
+        @State private var detected: String?
         private static let labelWidth: CGFloat = 80
 
         private static let keyLines = ["CTS", "DCD", "DSR", "RI"]
         private static let radioLines = ["RTS", "DTR"]
 
         var body: some View {
-            let ports = serial.usbSerialPorts()
-            let detected = serial.autodetectedPort()
-            return VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 6) {
                 row("Serial port") {
-                    Picker("", selection: autodetectBinding(ports: ports, detected: detected)) {
-                        Text("Auto-detect").tag(true)
-                        Text("Manual").tag(false)
-                    }.labelsHidden().fixedSize().pickerStyle(.segmented)
+                    // Not the stock segmented picker. On macOS 27 it sets an
+                    // accessibility attribute each time it updates, AppKit then
+                    // asks the list's row for its children, and that needs the
+                    // view graph being updated: the app looped for ever.
+                    AstarSegmented(
+                        "Serial port",
+                        selection: autodetectBinding,
+                        options: [
+                            AstarOption(value: true, title: "Auto-detect"),
+                            AstarOption(value: false, title: "Manual"),
+                        ], size: .small
+                    )
+                    .fixedSize()
+                }
+                row("Device") {
                     if spec.isAutodetect {
                         Text(detected.map { portName($0) } ?? "no device found")
                             .foregroundStyle(
                                 detected == nil ? AstarColor.badText : AstarColor.secondary)
                     } else {
-                        Picker("", selection: portBinding) {
+                        Picker("Device", selection: portBinding) {
+                            if spec.needsPort {
+                                Text(ports.isEmpty ? "no devices" : "Choose a device")
+                                    .tag(spec.portPath)
+                            }
                             ForEach(ports, id: \.self) { Text(portName($0)).tag(Optional($0)) }
-                            if ports.isEmpty || (spec.portPath.map { !ports.contains($0) } ?? false)
-                            {
-                                // Keep a stored-but-absent port selectable (USB unplugged).
-                                if let p = spec.portPath {
-                                    Text("\(portName(p)) (not connected)").tag(Optional(p))
-                                }
-                                if spec.portPath == nil { Text("no devices").tag(String?.none) }
+                            // Keep a stored-but-absent port selectable (USB unplugged).
+                            if !spec.needsPort, let p = spec.portPath, !ports.contains(p) {
+                                Text("\(portName(p)) (not connected)").tag(Optional(p))
                             }
                         }.labelsHidden().fixedSize()
                     }
@@ -921,7 +939,27 @@ struct ConfigCard: View {
             .padding(8)
             .background(
                 AstarColor.card,
-                in: RoundedRectangle(cornerRadius: AstarRadius.well, style: .continuous))
+                in: RoundedRectangle(cornerRadius: AstarRadius.well, style: .continuous)
+            )
+            .onAppear { listPorts() }
+            .onChange(of: spec.isAutodetect) { listPorts() }
+            .onChange(of: spec.transportRaw) { listPorts() }
+            .onChange(of: serial.isActive) { listPorts() }
+            .onChange(of: serial.problem) { listPorts() }
+            .task {
+                // None of those change when a device is plugged in beside a
+                // card that waits for one. Reading the names of the ports is
+                // cheap, and the USB bus is asked only when they differ.
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(2))
+                    if !Task.isCancelled, serial.usbSerialPorts() != ports { listPorts() }
+                }
+            }
+        }
+
+        private func listPorts() {
+            ports = serial.usbSerialPorts()
+            detected = serial.autodetectedPort(for: spec)
         }
 
         private func row<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
@@ -961,12 +999,20 @@ struct ConfigCard: View {
 
         /// Auto-detect ⇄ Manual. Flipping to Manual seeds `portPath` with the detected
         /// port (or the first available) so the picker isn't empty.
-        private func autodetectBinding(ports: [String], detected: String?) -> Binding<Bool> {
+        private var autodetectBinding: Binding<Bool> {
             Binding(
                 get: { spec.isAutodetect },
                 set: { auto in
-                    spec.autodetect = auto
-                    if !auto, spec.portPath == nil { spec.portPath = detected ?? ports.first }
+                    // Written once: each write saves the whole spec, and a
+                    // second would start from the one before the first.
+                    var changed = spec
+                    changed.autodetect = auto
+                    if !auto, changed.portPath == nil {
+                        // Listed afresh: what is shown may be a moment old.
+                        changed.portPath =
+                            serial.autodetectedPort(for: spec) ?? serial.usbSerialPorts().first
+                    }
+                    spec = changed
                 }
             )
         }

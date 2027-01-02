@@ -834,7 +834,8 @@ extension MainPanel {
         if spectrum3D {
             SpectrumRidges(
                 history: callSpectrum.history, topHz: callSpectrum.topHz,
-                scale: .forCall(floor: spectrum3DFloor), colors: spectrum3DColors)
+                scale: .forCall(floor: spectrum3DFloor), colors: spectrum3DColors,
+                look: spectrum3DLook)
         } else {
             OverlaidSpectrumCanvas(
                 tx: callSpectrum.tx, rx: callSpectrum.rx, topHz: callSpectrum.topHz

@@ -14,10 +14,23 @@
     struct SerialSettings {
         var enabled: Bool
         var config: SerialConfig
+        /// The person wants to choose the port and has not yet. `config` can't
+        /// say so: a config with no port means "find one". While this is set,
+        /// nothing may be opened.
+        var needsPort: Bool
 
-        init(enabled: Bool = false, config: SerialConfig = SerialConfig()) {
+        init(
+            enabled: Bool = false, config: SerialConfig = SerialConfig(), needsPort: Bool = false
+        ) {
             self.enabled = enabled
             self.config = config
+            self.needsPort = needsPort
+        }
+
+        /// Take the lines and the port choice from `spec`.
+        mutating func use(_ spec: SerialLineSpec) {
+            config = SerialConfig(spec: spec)
+            needsPort = spec.needsPort
         }
     }
 
@@ -33,6 +46,7 @@
         private enum Key {
             static let enabled = "serial.enabled"
             static let portPath = "serial.portPath"
+            static let needsPort = "serial.needsPort"
             static let keyLine = "serial.keyLine"
             static let keyActiveHigh = "serial.keyActiveHigh"
             static let radioLine = "serial.radioLine"
@@ -92,13 +106,18 @@
             {
                 c.transport = t
             }
-            return SerialSettings(enabled: defaults.bool(forKey: Key.enabled), config: c)
+            // Absent in older settings, where no port always meant autodetect.
+            // A port that is named wins, so one set from elsewhere is used.
+            let needsPort = c.portPath == nil && defaults.bool(forKey: Key.needsPort)
+            return SerialSettings(
+                enabled: defaults.bool(forKey: Key.enabled), config: c, needsPort: needsPort)
         }
 
         func save(_ settings: SerialSettings) {
             let c = settings.config
             defaults.set(settings.enabled, forKey: Key.enabled)
             defaults.set(c.portPath ?? "", forKey: Key.portPath)
+            defaults.set(settings.needsPort, forKey: Key.needsPort)
             defaults.set(Int(c.keyLine.rawValue), forKey: Key.keyLine)
             defaults.set(c.keyActiveHigh, forKey: Key.keyActiveHigh)
             defaults.set(Int(c.radioLine.rawValue), forKey: Key.radioLine)

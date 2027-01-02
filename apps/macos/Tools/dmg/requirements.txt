@@ -1,0 +1,5 @@
+# The tools that lay out the installer window, pinned so every release gets the
+# same one. package.sh fetches them through uvx; nothing is installed globally.
+dmgbuild==2.0.0
+ds-store==1.3.4
+mac-alias==2.2.4

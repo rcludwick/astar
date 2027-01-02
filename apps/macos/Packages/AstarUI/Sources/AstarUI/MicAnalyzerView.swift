@@ -24,10 +24,11 @@ struct MicAnalyzerView: View {
     /// (The earlier relative slider's key, `micAnalyzer.peakMarginDb`, is
     /// deliberately abandoned — not migrated, it meant a different thing.)
     @AppStorage("micAnalyzer.thresholdDbfs") private var storedThreshold: Double = -60
-    /// The graph's view is this pane's own; its pace and 3D colours are the
-    /// call spectrum's, from Settings → Spectrum.
+    /// The graph's view is this pane's own; its pace, 3D colours and 3D look
+    /// are the call spectrum's, from Settings → Spectrum.
     @AppStorage(MicSpectrum3DPref.key) private var is3D = false
     @AppStorage(RidgeColors.key) private var colors = RidgeColors.signal
+    @AppStorage(RidgeLook.key) private var look = RidgeLook.outlines
     @AppStorage(SpectrumPacePref.updatesKey)
     private var updates = SpectrumPace().updatesPerSecond
     @AppStorage(SpectrumPacePref.secondsKey) private var seconds = SpectrumPace().seconds
@@ -65,7 +66,7 @@ struct MicAnalyzerView: View {
 
             nameRow
 
-            MicAnalyzerGraph(vm: vm, is3D: is3D, colors: colors)
+            MicAnalyzerGraph(vm: vm, is3D: is3D, colors: colors, look: look)
                 .frame(minHeight: 220)
                 .overlay {
                     if vm.waitsForCall { callNotice }
@@ -360,11 +361,12 @@ private struct MicAnalyzerGraph: View {
     let vm: MicCharacterization
     let is3D: Bool
     let colors: RidgeColors
+    let look: RidgeLook
 
     var body: some View {
         if is3D {
             MicSpectrumRidges(
-                history: vm.history, topHz: vm.spectrumTopHz, colors: colors,
+                history: vm.history, topHz: vm.spectrumTopHz, colors: colors, look: look,
                 peaks: vm.detectedPeaks, thresholdDbfs: vm.thresholdDbfs,
                 backgroundDbfs: vm.floorMedianDb)
         } else {

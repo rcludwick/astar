@@ -52,7 +52,7 @@ extension MainPanel {
     /// in the footer can't drift from the build the user is actually on.
     /// Falls back to a visibly wrong marker rather than an empty gap if the
     /// key is ever missing.
-    static let appVersion: String =
+    public static let appVersion: String =
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         ?? "unknown"
 
@@ -80,10 +80,36 @@ extension MainPanel {
         return "\(appVersion) (\(stamp))"
     }()
 
-    var footer: some View { footer(version: Self.versionLabel) }
+    var footer: some View {
+        #if os(macOS)
+            footer(version: Self.versionLabel, update: updates.available)
+        #else
+            footer(version: Self.versionLabel, update: nil)
+        #endif
+    }
 
     /// `version` is passed in for a test, whose own bundle has none.
-    func footer(version: String) -> some View {
+    func footer(version: String, update: AvailableUpdate?) -> some View {
+        Group {
+            if let update {
+                // The button beside the version, or on a line of its own where
+                // the two do not fit: the version is never cut short.
+                ViewThatFits(in: .horizontal) {
+                    footerRow(version: version, update: update)
+                    VStack(alignment: .leading, spacing: AstarSpace.rowGap) {
+                        footerRow(version: version)
+                        UpdateButton(update: update)
+                    }
+                }
+            } else {
+                footerRow(version: version)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private func footerRow(version: String, update: AvailableUpdate? = nil) -> some View {
         HStack(spacing: 12) {
             settingsButton
             // The running build's version, so a user can say what they're on
@@ -104,6 +130,11 @@ extension MainPanel {
                 .textSelection(.enabled)
                 .help("astar version \(Self.versionFull)")
                 .accessibilityLabel("astar version \(Self.versionFull)")
+            if let update {
+                // Its face is 4 points taller than the row, and may reach into
+                // the space around it, so that the footer does not grow.
+                UpdateButton(update: update).padding(.vertical, -2)
+            }
             Spacer(minLength: 8)
             #if os(macOS)
                 Button {
@@ -115,8 +146,6 @@ extension MainPanel {
                 .keyboardShortcut("q")
             #endif
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
     }
 
     /// The P25 dial area's note: the "In testing" tag, then what to expect
@@ -141,5 +170,21 @@ extension MainPanel {
     private var inTestingDialCaption: String {
         "Receive only for now. No dongle needed — astar decodes "
             + "\(selectedNetwork.displayName) on this \(DeviceWords.device)."
+    }
+}
+
+/// Opens the newer version's page, where its download is. astar downloads
+/// and installs nothing itself.
+private struct UpdateButton: View {
+    let update: AvailableUpdate
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button("Update") { openURL(update.page) }
+            .astarButton(size: .small)
+            .help(update.notice)
+            .accessibilityLabel(update.notice)
+            // What Voice Control answers to: the word on the button too.
+            .accessibilityInputLabels(["Update", update.notice])
     }
 }

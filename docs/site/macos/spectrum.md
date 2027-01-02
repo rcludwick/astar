@@ -85,8 +85,8 @@ hill, and the gap between two words is a valley.
 The stage itself, the dark **floor**, stays still. A line shows only where there is
 sound to lift it off the floor, and it fades away where it comes back down.
 
-The front line is drawn thicker and brighter than the rest, so you can always find
-the sound of this moment. Each ridge behind it has exactly the shape the front line
+The front line is drawn thicker than the rest. In Outlines, the style astar starts
+with, it is brighter too, so you can always find the sound of this moment. Each ridge behind it has exactly the shape the front line
 had when that sound was heard, and keeps it all the way to the back. Nothing is
 skipped: even a click leaves a ridge. If the sound stops arriving altogether, the
 front line sinks to the floor and the ridges go on moving back. You can change [how
@@ -163,10 +163,12 @@ The graph stops at those limits, and moves again as soon as you drag the other w
 </figure>
 
 Up to 80 degrees the ridges stay as tall as at the usual angle, so a loud one still hides
-what is behind it. Only the lines have color: the surface between them is as dark as the
-floor. In the last 10 degrees that changes. The surface takes on the color of the sound,
-the lines at the back stop getting fainter, and the ridges flatten, until the graph is a
-flat, colored map with nothing hidden.
+what is behind it. How much color the surface between the lines has depends on the
+[3D style](#choosing-the-3d-style): with Outlines, the one astar starts with, only the
+lines have color, and the surface is as dark as the floor. In the last 10 degrees every
+style turns into the same picture. The surface takes on the full color of the sound, the
+lines at the back stop getting fainter, and the ridges flatten, until the graph is a flat,
+colored map with nothing hidden.
 
 From level with the floor the ridges stand right behind one another, and only what
 rises above the ones in front is visible.
@@ -310,8 +312,39 @@ With Rainbow on, the TX and RX labels in the corner of the 3D view would name
 colors that aren't there. A small strip from **quiet** to **loud** takes their
 place. The 2D view stays red and green.
 
-The [mic analyzer](mic-analyzer.md) has a 3D view as well. It follows these settings
-too, all but the noise floor.
+## Choosing the 3D style
+
+Each ridge is a shape: a line along the top, and an inside between that line and the
+floor. **3D style**, right under 3D colors, sets how the two are painted. There are
+four choices, and each has a small picture of the graph above its name, so you can see
+what you are picking. The pictures are drawn in whichever 3D colors you chose. Click
+one, and a ring around it shows that it is chosen.
+
+<figure markdown="span">
+  ![The 3D style setting: four small pictures of the 3D graph, named Outlines, Solid, Tinted and Dark lines. Outlines, the chosen one, has a blue ring. The same hills are drawn as colored lines, filled with color, filled more faintly, and filled with color under dark lines](../images/macos-spectrum-3d-styles.png){ width="312" }
+  <figcaption>The 3D style setting, with Green / red colors.</figcaption>
+</figure>
+
+In this table, the **sound's own color** means the color the front line has in
+Outlines at that loudness.
+
+| 3D style | What a ridge looks like | When it helps |
+|---|---|---|
+| **Outlines** (the default) | A colored line. The inside is as dark as the floor. | You want to follow each measurement by itself. |
+| **Solid** | The inside is filled with the sound's own color. The line is nearly the same color, so it barely stands out. | You care about the shape of the hills more than the single lines. |
+| **Tinted** | The inside has the same color at a lighter strength (45%) over the dark floor, and the line keeps its full color. | You want the hills to look solid and still pick out the lines. |
+| **Dark lines** | The inside is filled, and the line is drawn at a quarter of its brightness. | You want filled hills with dark stripes that show where one measurement ends and the next begins. |
+
+The color inside a ridge doesn't fade toward the back the way its line does. Close to
+the noise floor it fades into the dark floor, just as a line does.
+
+In the [mic analyzer](mic-analyzer.md) the lines of a steady tone stand very close
+together, so with **Dark lines** such a tone looks mostly dark.
+
+Seen from [straight above](#straight-above), all four are the same picture.
+
+The mic analyzer has a 3D view as well. It follows all the 3D settings above except the
+noise floor.
 
 All of these settings are remembered, and so is the angle you turned the 3D view to.
 They are part of **Window and panel state** when you

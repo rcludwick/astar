@@ -75,15 +75,9 @@ impl Talker {
             .expect("send");
     }
 
-    /// Send one over, paced to real time against the clock.
+    /// Send one over in real time.
     pub fn talk(&self, over: &Over) {
-        self.send(&over.header);
-        let began = Instant::now();
-        for (k, voice) in (1u32..).zip(&over.voice) {
-            self.send(voice);
-            let due = began + Duration::from_millis(20) * k;
-            thread::sleep(due.saturating_duration_since(Instant::now()));
-        }
+        over.play(|packet| self.send(packet));
     }
 }
 
@@ -91,6 +85,19 @@ impl Talker {
 pub struct Over {
     header: DsvtPacket,
     voice: Vec<DsvtPacket>,
+}
+
+impl Over {
+    /// Hand every packet to `send`, paced to real time against the clock.
+    pub fn play(&self, send: impl Fn(&DsvtPacket)) {
+        send(&self.header);
+        let began = Instant::now();
+        for (k, voice) in (1u32..).zip(&self.voice) {
+            send(voice);
+            let due = began + Duration::from_millis(20) * k;
+            thread::sleep(due.saturating_duration_since(Instant::now()));
+        }
+    }
 }
 
 /// `secs` seconds of a 1 kHz tone from `callsign`, encoded by the software

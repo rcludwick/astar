@@ -1547,8 +1547,14 @@ station read that packet just after the test had taken its count. The test now
 lets that packet land before it counts, and passes 200 runs in 200 under the
 same load.
 
-### astar-audio-tap-timing-flake — a router timing test failed once under full `just ci` load
+### astar-audio-tap-timing-flake — DONE 2026-12-31: a router timing test failed once under full `just ci` load
 *P4 lowest · bug · labels: ci, audio, test, flaky, cx:1*
+
+**Closed** on `work/router-tests`. The two tests now count reads and dropped
+chunks, and a new test holds a tap slot's lock while reads run. The one kind of
+timing check left compares median reads, with a 1 ms margin, for a full tap and
+for a busy slot. The three changed and new tests passed 100 runs in 100 on a
+busy Mac.
 
 `astar-audio`'s `router::tests::a_full_tap_never_delays_the_audio_thread`
 failed once on 2026-11-23, in a full `just ci` run on `work/sstv-send`: the
@@ -1557,6 +1563,22 @@ It passed three runs out of three on its own straight afterwards, and the next
 `just ci` was green. It measures wall-clock time, so a loaded machine can push
 it over. If it fails again, keep the output and decide whether the limit or the
 measurement should change.
+
+On 2026-12-30 it failed again in `just ci`, and so did its neighbour
+`a_full_sstv_tap_never_delays_or_starves_the_record_tap`. Run alone, each failed
+19 times in 100. Both judge the slowest of 1,000 reads against 20 ms, and in most
+of the failures the read with no tap at all was over 20 ms too, so they mostly
+measure how the machine shares out its time. What to do instead:
+
+- Check by counting: with nobody draining the full tap, all 1,000 reads return
+  within the 30 s hang limit and exactly `CALLS - 1` chunks are dropped.
+- Add a test that holds a tap slot's lock (`try_offer_from` runs its closure while
+  holding it) and checks that reads still finish. Neither test covers that today.
+- Keep one timing check for short waits: the median read with a full tap is at
+  most about 1 ms slower than the median without one. Measure that margin first.
+
+A rare stall, say one read in 100, would then go unseen. Today's tests can't tell
+one from a busy machine either.
 
 ### astar-acme-ca-change — switching ACME from staging to production keeps the staging certificate
 *P3 low · bug · labels: server, acme, tls, cx:1*
@@ -2996,6 +3018,16 @@ release with a `version`, a `semver`, an ascending `ordinal`, a date, a
 changelog anchor and a GitHub release URL. Full design, including the schema
 and the reasoning behind each field: `docs/design/version-manifest.md`.
 
+**The macOS half is built (2026-12-30).** An Update button beside the version in
+the footer, and Settings → Updates to turn it off: `UpdateChecker` and
+`ReleaseList` in AstarCore, `UpdatesSettingsView` in AstarUI, documented in
+`docs/site/macos/updates.md`. Where it differs from the text below (the user
+agent, the moments it checks, the wait after a failure) is listed in
+`docs/design/version-manifest.md`, "The client half". What is left:
+`astar-server` has its own item, `astar-server-vercheck`, and Windows/Linux is
+owed to the `astar-uiclone` replacement, not to Iced. The rest of this item is
+the original request, kept for its reasoning.
+
 This ticket is the client that reads it — the macOS app first, then the Iced
 client and `astar-server`.
 
@@ -3050,6 +3082,23 @@ Cross-platform (`CLAUDE.md`): the Iced client and `astar-server` read the same
 file with the same rules. `astar-server` is headless, so "show an indicator"
 probably means a field in the status snapshot and nothing else — certainly not
 a log line every 24 hours.
+
+### astar-server-vercheck — say on the status page that a newer astar-server is out
+*P3 low · feature · labels: server, ui*
+
+The macOS app shows an Update button when a newer version has been published
+(`astar-vercheck`). astar-server says nothing, so a node can stay on an old
+version for months without its owner knowing. Show the same notice on
+astar-server's status page, beside the version it is running, with a link to the
+release's GitHub page. It installs nothing.
+
+Read the same list with the same rules (`docs/design/version-manifest.md`):
+compare `ordinal`s, send no version or identifier, ask at most once in 24 hours
+after a success, stay silent on every failure, and log nothing at each check. A
+server has no window whose opening could prompt a check, so decide what does. It
+needs a `node.toml` setting and a settings page row to turn it off, and a page
+in the astar-server guide. The `docs/FEATURES.md` row "Notice of a newer
+version" names this item.
 
 ### astar-semver — Make the version strings real SemVer once beta ends
 *P3 low · chore · labels: build, cx:2, docs, release*
@@ -4209,3 +4258,13 @@ Asked for by Rob on 2026-12-16, while brainstorming an astar-to-astar data mode 
 fldigi sends text and files as audio tones, so its modes travel over any voice path: an AllStarLink or EchoLink call, or an FM radio through a USB radio interface. The candidates are PSK31 and PSK63, MFSK, Olivia, Thor and MT63 for text, and FLAMP, which sends files in numbered blocks with checksums, for pictures and other files. Which modes survive an FM voice channel and EchoLink's GSM codec, and which ones nets actually use, is the first thing to find out.
 
 Not designed. Sending is transmitting, so it falls under the same rule as Send Picture in `CLAUDE.md`: a person starts every transmission, nothing remote, scheduled or automatic may, the transmit time-out covers it, and tests send only to `127.0.0.1`. A design should also say whether to port fldigi's modems (GPL-3.0, which would need a licence island in `vendor/` like `vendor/imbe-vocoder`) or write them fresh from the mode specifications, and whether a mode belongs in the engine so every client gets it.
+
+### astar-audio-priority-rest — audio priority for Linux and for the other live-audio threads
+*P3 normal · feature · labels: audio, performance, linux*
+
+On macOS four threads ask for audio priority (`astar_record::priority`): the D-Star session, the conference tick, the output pull and the recorder pump. Two things are left.
+
+* **Linux** still runs them at ordinary priority. It needs another way: raising a thread there takes rights an ordinary program lacks.
+* **The other threads on the audio path** run at ordinary priority on every platform: AllStar's own call threads (`iax-call-*` and `iax-leg-*` in astar-iax), the M17, System Fusion, NXDN, DMR, P25 and EchoLink network threads, the voice bridge, the vocoder stick workers, and the net recorder's session loop and `netrec-pump`.
+
+`dstar_two_talkers_end_to_end` runs through that session loop, not `astar-recorder`, so it can still fail on a very busy Mac.

@@ -153,7 +153,8 @@
         var look: SIMD4<Float>
         /// How far inside the body's sides a line ends, in steps from one
         /// point to the next, and how much a line's depth changes within its
-        /// width, 0 to 1. Two numbers are unused.
+        /// width, 0 to 1. Then the look: how much of the sound's own colour the
+        /// surface is painted with, and what a line's colour is multiplied by.
         var ends: SIMD4<Float>
     }
 
@@ -173,9 +174,47 @@
             stops = [strengths.x, strengths.y, 1].flatMap { strength in
                 colors.dropFirst(2).map { stop in
                     let faded = colors[0] + (stop - colors[0]) * strength
-                    return SIMD4(Self.oklab(SIMD3(faded.x, faded.y, faded.z)), stop.w)
+                    return Self.oklab(SIMD4(faded.x, faded.y, faded.z, stop.w))
                 }
             }
+        }
+
+        /// A stop in Oklab. It stays in its place.
+        static func oklab(_ stop: SIMD4<Float>) -> SIMD4<Float> {
+            SIMD4(oklab(SIMD3(stop.x, stop.y, stop.z)), stop.w)
+        }
+
+        /// The gradient of eight sRGB stops, mixed in Oklab and given back in
+        /// sRGB: `ridgeRampSize` colours, evenly spaced from the floor to the top.
+        static func ramp(_ stops: [SIMD4<Float>]) -> [SIMD4<Float>] {
+            let mixed = stops.map { oklab($0) }
+            return (0..<ridgeRampSize).map { step in
+                let height = Float(step) / Float(ridgeRampSize - 1)
+                let next = mixed.dropFirst().firstIndex { height <= $0.w } ?? mixed.count - 1
+                let (low, high) = (mixed[next - 1], mixed[next])
+                let part = min(1, max(0, (height - low.w) / max(high.w - low.w, 1e-6)))
+                let lab = low + (high - low) * part
+                return SIMD4(srgb(SIMD3(lab.x, lab.y, lab.z)), height)
+            }
+        }
+
+        /// The same as `ridgeShaderParts`'.
+        static func srgb(_ lab: SIMD3<Float>) -> SIMD3<Float> {
+            var cones = SIMD3(
+                lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z,
+                lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z,
+                lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z)
+            cones = cones * cones * cones
+            let linear = SIMD3(
+                (cones * SIMD3(4.0767416621, -3.3077115913, 0.2309699292)).sum(),
+                (cones * SIMD3(-1.2684380046, 2.6097574011, -0.3413193965)).sum(),
+                (cones * SIMD3(-0.0041960863, -0.7034186147, 1.7076147010)).sum())
+            var rgb = SIMD3<Float>()
+            for i in 0..<3 {
+                let part = min(1, max(0, linear[i]))
+                rgb[i] = part <= 0.0031308 ? part * 12.92 : 1.055 * pow(part, 1 / 2.4) - 0.055
+            }
+            return rgb
         }
 
         /// The same as `ridgeShader`'s.
@@ -203,18 +242,22 @@
         /// point. `colors` and `strengths` are the ones of the standard
         /// angle.
         func draw(
-            _ camera: RidgeCamera, count: Int, fullCount: Double, emptyBack: Double,
-            scale: CGFloat,
+            _ camera: RidgeCamera, look: RidgeLook, count: Int, fullCount: Double,
+            emptyBack: Double, scale: CGFloat,
             colors: [SIMD4<Float>], strengths: SIMD2<Double>,
             with encoder: MTLRenderCommandEncoder
         ) {
             let projection = RidgeProjection(camera)
             let matrix = projection.matrix
+            // On the way to the map every look gets all of the sound's colour,
+            // in the surface and in the lines.
+            let own = camera.surfaceColor
+            let dark = Double(look.lineBrightness)
             let turn = GPUTurn(
                 matrix: (matrix[0], matrix[1], matrix[2], matrix[3]),
                 look: SIMD4<Float>(
                     SIMD4(
-                        projection.perspective, projection.tall, camera.surfaceColor,
+                        projection.perspective, projection.tall, own,
                         // They come two at a time, and leave one at a time.
                         emptyBack + 2.5 / max(1, fullCount))),
                 // A line's end stands in the side wall, where nothing hides it,
@@ -223,13 +266,13 @@
                 // and nobody misses the piece. Not turned, there is no wall to
                 // see, and the lines end where today's do.
                 ends: SIMD4(
-                    Float(0.5 * abs(sin(camera.turn * .pi / 180))), Float(camera.lineDepth), 0, 0))
+                    Float(0.5 * abs(sin(camera.turn * .pi / 180))), Float(camera.lineDepth),
+                    max(Float(own), look.fill), Float(dark + (1 - dark) * own)))
             withUnsafeBytes(of: turn) {
                 encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 3)
                 encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 1)
             }
             // Fading with distance would look like quieter sound on a map.
-            let own = camera.surfaceColor
             let mixed = RidgeMixedColors(
                 colors, strengths: SIMD2<Float>(strengths + (1 - strengths) * own))
             mixed.stops.withUnsafeBytes {
@@ -286,7 +329,8 @@
         struct Turn {
             float4x4 matrix;  // across, back, height, 1 to clip space
             float4 look;  // perspective, tallest, surface colour, room at the back
-            float4 ends;  // how far in the lines end, how upright they are
+            float4 ends;  // how far in the lines end, how upright they are;
+                          // the surface's paint, the lines' brightness
         };
 
         // How much nearer than it is the wall below the live line counts, and
@@ -367,7 +411,11 @@
             float4 position [[position]];
             float level;
             float fadesFrom;
-            bool isTransmit [[flat]];
+            // How far from the older line of the cell to the newer one, 0 to 1,
+            // and whether each of the two was sent.
+            float across;
+            bool isOlderSent [[flat]];
+            bool isNewerSent [[flat]];
         };
 
         // A cell of the surface: from line `row - 1` to the next newer one, and
@@ -378,7 +426,10 @@
         // leaves a little of the floor free at the back edge, more or less of
         // it from frame to frame. The body goes on to the edge, as loud as the
         // line is. It does so as far as it has the sound's colour: without that
-        // it would be a dark fringe over the oldest line.
+        // it would be a dark fringe over the oldest line. That goes by the map's
+        // colour, not by a look's fill: seen from the side, a filled body hides
+        // the free floor behind it, and ends at the oldest line as at the
+        // standard angle.
         vertex Skin surfaceVertex(uint vertexID [[vertex_id]],
                                   uint row [[instance_id]],
                                   device const float *ridges [[buffer(0)]],
@@ -434,7 +485,9 @@
             if (isFrontWall) out.position.z -= frontWall * out.position.w;
             out.fadesFrom = fadesFrom(
                 line.depth, mix(frame.style.x, frame.style.y, line.depth), frame);
-            out.isTransmit = lines[1].isTransmit;
+            out.across = newer ? 1 : 0;
+            out.isOlderSent = lines[0].isTransmit;
+            out.isNewerSent = lines[1].isTransmit;
             return out;
         }
 
@@ -444,9 +497,19 @@
                                         constant Frame &frame [[buffer(2)]],
                                         constant float4 *mixed [[buffer(3)]]) {
             float3 plane = colors[1].rgb;
-            float own = turn.look.z;
+            float own = turn.ends.z;
             if (own <= 0) return float4(plane, 1);
-            float4 color = colorOf(in.level, in.fadesFrom, -1, in.isTransmit, mixed, frame);
+            // Each place has the colour of one of its cell's lines, not a blend.
+            // On the map that is the newer one. Seen from the side, what shows
+            // between the two is what stands behind the newer one: the older
+            // one, as at the standard angle. On the way from one to the other
+            // the border slides over the cell, from the newer line to the older.
+            // It gets there when the map's colour is as strong as the fill, so
+            // Outlines, with no fill of its own, always has the newer one's.
+            float map = turn.look.z;
+            bool isNewer = map > 0 && (map >= own || in.across * own > own - map);
+            float4 color = colorOf(in.level, in.fadesFrom, -1,
+                                   isNewer ? in.isNewerSent : in.isOlderSent, mixed, frame);
             return float4(mix(plane, color.rgb, own * color.a), 1);
         }
 
@@ -582,6 +645,7 @@
         }
 
         fragment Shown turnedLineFragment(TurnedStrip in [[stage_in]],
+                                          constant Turn &turn [[buffer(1)]],
                                           constant Frame &frame [[buffer(2)]],
                                           constant float4 *mixed [[buffer(3)]]) {
             float2 at = in.position.xy;
@@ -612,6 +676,7 @@
             if (cover <= 0 || there.x <= in.fadesFrom) return { float4(0), 1 };
             float4 color = colorOf(
                 there.x, in.fadesFrom, in.age, in.isTransmit, mixed, frame);
+            color.rgb *= turn.ends.w;
             // A sharp bend's nearest place can be farther off than the line is
             // wide. Nothing much of the line is seen there.
             float2 off = at - middle;

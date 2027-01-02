@@ -237,12 +237,14 @@
         var reduceMotion: Bool
         var scale: RidgeScale
         var colors: RidgeColors
+        var look = RidgeLook.outlines
         /// The angle it is seen from.
         var camera = RidgeCamera.standard
 
         /// Whether `other` differs in more than the sound.
         func looksDifferent(from other: RidgeDrawing) -> Bool {
-            scale != other.scale || colors != other.colors || camera != other.camera
+            scale != other.scale || colors != other.colors || look != other.look
+                || camera != other.camera
         }
     }
 
@@ -258,7 +260,9 @@
         /// Half a finished line's thickness at the front and at the back, and
         /// its strength at both.
         var style: SIMD4<Float>
-        /// Half the live line's thickness, and 1 if it is sent sound.
+        /// Half the live line's thickness, and 1 if it is sent sound. Then
+        /// `RidgeLook.fill` and `RidgeLook.lineBrightness`, for the standard
+        /// angle: a turned view has its own in `GPUTurn`.
         var live: SIMD4<Float>
         /// The time it shows and how long the history is, in seconds; pixels
         /// to a point; and how far up the box a line has its full strength.
@@ -273,10 +277,10 @@
     /// What a finished line is, its levels and when it was heard, goes to the
     /// GPU once, when the line is first drawn, into a slot of `store`. Where
     /// it stands follows from its age, and the shader works that out. So a
-    /// frame sends only the live line's levels, one `GPUFrame` and the colours,
-    /// however many lines there are: about 800 bytes, which Metal copies as the
-    /// frame is encoded. A turned one also sends where the camera is and the
-    /// colours already mixed, some of it to both shaders: about 1,900 bytes in
+    /// frame sends only the live line's levels, one `GPUFrame` to both shaders
+    /// and the colours, however many lines there are: about 900 bytes, which
+    /// Metal copies as the frame is encoded. A turned one also sends where the
+    /// camera is and more of the colours already mixed: about 1,900 bytes in
     /// all. The one thing the processor could change under a frame still being
     /// drawn is a slot, and a slot is written again only when every frame that
     /// read it is done.
@@ -302,7 +306,7 @@
         /// still reads have to be left alone while new lines come.
         private static let spareSlots = 128
         private var frame = 0
-        private var palette: (key: RidgeColors, colors: [SIMD4<Float>])?
+        private var palette: (key: RidgeColors, colors: Colors)?
         private let progress = RidgeFrameProgress()
         /// Only while the view is turned.
         private(set) var turnedTextures: RidgeTurnedTextures?
@@ -355,8 +359,9 @@
                 throw RidgeProgram.Failure.noMemory
             }
             let pass = try pass(into: target, isTurned: isTurned)
-            // Before the encoder: this can throw, and an encoder that is let
+            // Before the encoder: these can throw, and an encoder that is let
             // go before it ends stops the app.
+            let colors = try colors(for: drawing.colors)
             let next = frame + 1
             let ridges = drawing.history.ridges[moment.shown]
             try upload(ridges, of: drawing.history, frame: next)
@@ -365,7 +370,7 @@
             }
             if let live = drawing.history.live {
                 encode(
-                    ridges, live, at: moment, drawing, with: encoder,
+                    ridges, live, at: moment, drawing, colors, with: encoder,
                     size: CGSize(width: target.width, height: target.height), scale: scale,
                     isTurned: isTurned)
             }
@@ -404,8 +409,8 @@
         /// `moment`.
         private func encode(
             _ ridges: ArraySlice<SpectrumRidge>, _ live: SpectrumRidge, at moment: RidgeMoment,
-            _ drawing: RidgeDrawing, with encoder: MTLRenderCommandEncoder, size: CGSize,
-            scale: CGFloat, isTurned: Bool
+            _ drawing: RidgeDrawing, _ colors: Colors, with encoder: MTLRenderCommandEncoder,
+            size: CGSize, scale: CGFloat, isTurned: Bool
         ) {
             func box(depth: Double) -> SIMD4<Float> {
                 let box = RidgeGeometry.frame(depth: depth)
@@ -421,7 +426,8 @@
                     Float(size.width), Float(size.height), drawing.scale.floor, drawing.scale.top),
                 style: SIMD4(lowHalf: halfWidths, highHalf: SIMD2<Float>(style.strengths)),
                 live: SIMD4(
-                    Float(RidgeStyle.liveWidth * scale / 2), live.isTransmit ? 1 : 0, 0, 0),
+                    Float(RidgeStyle.liveWidth * scale / 2), live.isTransmit ? 1 : 0,
+                    drawing.look.fill, drawing.look.lineBrightness),
                 clock: SIMD4(
                     Self.turned(moment.now), Float(drawing.history.seconds), Float(scale),
                     Float(RidgePalette.fullStrengthAt)),
@@ -435,21 +441,20 @@
             }
             withUnsafeBytes(of: frame) {
                 encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 2)
+                encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 2)
             }
-            colors(for: drawing.colors).withUnsafeBytes {
+            colors.plain.withUnsafeBytes {
                 encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 0)
             }
             if isTurned, let turned = program.turned {
-                withUnsafeBytes(of: frame) {
-                    encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 2)
-                }
                 turned.draw(
-                    drawing.camera, count: ridges.count, fullCount: drawing.history.fullCount,
-                    emptyBack: moment.emptyBack,
-                    scale: scale, colors: colors(for: drawing.colors),
+                    drawing.camera, look: drawing.look, count: ridges.count,
+                    fullCount: drawing.history.fullCount, emptyBack: moment.emptyBack,
+                    scale: scale, colors: colors.plain,
                     strengths: style.strengths, with: encoder)
                 return
             }
+            encoder.setFragmentBuffer(colors.fill, offset: 0, index: 3)
             encoder.setRenderPipelineState(program.pipeline)
             // The GPU draws the lines of a call in their order, so back to
             // front holds.
@@ -531,11 +536,22 @@
         /// How much of the GPU's memory the lines take, for the tests.
         var storeBytes: Int { store?.length ?? 0 }
 
-        /// The panel's colour and the floor's, then eight stops for received
-        /// sound and eight for sent: red, green, blue, and how far up the
-        /// ridge it sits. The first one's colour reaches up to where the line
-        /// has its full strength, as in `RidgePalette.gradient`.
-        private func colors(for key: RidgeColors) -> [SIMD4<Float>] {
+        private struct Colors {
+            /// The panel's colour and the floor's, then eight stops for received
+            /// sound and eight for sent: red, green, blue, and how far up the
+            /// ridge it sits. The first one's colour reaches up to where the line
+            /// has its full strength, as in `RidgePalette.gradient`.
+            let plain: [SIMD4<Float>]
+            /// The gradient at full strength, for the inside of a ridge at the
+            /// standard angle: `ridgeRampSize` colours in sRGB from the floor to
+            /// the top for received sound, then as many for sent. Lines cover
+            /// each other many times over there, so the mixing is done here
+            /// once and not for every pixel.
+            let fill: MTLBuffer
+        }
+
+        /// This can throw, so it has to come before the frame's encoder.
+        private func colors(for key: RidgeColors) throws -> Colors {
             if let palette, palette.key == key { return palette.colors }
             let source = RidgePalette(key)
             func eight(_ stops: [RidgePalette.Stop]) -> [SIMD4<Float>] {
@@ -544,9 +560,17 @@
                     return SIMD4(stop.rgb, Float(i == 0 ? RidgePalette.fullStrengthAt : stop.at))
                 }
             }
-            let colors =
-                [SIMD4(RidgePalette.panelRGB, 1), SIMD4(RidgePalette.planeRGB, 1)]
-                + eight(source.receive) + eight(source.transmit)
+            let (receive, transmit) = (eight(source.receive), eight(source.transmit))
+            let ramps = RidgeMixedColors.ramp(receive) + RidgeMixedColors.ramp(transmit)
+            guard
+                let fill = program.device.makeBuffer(
+                    bytes: ramps, length: ramps.count * MemoryLayout<SIMD4<Float>>.stride,
+                    options: .storageModeShared)
+            else { throw RidgeProgram.Failure.noMemory }
+            let colors = Colors(
+                plain: [SIMD4(RidgePalette.panelRGB, 1), SIMD4(RidgePalette.planeRGB, 1)]
+                    + receive + transmit,
+                fill: fill)
             palette = (key, colors)
             return colors
         }
@@ -1057,7 +1081,7 @@
             float4 back;
             float4 view;  // width, height, the scale's floor and top
             float4 style;  // half thickness front and back, strength too
-            float4 live;  // half thickness, 1 if sent
+            float4 live;  // half thickness, 1 if sent; fill, lines' brightness
             float4 clock;  // now, seconds, pixels to a point, full strength at
             uint4 lines;  // first slot, how many, slots
         };
@@ -1114,6 +1138,10 @@
             return select(1.055 * pow(c, 1 / 2.4) - 0.055, c * 12.92, c <= 0.0031308);
         }
         """
+
+    /// How many colours a ready-made gradient has. Two neighbours are so alike
+    /// that a straight line between them will do.
+    let ridgeRampSize = 256
 
     /// Compiled when the app runs, not when it is built, so that Xcode,
     /// `swift test` and every platform's build need nothing special for it.
@@ -1228,12 +1256,14 @@
         }
 
         fragment float4 ridgeFragment(Strip in [[stage_in]],
-                                      constant float4 *colors [[buffer(0)]]) {
+                                      constant float4 *colors [[buffer(0)]],
+                                      constant Frame &frame [[buffer(2)]],
+                                      constant float4 *fills [[buffer(3)]]) {
             float3 panel = colors[0].rgb;
             float3 plane = colors[1].rgb;
             float2 at = in.position.xy;
 
-            // The floor's colour from the line down to where the ridge stands.
+            // The inside, from the line down to where the ridge stands.
             float2 along = normalize(in.to - in.from);
             float below = (at.y - in.from.y) * along.x - (at.x - in.from.x) * along.y;
             float fill = saturate(past(below) - past(at.y - in.floor.x))
@@ -1247,19 +1277,36 @@
                 stretch(at, in.before, in.from, in.halfWidth, false, false),
                 stretch(at, in.to, in.after, in.halfWidth, false, false));
             float height = (in.floor.x - at.y) / in.floor.y;
-            line *= saturate((height - in.fade.x) / max(in.fade.y - in.fade.x, 1e-6));
+            float fade = saturate((height - in.fade.x) / max(in.fade.y - in.fade.x, 1e-6));
+            line *= fade;
             fill *= 1 - line;
-            if (line <= 0) return float4(plane, 1) * fill;
+            // How much of the sound's colour the inside has. Without any it is
+            // the floor's, and there is nothing to work out.
+            float own = fill > 0 ? frame.live.z * fade : 0;
+            if (line <= 0 && own <= 0) return float4(plane, 1) * fill;
+
+            float3 inside = plane;
+            if (own > 0) {
+                // It does not fade with age, unlike the line.
+                constant float4 *ramp = fills + (in.isTransmit ? \(ridgeRampSize) : 0);
+                float place = saturate(height) * (\(ridgeRampSize) - 1);
+                uint entry = min(uint(place), uint(\(ridgeRampSize) - 2));
+                float3 sound = mix(ramp[entry].rgb, ramp[entry + 1].rgb, place - entry);
+                inside = mix(plane, sound, own);
+                if (line <= 0) return float4(inside, 1) * fill;
+            }
 
             constant float4 *stops = colors + (in.isTransmit ? 10 : 2);
             uint i = 1;
             while (i < 7 && height > stops[i].w) i++;
             float from = stops[i - 1].w;
             float part = saturate((height - from) / max(stops[i].w - from, 1e-6));
+
             // The fading toward the panel is plain sRGB, as in RidgePalette.
             float3 low = oklab(mix(panel, stops[i - 1].rgb, in.strength));
             float3 high = oklab(mix(panel, stops[i].rgb, in.strength));
-            return float4(srgb(mix(low, high, part)), 1) * line + float4(plane, 1) * fill;
+            float3 color = srgb(mix(low, high, part)) * frame.live.w;
+            return float4(color, 1) * line + float4(inside, 1) * fill;
         }
         """
 #endif

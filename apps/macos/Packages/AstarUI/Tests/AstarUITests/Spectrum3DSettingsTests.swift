@@ -146,6 +146,60 @@
             XCTAssertEqual(colors.wrappedValue, .signal)
         }
 
+        // MARK: - Look
+
+        private func look(in defaults: UserDefaults) -> AppStorage<RidgeLook> {
+            AppStorage(wrappedValue: .outlines, RidgeLook.key, store: defaults)
+        }
+
+        func testTheLookStartsAsOutlines() {
+            XCTAssertEqual(RidgeLook.key, "ui.spectrum3DStyle")
+            XCTAssertEqual(
+                RidgeLook.allCases.map(\.rawValue), ["outlines", "solid", "tinted", "darkLines"])
+            XCTAssertEqual(
+                RidgeLook.allCases.map(\.title), ["Outlines", "Solid", "Tinted", "Dark lines"])
+            XCTAssertEqual(look(in: defaults).wrappedValue, .outlines)
+        }
+
+        func testTheLookIsRememberedAndAnUnknownNameIsOutlines() {
+            for choice in RidgeLook.allCases {
+                look(in: defaults).wrappedValue = choice
+                XCTAssertEqual(defaults.string(forKey: "ui.spectrum3DStyle"), choice.rawValue)
+                XCTAssertEqual(look(in: defaults).wrappedValue, choice)
+            }
+            defaults.set("plaid", forKey: "ui.spectrum3DStyle")
+            XCTAssertEqual(look(in: defaults).wrappedValue, .outlines)
+        }
+
+        func testHowMuchEachLookFillsAndDarkens() {
+            XCTAssertEqual(RidgeLook.allCases.map(\.fill), [0, 1, 0.45, 1])
+            XCTAssertEqual(RidgeLook.allCases.map(\.lineBrightness), [1, 1, 1, 0.25])
+        }
+
+        /// A file from a newer astar can name a look this one doesn't have.
+        func testALookFromANewerVersionsFileIsOutlines() throws {
+            let target = ScratchSuite("spectrum3d.look").defaults
+            func session(_ defaults: UserDefaults) -> CallSession {
+                CallSession(
+                    station: NullStation(),
+                    directoryStore: UserDefaultsNodeDirectoryStore(defaults),
+                    userDefaults: defaults)
+            }
+            for (stored, read) in [("darkLines", RidgeLook.darkLines), ("plaid", .outlines)] {
+                defaults.set(stored, forKey: "ui.spectrum3DStyle")
+                let archive = ConfigTransfer.archive(
+                    sections: [.interface], session: session(defaults),
+                    setupStore: UserDefaultsSetupStore(defaults),
+                    profileStore: UserDefaultsMicProfileStore(defaults), defaults: defaults)
+                ConfigTransfer.apply(
+                    try ConfigArchive.decode(try ConfigArchive.encode(archive)),
+                    session: session(target), setupStore: UserDefaultsSetupStore(target),
+                    profileStore: UserDefaultsMicProfileStore(target), defaults: target)
+                XCTAssertEqual(target.string(forKey: "ui.spectrum3DStyle"), stored)
+                XCTAssertEqual(look(in: target).wrappedValue, read)
+            }
+        }
+
         func testRainbowShowsLoudnessOnly() {
             for strength in [1, 0.85, 0.7] {
                 let rainbow = RidgePalette(.rainbow)
@@ -249,6 +303,7 @@
         func testAllAreExported() {
             floor.wrappedValue = -65
             colors.wrappedValue = .rainbow
+            look(in: defaults).wrappedValue = .tinted
             updates.wrappedValue = 60
             seconds.wrappedValue = 6
             elevation.wrappedValue = 60
@@ -257,6 +312,7 @@
                 from: defaults.persistentDomain(forName: suite) ?? [:])
             XCTAssertEqual(exported["ui.spectrum3DFloorDb"], .double(-65))
             XCTAssertEqual(exported["ui.spectrum3DColors"], .string("rainbow"))
+            XCTAssertEqual(exported["ui.spectrum3DStyle"], .string("tinted"))
             XCTAssertEqual(exported["ui.spectrumUpdatesPerSec"], .int(60))
             XCTAssertEqual(exported["ui.spectrum3DSeconds"], .int(6))
             XCTAssertEqual(exported["ui.spectrum3DElevation"], .double(60))

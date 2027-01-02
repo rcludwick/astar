@@ -56,7 +56,7 @@ public struct ShotState {
     /// near the end of the list, and `phoneTallHeight` cuts off its last row.
     var tallEnoughForSpectrum: ShotState {
         var copy = self
-        copy.phoneSizeOverride = CGSize(width: ShotCatalog.phoneSize.width, height: 1800)
+        copy.phoneSizeOverride = CGSize(width: ShotCatalog.phoneSize.width, height: 2050)
         return copy
     }
 
@@ -488,6 +488,16 @@ public enum ShotCatalog {
             }.map(\.tallOnPhone)
             + both("p25-receiving") { p25Receiving($0) }
             + networkRow
+            + updateAvailable
+    }
+
+    /// The Update button beside the version, and under it in a window too
+    /// narrow for both.
+    static var updateAvailable: [ShotState] {
+        let usual = both("update-available") { $0.pretendUpdate() }
+        let narrow = both("update-available-narrow", size: narrowSize) { $0.pretendUpdate() }
+            .filter { $0.scheme == .light }
+        return (usual + narrow).map { $0.only([.mac]) }
     }
 
     /// Every network on offer in a window too narrow for segments, so that the
@@ -648,10 +658,10 @@ public enum ShotCatalog {
     }
 
     /// One picture per Settings section, that section open and the rest
-    /// folded. From `allCases`, so a new section is drawn without an edit
+    /// folded. From `shown`, so a new section is drawn without an edit
     /// here. Then the vocoder pickers as a build with vocals shows them.
     static var settings: [ShotState] {
-        SettingsSectionID.allCases.flatMap { id in
+        SettingsSectionID.shown.flatMap { id in
             let states = both("settings-\(id.rawValue)", size: settingsSize) { env in
                 openSettings(env, expanded: id)
             }
@@ -1689,6 +1699,7 @@ public enum ShotCatalog {
             spectrum3DLive,
             spectrum3DFloor,
             spectrum3DColors,
+            spectrum3DLook,
             ShotChangeCheck(
                 // Ten more samples land in the graph's history: the trace
                 // scrolls left by ten steps. The graph reads the history
@@ -1747,6 +1758,7 @@ public enum ShotCatalog {
                     view: { popover($0) })),
             micAnalyzer3DUpdates,
             micAnalyzer3DThreshold,
+            micAnalyzer3DLook,
             ShotChangeCheck(
                 name: "picture-progress-moves",
                 before: mainState("sstv-send-earlier-light") { sendingPicture($0, sent(12)) },

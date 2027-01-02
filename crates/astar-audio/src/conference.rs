@@ -729,6 +729,7 @@ impl Conference {
         let handle = std::thread::Builder::new()
             .name("iax-conference".into())
             .spawn(move || {
+                astar_record::priority::raise_to_audio_priority();
                 let mut next = Instant::now() + TICK;
                 while !stop.load(Ordering::Relaxed) {
                     let now = Instant::now();
@@ -1956,6 +1957,23 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         assert!(!s.members[0].receives, "TX closed despite the poison");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_mixing_thread_runs_at_audio_priority() {
+        let conf = Conference::start(ConferenceConfig::default());
+        let (_a_in, _a_out, a) = join(&conf);
+        let (tx, rx) = channel();
+        // The wake runs on the mixing thread, once the announcement is sent.
+        conf.set_member_wake(
+            a,
+            Arc::new(move || {
+                let _ = tx.send(astar_record::priority::runs_at_audio_priority());
+            }),
+        );
+        conf.announce_to_member(a, vec![frame(1000)]);
+        assert!(rx.recv_timeout(Duration::from_secs(30)).expect("a wake"));
     }
 
     #[test]

@@ -115,8 +115,10 @@
         /// A manual edit while a *built-in serial preset* (UCI150) is selected means
         /// the config no longer matches that preset, so flip the selection to Custom
         /// — the label then reflects reality and the edits persist as a custom config.
-        func update(_ config: SerialConfig) {
+        /// `needsPort` says the person wants to name a port and has not.
+        func update(_ config: SerialConfig, needsPort: Bool = false) {
             settings.config = config
+            settings.needsPort = needsPort
             store.save(settings)
             if selectedProfileID == HardwareProfileRegistry.uci150ID {
                 selectProfileID(HardwareProfileRegistry.customID)
@@ -138,10 +140,10 @@
             if profile.id == HardwareProfileRegistry.uci150ID {
                 // UCI150 defaults + the raw-USB transport (astar-f772): driverless,
                 // sandbox/MAS-eligible. The Rust Uci150Usb backend owns the decode.
-                settings.config = SerialConfig(spec: .uci150)
+                settings.use(.uci150)
                 settings.enabled = true
             } else if let spec = profile.serial {
-                settings.config = SerialConfig(spec: spec)
+                settings.use(spec)
                 settings.enabled = profile.usesSerial
             } else if !profile.usesSerial {
                 // Headset: no serial PTT.
@@ -160,7 +162,7 @@
         /// config owns its own line settings, this just drives the live device.
         func applySerial(_ spec: SerialLineSpec?, enabled: Bool) {
             if enabled, let spec {
-                settings.config = SerialConfig(spec: spec)
+                settings.use(spec)
                 settings.enabled = true
             } else {
                 settings.enabled = false
@@ -183,6 +185,15 @@
         /// permissions, driver missing).
         private func open() {
             guard let session else { return }
+            // Manual with no port chosen. The engine would take that to mean
+            // "find one", so it is not asked, now or later.
+            guard !settings.needsPort else {
+                cancelRetry()
+                teardown()
+                lastError =
+                    "Choose a device, or switch to Auto-detect. astar opens none until you do."
+                return
+            }
             // Re-opening replaces the client and its tick; the new tick only
             // reports edges, so a key the old device held would never be
             // released. Drop it before the swap. The release also clears a
@@ -234,7 +245,7 @@
             } catch {
                 client = nil
                 isActive = false
-                lastError = "Couldn’t open serial device: \(error)"
+                lastError = "Couldn’t open serial device: \(Self.words(error))"
                 // Keep trying while enabled — the device may just be unplugged
                 // (astar-8f90); a replug re-arms without user action.
                 scheduleRetry()
@@ -257,8 +268,13 @@
         /// the session's main-thread poll, so we are already on the main actor.
         private func handleTickFailure(_ error: Error) {
             teardown()
-            lastError = "Serial device error: \(error)"
+            lastError = "Serial device error: \(Self.words(error))"
             scheduleRetry()
+        }
+
+        /// An error in words, without the engine's number for it.
+        private static func words(_ error: Error) -> String {
+            (error as? SerialError)?.text ?? "\(error)"
         }
 
         // MARK: - Auto re-arm (astar-8f90)
@@ -300,8 +316,19 @@
         /// live, otherwise none.
         var openPortCount: Int { client == nil ? 0 : 1 }
 
-        /// The autodetected WCH USB serial path, or nil if none is plugged in.
-        func autodetectedPort() -> String? { ports.autodetect() }
+        /// Why the device in use is not open, to show beside its settings. A
+        /// controller that can never open one is the offscreen picture
+        /// environment, where that is no problem.
+        var problem: String? {
+            canOpen && settings.enabled && !isActive ? lastError : nil
+        }
+
+        /// The serial path of the device that opens by itself for `spec`, or
+        /// for the settings in use, or nil if none is plugged in.
+        func autodetectedPort(for spec: SerialLineSpec? = nil) -> String? {
+            let config = spec.map(SerialConfig.init(spec:)) ?? settings.config
+            return ports.autodetect(over: config.transport)
+        }
 
         /// USB-serial ports currently present, for the manual port picker.
         func usbSerialPorts() -> [String] { ports.usbSerialPorts() }
@@ -333,8 +360,9 @@
 
     /// Where the port pickers' lists come from.
     protocol SerialPortListing {
-        /// The autodetected WCH USB serial path, or nil if none is plugged in.
-        func autodetect() -> String?
+        /// The serial path of the device that opens by itself over
+        /// `transport`, or nil if none is plugged in.
+        func autodetect(over transport: Transport) -> String?
         /// USB-serial `/dev/cu.*` paths currently present.
         func usbSerialPorts() -> [String]
     }
@@ -342,7 +370,9 @@
     /// The real lists: IOKit autodetection and a `/dev` listing. Lists only;
     /// opens nothing.
     struct LiveSerialPortListing: SerialPortListing {
-        func autodetect() -> String? { SerialClient.autodetect() }
+        func autodetect(over transport: Transport) -> String? {
+            SerialClient.autodetect(over: transport)
+        }
         func usbSerialPorts() -> [String] { SerialController.usbSerialPorts() }
     }
 #endif

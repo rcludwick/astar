@@ -29,7 +29,13 @@ public enum SettingsSectionID: String, CaseIterable, Hashable, Sendable {
     case spectrum
     case recording
     case sstv
+    case updates
     case backup
+
+    /// The sections this platform's Settings has, in the same order.
+    public static let shown = allCases.filter {
+        $0 != .updates || PlatformCapabilities.updateNotice
+    }
 
     /// The header text. These are the names the sections already had.
     public var title: String {
@@ -50,6 +56,7 @@ public enum SettingsSectionID: String, CaseIterable, Hashable, Sendable {
         case .spectrum: return "Spectrum"
         case .recording: return "Recording"
         case .sstv: return "SSTV"
+        case .updates: return "Updates"
         case .backup: return "Backup"
         }
     }
@@ -73,6 +80,7 @@ public enum SettingsSectionID: String, CaseIterable, Hashable, Sendable {
         case .spectrum: return .waveform
         case .recording: return .record
         case .sstv: return .pictures
+        case .updates: return .refresh
         case .backup: return .backup
         }
     }
@@ -133,7 +141,7 @@ public final class SettingsDisclosure {
     public init(defaults: UserDefaults = ProcessStorage.defaults) {
         self.defaults = defaults
         expanded = Set(
-            SettingsSectionID.allCases.filter { id in
+            SettingsSectionID.shown.filter { id in
                 (defaults.object(forKey: id.defaultsKey) as? Bool) ?? id.defaultExpanded
             })
     }
@@ -153,10 +161,10 @@ public final class SettingsDisclosure {
     }
 
     /// True once nothing is folded — the header then offers Collapse All.
-    public var allExpanded: Bool { expanded.count == SettingsSectionID.allCases.count }
+    public var allExpanded: Bool { SettingsSectionID.shown.allSatisfy(isExpanded) }
 
     public func setAll(_ open: Bool) {
-        for id in SettingsSectionID.allCases { setExpanded(id, open) }
+        for id in SettingsSectionID.shown { setExpanded(id, open) }
     }
 
     /// Open the section `anchor` sits in. Returns whether it had to open, so

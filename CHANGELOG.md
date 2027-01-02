@@ -13,6 +13,52 @@ pre-release to the patch number, which sorts wrongly: `0.1.10beta` is newer
 than `0.1.9beta` and a string comparison says the opposite. Shipped versions
 are left as they were spelled.
 
+## 0.1.39-beta — 2027-01-01
+
+The 3D spectrum can be drawn in four styles, astar tells you when a newer version is
+out, and a D-Star over is picked up again after a gap.
+
+### Added
+
+- **Four styles for the 3D spectrum.** Settings → Spectrum → 3D style has a small
+  picture of each one. Outlines is how the graph has looked until now, and it stays the
+  default. Solid fills the hills with color, Tinted fills them more faintly, and Dark
+  lines fills them and draws dark stripes along them. The mic analyzer's 3D graph uses
+  the same style. See
+  [Choosing the 3D style](https://rcludwick.github.io/astar/macos/spectrum/#choosing-the-3d-style).
+- **A notice when a newer version is out.** A small Update button appears beside the
+  version at the bottom of the main window. It opens that version's page on GitHub, and
+  astar installs nothing by itself. astar reads the list of releases from its website
+  about once a day, and sends nothing about you or your station. To turn it off, use
+  Settings → Updates. See
+  [New versions of astar](https://rcludwick.github.io/astar/macos/updates/).
+
+### Changed
+
+- **The installer window has large icons.** astar is on the left, and an arrow points to
+  the Applications folder on the right.
+- **Some of the sound work asks macOS to run ahead of other programs.** This covers
+  D-Star calls, conference mixing, recording and part of playback. It is meant to help
+  when the Mac is very busy.
+
+### Fixed
+
+- **You hear the rest of a D-Star over after a gap.** When the network dropped out for
+  more than about half a second in the middle of an over, astar stayed silent until the
+  next person talked. Now it plays the rest if the sound comes back within 10 seconds. A
+  recording of that over is saved in two parts.
+- **PTT works with a programming cable plugged in.** With a UCI150 and a CH340 radio
+  programming cable both connected, astar could pick the cable, and the button on your
+  microphone did nothing. Now it passes over devices it can't key. See
+  [Which device astar uses](https://rcludwick.github.io/astar/macos/hardware/#which-device-astar-uses).
+- **The port you choose under Manual is the one astar uses.** It was ignored before. If
+  that device is unplugged, or can't be used for PTT, the config's card now says so, and
+  astar doesn't use another one in its place. With Manual on and nothing chosen, astar
+  opens nothing and asks you to choose a device.
+- **Changing the serial port settings no longer freezes astar.** On macOS 27, choosing
+  Manual in a UCI150 config, or changing another setting in that box, could hang the app
+  until you force quit it. Your first choice of Manual is also kept now.
+
 ## 0.1.38-beta — 2026-12-30
 
 The peaks in the 3D spectrum stay tall when you look at them from higher up.

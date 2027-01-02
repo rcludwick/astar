@@ -36,6 +36,15 @@ astar supports two serial backends. **The raw-USB backend is the default and req
 
     Raw USB is the default and works with the UCI150. Leave this setting unchanged unless you have an adapter that raw USB cannot claim.
 
+## Which device astar uses
+
+Open the config's card in Settings → **Audio configs**. Its **Serial port** row has two choices, with the device below it:
+
+- **Auto-detect** uses a radio interface it can key over USB, and shows its port. A WCH radio-programming cable, such as a CH340 cable, can't be keyed this way, so Auto-detect passes over it and sends nothing to it. If you have several interfaces, the one with the UCI150's chip comes first.
+- **Manual** uses the interface you pick from the list, and no other. The list has every USB serial port on your Mac, including ones astar can't key. Pick one of those and the card says so. If the one you picked is unplugged, the card says that too, and astar opens it again within about half a minute of you plugging it back in. Until you pick one, astar opens nothing and the card asks you to choose a device.
+
+The names in the list, such as `cu.wchusbserial3120`, only tell the devices apart. With raw USB, astar never opens the serial port itself. Some names come from the USB socket and not from the device, so a different device plugged into the same socket may count as the one you chose.
+
 ## PTT wiring
 
 Serial PTT uses two independent control lines:
@@ -59,7 +68,17 @@ If you don't have one yet, AllScan's [UCI145 and UCI150 page](https://allscan.in
 
 No driver, reboot, or system extension is required.
 
-If astar reports no device, check the USB cable and the PTT DEST switch first. The error *no `/dev/cu.wchusbserial*` port found* only occurs on the tty backend; if you see it, switch the transport back to raw USB or install the WCH driver above.
+If astar can't open the interface, the config's card says *Couldn't open serial device*, followed by the reason:
+
+| Message | What to do |
+|---|---|
+| *no serial device found* | Auto-detect found nothing it can key. Check the USB cable, and that the interface has power. |
+| *the chosen serial port is not connected* | The device you picked under **Manual** is unplugged. Plug it back in, or pick another. |
+| *the chosen serial port belongs to a device that cannot work a radio's PTT over USB* | You picked something like a programming cable. Pick your radio interface, or use **Auto-detect**. |
+| *the chosen serial port matches more than one USB device* | astar can't tell two devices of the same kind apart. Unplug the one you aren't using. |
+| *serial open failed* | astar found the interface but couldn't open it. Unplug it, plug it back in, and close any other program that uses it. |
+
+If the card says *Choose a device*, **Manual** is on and no device is picked yet. If the interface opens but your microphone's button does nothing, check the PTT DEST switch.
 
 !!! info "Serial I/O never hangs the UI"
 

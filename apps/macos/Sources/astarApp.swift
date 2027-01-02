@@ -154,6 +154,9 @@ struct AstarApp: App {
         // Which pane the main window shows. Owned here because BOTH the popover's
         // gear buttons and the main menu's Settings… item drive it (astar-1f7d).
         let navigation = AppNavigation()
+        /// Whether a newer astar has been published, for the footer's Update
+        /// button. Asked at launch and when the window appears.
+        let updates = UpdateChecker(runningVersion: MainPanel.appVersion)
         /// The setup wizard's state. Built on first use, after the session,
         /// the vocoder list and the dialer it reads.
         lazy var wizard = SetupWizardModel(
@@ -239,7 +242,7 @@ struct AstarApp: App {
                     allstar: allstar, bluetooth: bluetooth, remoteKeys: makeRemoteKeys(),
                     dialer: dialer, setups: setups, micAnalyzer: micAnalyzer,
                     deviceMonitor: deviceMonitor, navigation: navigation, vocoders: vocoders,
-                    radioID: radioID, wizard: wizard, serial: serial))
+                    radioID: radioID, wizard: wizard, serial: serial, updates: updates))
             // Replace SwiftUI's placeholder menu (whose Settings… item opened the
             // empty `Settings { EmptyView() }` scene) with a real one — astar-1f7d.
             MainMenu.install(target: self)
@@ -284,6 +287,9 @@ struct AstarApp: App {
             // pass is the launch check (a no-op while the switch is off).
             Task { @MainActor in await radioID.refreshStats() }
             radioID.startAutomaticChecks()
+            // Is there a newer astar? About once a day, and not at all with
+            // Settings → Updates off. A failure shows nothing.
+            Task { @MainActor in await updates.checkIfDue() }
         }
 
         /// First launch with no AllStarLink account: raise the window on the

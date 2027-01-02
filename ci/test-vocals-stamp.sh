@@ -38,9 +38,15 @@ fake() { # dir stamp(0|1|none) symbol(yes|no)
 serial="$TMP/serial"
 mkdir -p "$serial/astarserial.xcframework"
 
+# The pre-flight also asks uvx for the installer window's tools, which could
+# reach the network. A stand-in answers here; dmg/test_check_layout.py tests it.
+mkdir -p "$TMP/bin"
+printf '#!/bin/sh\nexit 0\n' >"$TMP/bin/uvx"
+chmod +x "$TMP/bin/uvx"
+
 dmg_check() { # swift dir -> sets $out, $rc
   rc=0
-  out="$(ASTAR_SWIFT_DIR="$1" ASTAR_SWIFT_SERIAL_DIR="$serial" "$TOOLS/make-dmg.sh" --check-only 2>&1)" || rc=$?
+  out="$(PATH="$TMP/bin:$PATH" ASTAR_SWIFT_DIR="$1" ASTAR_SWIFT_SERIAL_DIR="$serial" "$TOOLS/make-dmg.sh" --check-only 2>&1)" || rc=$?
 }
 
 fake "$TMP/stamped1" 1 no

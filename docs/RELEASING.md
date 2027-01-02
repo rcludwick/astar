@@ -45,6 +45,7 @@ from and what `ci/version_manifest.py` publishes as the release list.
    | clean tree | the bump commit must contain the bump and nothing else |
    | `git fetch origin`, `main` not behind `origin/main` | otherwise the tag names a commit that is not what is published |
    | tag `v<version>` does not exist | that release was already cut |
+   | the installer window's tools can run, if the image will be signed | `just dmg` needs them, and it is the last gate |
    | `<version>` is SemVer | since `0.1.10-beta`; the glued `0.1.13beta` form sorts wrongly and is rejected |
    | `CHANGELOG.md`'s newest heading is `<version>` | see above |
 
@@ -67,6 +68,17 @@ from and what `ci/version_manifest.py` publishes as the release list.
    Developer ID identity and the `astar-notary` keychain profile are on the
    machine — `make-dmg.sh` prints which of ad-hoc / signed / signed+notarized
    you actually got, and only the last is fit to publish.
+
+   The DMG opens as a window with large icons: astar on the left, the
+   Applications folder on the right, and an arrow between them. `dmgbuild` lays
+   that window out, and `make-dmg.sh` runs the version pinned in
+   `apps/macos/Tools/dmg/requirements.txt` through `uvx`, so the release Mac
+   needs uv (`brew install uv`) and, the first time, the network. After that the
+   tool runs from uv's cache, with or without a connection. If it cannot run, a
+   signed release stops at the preconditions, before any file is edited, and
+   `just dmg` on its own stops before it compiles anything. An ad-hoc build warns and makes a plain image instead. Once the image is
+   packaged, `check-layout.py` opens it and stops the build if the layout is not
+   in it. `just dmg-intel` goes through the same steps.
 
 5. **Commit, tag, push**: `chore: <version>`, `v<version>`, both to `origin`,
    with `git push --atomic` so the branch and the tag land together or not at
@@ -118,9 +130,9 @@ Preconditions:
 * it is not Monday–Friday between 7 AM and 5 PM MST (UTC−7 all year). No
   push goes to the public repo in those hours (Rob's rule). A dry run only
   says whether a push would be allowed right now. Rob can waive the rule for
-  a span of dates: `HOURS_WAIVED_FROM` / `HOURS_WAIVED_UNTIL` in
-  `ci/publish.sh` (today 2026-11-30 up to 2027-01-01), after which it is
-  back by itself;
+  a span of time: `HOURS_WAIVED_FROM` / `HOURS_WAIVED_UNTIL` in
+  `ci/publish.sh` (now 2026-11-30 up to Monday 2027-01-04 at 8 AM MST),
+  after which it is back by itself;
 * `CHANGELOG.md`'s **newest** heading is the version being published. Anything
   below the top is a release that is already out, and publishing its notes as
   `--latest` would put stale notes on the release the docs link to;

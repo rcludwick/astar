@@ -71,10 +71,8 @@ struct WizardPushToTalkStep: View {
                     pressed: serial.keyDetected,
                     idle: "Press the button on your microphone",
                     detected: "astar sees the press")
-                // A controller that can never open is the offscreen picture
-                // environment; anywhere else an open that failed says why.
-                if serial.canOpen, !serial.isActive, let error = serial.lastError {
-                    Label(error, icon: .warningFill)
+                if let problem = serial.problem {
+                    Label(problem, icon: .warningFill)
                         .font(.astar(.caption))
                         .foregroundStyle(AstarColor.warnText)
                         .fixedSize(horizontal: false, vertical: true)

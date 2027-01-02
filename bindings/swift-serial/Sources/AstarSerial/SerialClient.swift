@@ -16,7 +16,9 @@ public enum RxKeyMode: UInt32 { case remotePTT = 0, rxActivity = 1 }
 public enum Transport: UInt32 { case tty = 0, usb = 1 }
 
 public struct SerialConfig {
-    public var portPath: String?          // nil = autodetect; ignored when .usb
+    /// `nil` autodetects. Over `.usb` it says which USB device to open, by the
+    /// port the system made for it; the port itself is never opened.
+    public var portPath: String?
     /// Defaults to `.usb`: a fresh install must never need the CH34x dext, and
     /// must never open a tty it was not explicitly pointed at — opening a USB
     /// radio interface's tty asserts RTS, which is the radio-key line. An
@@ -47,11 +49,13 @@ public struct SerialError: Error, CustomStringConvertible {
 public final class SerialClient {
     private let handle: OpaquePointer
 
-    /// Autodetected port path (first WCH USB device), or nil.
-    public static func autodetect() -> String? {
+    /// The port path of the device that a config with no `portPath` opens over
+    /// `transport`, or nil. Lists only; opens nothing.
+    public static func autodetect(over transport: Transport = .usb) -> String? {
+        let find = transport == .usb ? iax_serial_autodetect_usb : iax_serial_autodetect
         var buf = [CChar](repeating: 0, count: 256)
         return buf.withUnsafeMutableBufferPointer { p -> String? in
-            iax_serial_autodetect(p.baseAddress, UInt(p.count)) == 0
+            find(p.baseAddress, UInt(p.count)) == 0
                 ? String(cString: p.baseAddress!) : nil
         }
     }
@@ -71,8 +75,9 @@ public final class SerialClient {
             rx_mode: IaxRxKeyMode(rawValue: config.rxMode.rawValue),
             rx_floor_db: config.rxFloorDb,
             rx_hang_ms: config.rxHangMs)
-        guard let h = iax_serial_open(&c) else {
-            throw SerialError.from(-3)
+        var code: Int32 = 0
+        guard let h = iax_serial_open_status(&c, &code) else {
+            throw SerialError.from(code)
         }
         handle = h
     }

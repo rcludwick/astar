@@ -206,6 +206,7 @@ impl Recorder {
         let spawned = std::thread::Builder::new()
             .name("astar-recorder".to_owned())
             .spawn(move || {
+                crate::priority::raise_to_audio_priority();
                 let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| worker.run()));
                 if r.is_err() {
                     let mut s = lock(&on_panic);
@@ -507,6 +508,36 @@ mod tests {
                 drop_counters: counters,
             },
         )
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_recorder_thread_runs_at_audio_priority() {
+        static RAISED: Mutex<Option<bool>> = Mutex::new(None);
+        // The disk check runs on the recorder thread, and once before it on
+        // the caller's.
+        #[allow(clippy::unnecessary_wraps)] // the seam's signature
+        fn free_space(_: &Path) -> Option<u64> {
+            if std::thread::current().name() == Some("astar-recorder") {
+                *RAISED.lock().unwrap() = Some(crate::priority::runs_at_audio_priority());
+            }
+            Some(u64::MAX)
+        }
+        let d = tdir("priority");
+        let (_feed, inp) = inputs();
+        let seams = Seams {
+            free_space,
+            disk_check_every: Duration::ZERO,
+            first_tick_after: Duration::ZERO,
+        };
+        let r = Recorder::start_with(cfg(&d), inp, seams).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while RAISED.lock().unwrap().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(r);
+        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(*RAISED.lock().unwrap(), Some(true));
     }
 
     #[test]

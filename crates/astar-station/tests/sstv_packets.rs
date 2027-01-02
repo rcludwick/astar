@@ -12,7 +12,7 @@
 
 use std::net::{SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, Once};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -187,27 +187,6 @@ impl astar_audio::AudioBackend for PulledOutput {
     }
 }
 
-/// Run this thread ahead of ordinary work, as the system runs a sound card's.
-///
-/// The app's output is pulled by a real-time audio thread, which a busy
-/// machine doesn't hold up. The thread that stands in for it here is an
-/// ordinary one, and beside other tests it was held up for 100 to 200 ms at
-/// a time. The mixer skips what is that overdue, so the picture's header was
-/// heard with holes in it and no picture started. The far end needs the same:
-/// it is another machine, not one short of processor time.
-///
-/// Only macOS lets a program ask for this without special rights; elsewhere
-/// the thread stays an ordinary one.
-fn run_as_audio() {
-    #[cfg(target_os = "macos")]
-    // SAFETY: takes no pointer, and changes only the calling thread.
-    let refused = unsafe {
-        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0)
-    };
-    #[cfg(target_os = "macos")]
-    assert_eq!(refused, 0, "audio priority");
-}
-
 /// A loopback node whose output bus is pulled on a real clock.
 fn node_station() -> Station {
     let cfg = StationConfig {
@@ -225,9 +204,8 @@ fn node_station() -> Station {
         }),
         ..StationConfig::default()
     };
-    // Called on the pull thread, every tick.
-    let asked = Once::new();
-    let sink: PullSink = Arc::new(move |_| asked.call_once(run_as_audio));
+    // The pulled audio itself is not looked at.
+    let sink: PullSink = Arc::new(|_| {});
     let station = Station::with_shared_session(
         cfg,
         Arc::new(Mutex::new(ConsoleSession::new())),
@@ -256,7 +234,9 @@ struct Caller {
 /// So have the audio ready first ([`on_the_wire`]) and play it at once:
 /// preparing it takes longer than that on a very busy machine.
 fn answered_caller(station: &Station) -> Caller {
-    run_as_audio();
+    // A held-up caller uses up its lead ([`AHEAD`]), so this thread, which
+    // goes on to send the audio, runs ahead of ordinary work.
+    astar_record::priority::raise_to_audio_priority();
     let node = station.node_bind_addr().expect("node listener bound");
     let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
     sock.set_read_timeout(Some(ms(20))).unwrap();
@@ -359,9 +339,10 @@ fn sstv_on(station: &Station, dir: &Path) {
 /// depending on the core it gets and what else is running. So how long it
 /// takes says nothing. What counts is that it ends: the wait lasts while a
 /// decode or a save is under way, and is over the moment none is. The time
-/// limit is only for a decode that never returns.
+/// limit is only for a decode that never returns. The slowest run seen took
+/// 13 minutes, and CI stops the whole job after 45.
 fn wait_until_reported(station: &Station) {
-    let stuck = Instant::now() + Duration::from_secs(60 * 60);
+    let stuck = Instant::now() + Duration::from_secs(30 * 60);
     while station.sstv_busy_for_test() {
         assert!(
             Instant::now() < stuck,
@@ -410,7 +391,7 @@ fn an_allstar_picture_keeps_its_packets_beside_the_png() {
     let packets = read_pcap(&std::fs::read(&pcap).unwrap()).expect("a whole pcap");
     assert!(packets.iter().all(|p| is_media(&p.payload)), "voice only");
     // The picture is about 36 s of 20 ms frames, and the window reaches
-    // a few seconds before its header.
+    // most of a second before its header.
     assert!(packets.len() > 1_700, "{} packets", packets.len());
     assert!(
         packets.windows(2).all(|w| w[0].ts_ns <= w[1].ts_ns),
@@ -428,7 +409,17 @@ fn an_allstar_picture_keeps_its_packets_beside_the_png() {
     assert_eq!(line["packets"], pcap.file_name().unwrap().to_str().unwrap());
     let source = line["source"].as_str().expect("a source");
     assert!(source == "live" || source == "packets", "{source}");
-    eprintln!("kept the {source} decode from {} packets", packets.len());
+    // How far into the kept packets the recording begins, header first. None
+    // means the window opened too late to hold its first frame.
+    let opening = u16::try_from(40 + QUIET * 20).unwrap().to_be_bytes();
+    let lead_in_ms = packets
+        .iter()
+        .find(|p| p.payload.get(2..4) == Some(&opening[..]))
+        .map(|p| (p.ts_ns - packets[0].ts_ns) / 1_000_000);
+    eprintln!(
+        "kept the {source} decode from {} packets, the recording {lead_in_ms:?} ms into them",
+        packets.len()
+    );
 
     station.disconnect();
     station.sstv_configure(None).unwrap();

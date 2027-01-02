@@ -16,7 +16,8 @@
 # What it does, in order:
 #
 #   1. Preconditions — on `main`, clean tree, `origin` fetched, `main` not
-#      behind `origin/main`.
+#      behind `origin/main`, and, when the image will be signed, the tools that
+#      lay out its window can run.
 #   2. CHANGELOG.md's newest `## <version> — <date>` heading must already be
 #      the version being released. The notes are WRITTEN BY HAND; this script
 #      never invents them.
@@ -35,7 +36,8 @@
 #                      that would run. It touches nothing but remote-tracking
 #                      refs: the `git fetch origin` precondition is real, on
 #                      purpose, because "is main behind origin?" is the check a
-#                      rehearsal most needs to be true. No file in the tree, no
+#                      rehearsal most needs to be true. The installer window's
+#                      tools may also land in uv's cache. No file in the tree, no
 #                      commit, no tag and no push.
 #   --bump-only        Rewrite the version strings and stop — no cargo, no
 #                      manifest check, NO GATES AT ALL, no git. This is a test
@@ -161,6 +163,16 @@ behind="$(git rev-list --count HEAD..origin/main)"
 
 if git rev-parse --verify --quiet "refs/tags/v$VERSION" >/dev/null; then
   die "tag v$VERSION already exists locally. That release was already cut."
+fi
+
+# make-dmg.sh refuses to build a signed image without the tools that lay out
+# its window, but `just dmg` is the last gate, long after the version files are
+# edited. Ask the same question here. An ad-hoc image may go without them, so
+# it is not asked then, nor for --bump-only, which builds nothing.
+if [ "$BUMP_ONLY" = 0 ] && [ -n "$(apps/macos/Tools/sign-identity.sh)" ]; then
+  echo ">> checking the installer window's tools"
+  apps/macos/Tools/dmg/package.sh --check-tools ||
+    die "the signed disk image cannot be made without these tools. Nothing was changed."
 fi
 
 # ---------------------------------------------------------------------------
